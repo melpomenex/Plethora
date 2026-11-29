@@ -61,15 +61,15 @@ class EmbeddingSupportTest {
             assertTrue(url.endsWith(EMBEDDING_TOKENIZER_FILE))
         }
         // Canonical HF repo first, anonymous mirror as fallback.
-        assertTrue(modelUrls[0].contains("huggingface.co/unsloth/embeddinggemma-2-GGUF"))
-        assertTrue(modelUrls[1].contains("modelscope.cn/models/unsloth/embeddinggemma-2-GGUF"))
-        assertTrue(tokenizerUrls[0].contains("huggingface.co/google/embeddinggemma-2"))
-        assertTrue(tokenizerUrls[1].contains("modelscope.cn/models/google/embeddinggemma-2"))
+        assertTrue(modelUrls[0].contains("huggingface.co/litert-community/embeddinggemma-300m"))
+        assertTrue(modelUrls[1].contains("modelscope.cn/models/litert-community/embeddinggemma-300m"))
+        assertTrue(tokenizerUrls[0].contains("huggingface.co/litert-community/embeddinggemma-300m"))
+        assertTrue(tokenizerUrls[1].contains("modelscope.cn/models/litert-community/embeddinggemma-300m"))
     }
 
     @Test
     fun artifact_sizes_are_sane() {
-        assertTrue("model ~310 MB", EMBEDDING_MODEL_BYTES in 200_000_000L..400_000_000L)
+        assertTrue("model ~179 MB", EMBEDDING_MODEL_BYTES in 100_000_000L..250_000_000L)
         assertTrue("tokenizer ~4.7 MB", EMBEDDING_TOKENIZER_BYTES in 1_000_000L..10_000_000L)
         assertEquals(768, EMBEDDING_DIMENSION)
         assertEquals(512, EMBEDDING_SEQ_LEN)
@@ -885,5 +885,24 @@ class EmbeddingSupportTest {
         var sumSliced = 0.0
         for (v in sliced[0]) sumSliced += v * v
         assertEquals(1.0, sumSliced, 0.001)
+    }
+
+    @Test
+    fun validate_tflite_file_header_accepts_tfl3_and_rejects_gguf() {
+        val dir = createTempDir("tflite-header-test")
+        try {
+            val validFile = File(dir, "model.tflite")
+            validFile.writeBytes(byteArrayOf(0x18, 0x00, 0x00, 0x00, 'T'.code.toByte(), 'F'.code.toByte(), 'L'.code.toByte(), '3'.code.toByte()))
+            validateTfliteFileHeader(validFile.absolutePath)
+
+            val ggufFile = File(dir, "model.gguf")
+            ggufFile.writeBytes(byteArrayOf('G'.code.toByte(), 'G'.code.toByte(), 'U'.code.toByte(), 'F'.code.toByte(), 0x03, 0x00, 0x00, 0x00))
+            val err = assertThrows(IllegalStateException::class.java) {
+                validateTfliteFileHeader(ggufFile.absolutePath)
+            }
+            assertTrue(err.message!!.contains("Invalid TFLite model header"))
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

@@ -22,6 +22,12 @@
     public int getErrorCode();
 }
 
+# LiteRT (com.google.ai.edge.litert) JNI resolves LiteRtException and runtime
+# wrapper classes from libLiteRt.so. If R8 strips or renames LiteRtException,
+# native error reporting aborts the process with SIGABRT
+# ("Failed to find LiteRtException class").
+-keep class com.google.ai.edge.litert.** { *; }
+
 # Tauri plugin annotations and the classes carrying them.
 -keep @app.tauri.annotation.TauriPlugin class *
 -keep @app.tauri.annotation.Command class *

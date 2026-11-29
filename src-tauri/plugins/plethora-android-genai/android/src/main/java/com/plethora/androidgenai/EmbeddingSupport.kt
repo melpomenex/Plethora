@@ -168,21 +168,22 @@ internal data class EmbeddingProgressDto(
 
 // ──────────────────────────────────────────────────────────────────────────
 // ──────────────────────────────────────────────────────────────────────────
-// Model artifact constants (EmbeddingGemma 2 from unsloth/embeddinggemma-2-GGUF & google/embeddinggemma-2)
+// Model artifact constants (verified against litert-community/embeddinggemma-300m)
 // ──────────────────────────────────────────────────────────────────────────
 
 /** Model identity shared with the Rust embedding version (ON_DEVICE_MODEL). */
 internal const val EMBEDDING_MODEL_NAME = "embeddinggemma-2-270m"
 
 /**
- * EmbeddingGemma 2 Q8_0 model artifact from Unsloth (google/embeddinggemma-2 base).
- * Covers text/code with full 768-dim output and MRL dimension truncation.
+ * Generic (device-independent) seq512 mixed-precision CPU variant of EmbeddingGemma
+ * for LiteRT (.tflite flatbuffer). Chunks are ~200-260 tokens, so seq512 covers
+ * prompt template + BOS/EOS without truncation.
  */
-internal const val EMBEDDING_MODEL_FILE = "embeddinggemma-2-Q8_0.gguf"
+internal const val EMBEDDING_MODEL_FILE = "embeddinggemma-300M_seq512_mixed-precision.tflite"
 
-internal const val EMBEDDING_TOKENIZER_FILE = "tokenizer.model"
+internal const val EMBEDDING_TOKENIZER_FILE = "sentencepiece.model"
 
-/** EmbeddingGemma 2 output dimension (full 768; MRL truncation supports 128, 256, 512). */
+/** EmbeddingGemma output dimension (full 768; MRL truncation supports 128, 256, 512). */
 internal const val EMBEDDING_DIMENSION = 768
 
 /** Input sequence length of the seq512 artifact. */
@@ -194,22 +195,23 @@ internal const val EMBEDDING_MAX_TEXTS = 32
 /** Hard cap per input text; longer inputs are rejected, never silently cut. */
 internal const val EMBEDDING_MAX_TEXT_CHARS = 8192
 
-internal const val EMBEDDING_MODEL_BYTES = 309_855_520L
+internal const val EMBEDDING_MODEL_BYTES = 179_132_472L
 
-internal const val EMBEDDING_TOKENIZER_BYTES = 4_689_013L
+internal const val EMBEDDING_TOKENIZER_BYTES = 4_683_319L
 
 /**
  * sha256 of the model artifact, verified after download and before load.
- * Confirmed against unsloth/embeddinggemma-2-GGUF mirrors.
+ * Confirmed against the byte-identical HF/ModelScope mirrors.
  */
 internal const val EMBEDDING_MODEL_SHA256 =
-    "6f1bd4ac6c5df7444f9cca7ca36cafe6cfa34cd6f49fefb1e0b4be8143aed8bc"
+    "ad09e81557203cb0e177abf9bf8727dfe138a7d394aa0f70f0b2ed16432e121a"
 
 /**
- * sha256 of the Gemma 2 tokenizer (verified against google/embeddinggemma-2).
+ * sha256 of the Gemma SentencePiece tokenizer (verified locally over the
+ * downloaded 4,683,319 bytes).
  */
 internal const val EMBEDDING_TOKENIZER_SHA256 =
-    "e594c8a90eb08d8bda498ff4747977dc827ae0c3c56b5c0d41a605a22d02ef03"
+    "d6daa52d93d7aad10e8388bd526c4e501d914b47177398d1d9621f1fe48438c7"
 
 /** Model identity for the Text + Vision variant. */
 internal const val EMBEDDING_VISION_MODEL_NAME = "embeddinggemma-2-text-vision-440m"
@@ -223,20 +225,20 @@ internal const val EMBEDDING_VISION_MODEL_SHA256 =
 
 internal const val EMBEDDING_MAX_IMAGES = 16
 
+private const val HF_LITERT_BASE =
+    "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/main"
+private const val MODELSCOPE_LITERT_BASE =
+    "https://modelscope.cn/models/litert-community/embeddinggemma-300m/resolve/master"
+
 private const val HF_UNSLOTH_BASE =
     "https://huggingface.co/unsloth/embeddinggemma-2-GGUF/resolve/main"
 private const val MODELSCOPE_UNSLOTH_BASE =
     "https://modelscope.cn/models/unsloth/embeddinggemma-2-GGUF/resolve/master"
 
-private const val HF_TOKENIZER_BASE =
-    "https://huggingface.co/google/embeddinggemma-2/resolve/main"
-private const val MODELSCOPE_TOKENIZER_BASE =
-    "https://modelscope.cn/models/google/embeddinggemma-2/resolve/master"
-
 /** Download sources in priority order: canonical HF first, anonymous mirror fallback. */
 internal fun embeddingModelUrls(): List<String> = listOf(
-    "$HF_UNSLOTH_BASE/$EMBEDDING_MODEL_FILE",
-    "$MODELSCOPE_UNSLOTH_BASE/$EMBEDDING_MODEL_FILE"
+    "$HF_LITERT_BASE/$EMBEDDING_MODEL_FILE",
+    "$MODELSCOPE_LITERT_BASE/$EMBEDDING_MODEL_FILE"
 )
 
 internal fun embeddingVisionModelUrls(): List<String> = listOf(
@@ -245,9 +247,37 @@ internal fun embeddingVisionModelUrls(): List<String> = listOf(
 )
 
 internal fun embeddingTokenizerUrls(): List<String> = listOf(
-    "$HF_TOKENIZER_BASE/$EMBEDDING_TOKENIZER_FILE",
-    "$MODELSCOPE_TOKENIZER_BASE/$EMBEDDING_TOKENIZER_FILE"
+    "$HF_LITERT_BASE/$EMBEDDING_TOKENIZER_FILE",
+    "$MODELSCOPE_LITERT_BASE/$EMBEDDING_TOKENIZER_FILE"
 )
+
+/**
+ * Verify that `modelPath` points to a TFLite flatbuffer (`TFL3` at bytes 4..7)
+ * before passing it to LiteRT JNI, so corrupt or mismatched artifacts fail
+ * with a clean Kotlin exception instead of a native abort.
+ */
+internal fun validateTfliteFileHeader(modelPath: String) {
+    val file = File(modelPath)
+    check(file.isFile && file.length() >= 8L) {
+        "TFLite model file missing or truncated: $modelPath"
+    }
+    val header = ByteArray(8)
+    file.inputStream().use { input ->
+        var read = 0
+        while (read < header.size) {
+            val n = input.read(header, read, header.size - read)
+            if (n <= 0) break
+            read += n
+        }
+        check(read == header.size) {
+            "TFLite model file unreadable: $modelPath"
+        }
+    }
+    val identifier = String(header, 4, 4, Charsets.US_ASCII)
+    check(identifier == "TFL3") {
+        "Invalid TFLite model header '$identifier' in ${file.name} (expected TFL3)"
+    }
+}
 
 /** True when the string is a plausible pinned sha256 (64 lowercase hex chars). */
 internal fun isValidSha256(value: String): Boolean =

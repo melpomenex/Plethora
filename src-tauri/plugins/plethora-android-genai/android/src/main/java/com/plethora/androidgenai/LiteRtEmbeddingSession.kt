@@ -44,6 +44,10 @@ internal class LiteRtEmbeddingSession(
     private val seqLen: Int = EMBEDDING_SEQ_LEN
 ) : EmbeddingSession {
 
+    init {
+        validateTfliteFileHeader(modelPath)
+    }
+
     private val model: CompiledModel = CompiledModel.create(
         modelPath,
         CompiledModel.Options(Accelerator.CPU)
