@@ -740,7 +740,7 @@ fn w3_model_path(
     }
 }
 
-/// Run M3 with the binary's replay order: outcome → schedule → smoothing.
+/// Run M3 with the binary's replay order: init (first) or outcome → schedule → smoothing.
 pub fn model_3_stateful(
     item: &M3ItemState,
     matrices: &mut M3MatrixState,
@@ -760,22 +760,41 @@ pub fn model_3_stateful(
         &mut working_owned
     };
 
-    let elapsed = if item.last_review_day < 0 {
-        0
-    } else {
-        (today - item.last_review_day).max(0)
-    };
+    // Fresh first-review initialization (0xceb590 + 0xcec1c0:229-249):
+    // skips w3_model_path (FUN_00cea5a0) and does not mutate matrices.
+    if item.last_review_day < 0 {
+        let init_s = clamp_s(item.stability);
+        let init_d = item.difficulty;
+        let r_val = retrievability.map(clamp_r).unwrap_or_else(|| clamp_r(1.0));
+        let next_item = M3ItemState {
+            last_review_day: today,
+            previous_interval: (init_s.round() as i32).max(1),
+            repetitions: 1,
+            lapses: 0,
+            stability: init_s,
+            difficulty: init_d,
+            previous_stability: -1.0,
+            previous_stability_index: s_index(init_s),
+            previous_r_index: r_index(r_val),
+        };
+        return M3ReviewResult {
+            stability: init_s,
+            retrievability: r_val,
+            elapsed: 0,
+            d_blend: init_d,
+            next_item,
+            committed: commit,
+        };
+    }
+
+    let elapsed = (today - item.last_review_day).max(0);
+    let old_stability = clamp_s(item.stability);
 
     let retrievability = if let Some(r) = retrievability {
         clamp_r(r)
     } else {
-        // Reference: base = max(1.0, previous_interval or stability) — stability
-        // is only the fallback when no previous interval exists, never a max.
-        let base = if item.previous_interval != 0 {
-            (item.previous_interval as f64).max(1.0)
-        } else {
-            item.stability.max(1.0)
-        };
+        // 0xcec1c0:254 / 0xcf5240:84-86 use M3's own stability, not Arena previous_interval.
+        let base = old_stability.max(1.0);
         clamp_r((0.9f64.ln() * elapsed as f64 / base).exp())
     };
 
@@ -790,7 +809,6 @@ pub fn model_3_stateful(
         (1, new_lapses)
     };
 
-    let old_stability = clamp_s(item.stability);
     let pre_d = d_index(item.difficulty);
     let pre_s = s_index(old_stability);
     let pre_r = r_index(retrievability);
@@ -832,7 +850,7 @@ pub fn model_3_stateful(
 
     let next_item = M3ItemState {
         last_review_day: today,
-        previous_interval: 0, // pipeline overwrites with final ensemble interval
+        previous_interval: (output.matrix_entry.round() as i32).max(1),
         repetitions,
         lapses,
         stability: output.matrix_entry,
@@ -850,6 +868,39 @@ pub fn model_3_stateful(
         next_item,
         committed: commit,
     }
+}
+
+/// `FUN_00cf74f0`: inverse of `interval_category` (`max(cat, round(1.4^(cat - 12.5)))`).
+pub fn interval_category_inverse(category: i32) -> i32 {
+    let cat = category.clamp(1, 35);
+    let val = round_half_up(1.4f64.powf(cat as f64 - 12.5)) as i32;
+    val.max(cat).min(65535)
+}
+
+/// `FUN_00cf7760`: empirical/prior blend for `reps == 1 && lapses == 0`.
+pub fn first_stage_lookup(
+    elapsed: f64,
+    state: &M3MatrixState,
+    slope: f64,
+    intercept: f64,
+) -> f64 {
+    let cat = interval_category(round_half_up(elapsed.max(1.0)) as i32);
+    let off = (cat - 1) as usize;
+    let observed = state.first_stage_observed[off];
+    let remembered = state.first_stage_remembered[off];
+    let empirical = if observed > 0 {
+        remembered as f64 / observed as f64
+    } else {
+        0.9
+    };
+    let x = interval_category_inverse(cat) as f64;
+    let prior = decay_transform(slope * x.ln() + intercept);
+    let w = if observed > 0 {
+        observed as f64 / (observed as f64 + 40.0)
+    } else {
+        0.0
+    };
+    w * empirical + (1.0 - w) * prior
 }
 
 fn interval_category(interval: i32) -> i32 {

@@ -923,7 +923,7 @@ mod tests {
         );
 
         // C: fresh-item lapse (grade 1, elapsed 0; top-level difficulty 0.5 =
-        // the reference's default) → normal path → 2 (exact match).
+        // the reference's default) → normal path with binary-faithful M3 init → 1.
         let fresh = PrecisionState {
             difficulty: 0.5,
             ..Default::default()
@@ -941,7 +941,7 @@ mod tests {
             false,
             0.0,
         );
-        assert_eq!(c.interval_days, 2.0, "fresh lapse must match the reference");
+        assert_eq!(c.interval_days, 1.0, "fresh lapse must match the reference");
     }
 
     /// The minimum-growth guard (`FUN_00cf4b90`) applies to passes with a

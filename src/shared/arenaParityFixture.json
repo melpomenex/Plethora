@@ -73,7 +73,7 @@
     { "recommendation": 3, "candidates": [1, 2, 2, 5, 4] },
     { "recommendation": 3, "candidates": [1, 2, 2, 5, 4] },
     { "recommendation": 84, "candidates": [122, 65, 73, 115, 57] },
-    { "recommendation": 85, "candidates": [122, 65, 73, 117, 69] },
+    { "recommendation": 86, "candidates": [122, 65, 73, 117, 69] },
     { "recommendation": 91, "candidates": [122, 80, 73, 120, 99] }
   ],
   "personalized_fsrs": {
