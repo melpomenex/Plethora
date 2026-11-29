@@ -4,6 +4,8 @@ import type { TTSProviderId, TTSVoiceInfo } from "../../api/tts/types";
 import { requestPaidConsent } from "../../utils/aiBillingConsent";
 import { t } from "../../lib/i18n";
 import { useOverlayDismissal } from "../../hooks/useOverlayDismissal";
+import { getPocketLanguage, getPocketVoice } from "../../api/tts/pocketCatalog";
+import { Star } from "@phosphor-icons/react";
 
 export interface ParsedVoiceMetadata {
   language?: string;
@@ -38,11 +40,12 @@ export interface VoiceBrowserProps {
   onSelect: (voice: TTSVoiceInfo) => void;
   onClose: () => void;
   onPreview?: (voice: TTSVoiceInfo, phrase: string) => Promise<void>;
+  onStopPreview?: () => void;
   onToggleFavorite?: (voice: TTSVoiceInfo) => void;
 }
 
 function labelFor(voice: TTSVoiceInfo): string {
-  return [voice.name, voice.id, voice.modelId, voice.vendor].filter(Boolean).join(" ").toLowerCase();
+  return [voice.name, voice.id, voice.modelId, voice.vendor, voice.language, getPocketLanguage(voice.language)?.name].filter(Boolean).join(" ").toLowerCase();
 }
 
 export function VoiceBrowser({
@@ -57,6 +60,7 @@ export function VoiceBrowser({
   onSelect,
   onClose,
   onPreview,
+  onStopPreview,
   onToggleFavorite,
 }: VoiceBrowserProps) {
   const [query, setQuery] = useState("");
@@ -69,6 +73,7 @@ export function VoiceBrowser({
   const [visibleCount, setVisibleCount] = useState(80);
   const [previewingId, setPreviewingId] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<Record<string, string>>({});
+  const previewSequence = useRef(0);
   const currentRef = useRef<HTMLButtonElement | null>(null);
 
   const decorated = useMemo(() => voices.map((voice) => ({ voice, meta: parseVoiceMetadata(voice) })), [voices]);
@@ -112,6 +117,12 @@ export function VoiceBrowser({
 
   const preview = async (voice: TTSVoiceInfo) => {
     if (!onPreview) return;
+    const sequence = ++previewSequence.current;
+    if (previewingId === voice.id && onStopPreview) {
+      onStopPreview();
+      setPreviewingId(null);
+      return;
+    }
     // Paid/cloud gate (ai-billing-safety #14): an audition is a billable
     // synthesis for paid providers. Consent persists via the flag — this
     // prompts at most once, never on every preview click.
@@ -123,6 +134,7 @@ export function VoiceBrowser({
         model: voice.modelId,
         label,
       });
+      if (sequence !== previewSequence.current) return;
       if (!consent) {
         setPreviewError((previous) => ({
           ...previous,
@@ -136,9 +148,11 @@ export function VoiceBrowser({
     try {
       await onPreview(voice, samplePhrase);
     } catch (error) {
-      setPreviewError((previous) => ({ ...previous, [voice.id]: error instanceof Error ? error.message : "Preview failed." }));
+      if (sequence === previewSequence.current) {
+        setPreviewError((previous) => ({ ...previous, [voice.id]: error instanceof Error ? error.message : "Preview failed." }));
+      }
     } finally {
-      setPreviewingId((previous) => previous === voice.id ? null : previous);
+      if (sequence === previewSequence.current) setPreviewingId(null);
     }
   };
 
@@ -146,30 +160,29 @@ export function VoiceBrowser({
     const metadata = parseVoiceMetadata(voice);
     const isCurrent = voice.id === currentVoiceId;
     const isFavorite = favorites.includes(voice.id);
+    const isPreviewing = previewingId === voice.id;
+    const pocketVoice = voice.provider === "pocket" ? getPocketVoice(voice.id) : undefined;
     return (
-      <button
+      <div
         key={`${voice.provider}:${voice.modelId}:${voice.id}`}
-        ref={isCurrent ? currentRef : undefined}
-        type="button"
-        onClick={() => onSelect(voice)}
-        className={`flex w-full items-center justify-between gap-3 rounded-lg border p-3 text-left transition ${isCurrent ? "border-primary bg-primary/10" : "border-border hover:bg-muted/50"}`}
+        className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border p-2 ${isCurrent ? "border-primary bg-primary/10" : "border-border"}`}
       >
-        <span className="min-w-0">
+        <button ref={isCurrent ? currentRef : undefined} type="button" onClick={() => onSelect(voice)} aria-pressed={isCurrent}
+          className="min-w-0 flex-1 rounded-md px-2 py-1 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-primary">
           <span className="block truncate font-medium">{voice.name}</span>
-          <span className="block truncate text-xs text-muted-foreground">{voice.provider} · {voice.vendor || "Unknown vendor"} · {voice.modelId}</span>
-          <span className="mt-1 flex flex-wrap gap-1 text-[11px] text-muted-foreground">
-            {metadata.language && <span className="rounded bg-muted px-1.5 py-0.5">{metadata.language}</span>}
-            {metadata.gender && <span className="rounded bg-muted px-1.5 py-0.5">{metadata.gender}</span>}
-            {metadata.style && <span className="rounded bg-muted px-1.5 py-0.5">{metadata.style}</span>}
+          <span className="block text-xs text-muted-foreground">
+            {voice.provider === "pocket"
+              ? [getPocketLanguage(metadata.language)?.name ?? metadata.language, voice.kind === "cloned" && t("settings.ttsPocketCustomVoice")].filter(Boolean).join(" · ")
+              : [voice.vendor || voice.provider, voice.modelId, metadata.language, metadata.gender, metadata.style].filter(Boolean).join(" · ")}
           </span>
-          {previewError[voice.id] && <span className="mt-1 block text-xs text-destructive">{previewError[voice.id]}</span>}
-        </span>
-        <span className="flex shrink-0 items-center gap-1.5">
-          {onToggleFavorite && <span role="button" tabIndex={0} aria-label={isFavorite ? "Remove favorite" : "Add favorite"} onClick={(event) => { event.stopPropagation(); onToggleFavorite(voice); }} className="rounded border border-border px-2 py-1 text-xs">{isFavorite ? "★" : "☆"}</span>}
-          {onPreview && <span role="button" tabIndex={0} onClick={(event) => { event.stopPropagation(); void preview(voice); }} className="rounded border border-border px-2 py-1 text-xs">{previewingId === voice.id ? "…" : "Preview"}</span>}
-          {isCurrent && <span className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground">Current</span>}
-        </span>
-      </button>
+        </button>
+        <div className="flex items-center gap-1.5">
+          {pocketVoice?.license && <a className="px-1 text-xs text-muted-foreground underline" href={pocketVoice.attributionUrl} target="_blank" rel="noreferrer" title={t("settings.ttsPocketVoiceAttribution")}>{pocketVoice.license}</a>}
+          {onToggleFavorite && <button type="button" aria-pressed={isFavorite} aria-label={isFavorite ? "Remove favorite" : "Add favorite"} onClick={() => onToggleFavorite(voice)} className="grid min-h-10 min-w-10 place-items-center rounded-md border border-border hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"><Star className="h-4 w-4" weight={isFavorite ? "fill" : "regular"} /></button>}
+          {onPreview && <button type="button" onClick={() => void preview(voice)} disabled={isPreviewing && !onStopPreview} className="min-h-10 rounded-md border border-border px-2 text-xs hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary">{isPreviewing ? t("settings.ttsPocketStopPreview") : t("settings.ttsPocketPreview")}</button>}
+        </div>
+        {previewError[voice.id] && <p className="basis-full px-2 text-xs text-destructive" role="alert">{previewError[voice.id]}</p>}
+      </div>
     );
   };
 
@@ -179,8 +192,8 @@ export function VoiceBrowser({
       <div className="flex max-h-[min(90vh,52rem)] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xl">
         <div className="shrink-0 space-y-3 border-b border-border p-4">
           <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2"><div><h2 className="text-lg font-semibold">Choose a voice</h2><p className="text-xs text-muted-foreground">Search by voice, model, or vendor.</p></div>{isBilled && <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400" title={t("paid.badgeTooltip")}>{t("paid.badge")}</span>}</div><button type="button" onClick={onClose} className="rounded border border-border px-3 py-1.5 text-sm">Close</button></div>
-          <div className="flex flex-wrap gap-2"><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search voices" className="min-w-[14rem] flex-1 rounded border border-border bg-background px-3 py-2 text-sm" />
-            {([["Provider", providerFilter, setProviderFilter, options.providers], ["Vendor", vendorFilter, setVendorFilter, options.vendors], ["Language", languageFilter, setLanguageFilter, options.languages], ["Gender", genderFilter, setGenderFilter, options.genders], ["Style", styleFilter, setStyleFilter, options.styles]] as const).map(([label, value, setter, values]) => <select key={label} value={value} onChange={(event) => setter(event.target.value)} className="rounded border border-border bg-background px-2 py-2 text-sm"><option value="">{label}</option>{values.map((item) => <option key={item} value={item}>{item}</option>)}</select>)}
+          <div className="flex flex-wrap gap-2"><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search voices" placeholder="Search voices" className="min-w-0 flex-1 rounded border border-border bg-background px-3 py-2 text-sm" />
+            {([["Provider", providerFilter, setProviderFilter, options.providers], ["Vendor", vendorFilter, setVendorFilter, options.vendors], ["Language", languageFilter, setLanguageFilter, options.languages], ["Gender", genderFilter, setGenderFilter, options.genders], ["Style", styleFilter, setStyleFilter, options.styles]] as const).filter(([label, , , values]) => currentProvider !== "pocket" || label === "Language" || values.length > 1).map(([label, value, setter, values]) => <select key={label} aria-label={label} value={value} onChange={(event) => setter(event.target.value)} className="rounded border border-border bg-background px-2 py-2 text-sm"><option value="">{label}</option>{values.map((item) => <option key={item} value={item}>{label === "Language" && currentProvider === "pocket" ? getPocketLanguage(item)?.name ?? item : item}</option>)}</select>)}
             {activeFilters.length > 0 && <button type="button" onClick={clearFilters} className="rounded border border-border px-2 py-2 text-sm">Clear filters</button>}
           </div>
           <div className="flex flex-wrap gap-1.5">{activeFilters.map((filter) => <span key={filter} className="rounded-full bg-muted px-2 py-1 text-xs">{filter}</span>)}{offline && <span className="rounded-full bg-amber-100 px-2 py-1 text-xs text-amber-900">Offline snapshot — may be out of date</span>}</div>

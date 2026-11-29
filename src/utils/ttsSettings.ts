@@ -1,4 +1,14 @@
-export const TTS_SETTINGS_SCHEMA_VERSION = 5;
+import {
+  getPocketLanguage,
+  getPocketModel,
+  getPocketVoice,
+  POCKET_DEFAULT_MODEL,
+  POCKET_VOICES,
+  type PocketQualityPreset,
+  type PocketQuantization,
+} from "../api/tts/pocketCatalog";
+
+export const TTS_SETTINGS_SCHEMA_VERSION = 6;
 
 export const FAL_BUILTIN_VOICES = [
   "Vivian",
@@ -31,20 +41,8 @@ export const GROQ_BUILTIN_VOICES = [
   "Stella",
 ] as const;
 
-export const POCKET_BUILTIN_VOICES = [
-  "alba",
-  "marius",
-  "javert",
-  "jean",
-  "fantine",
-  "cosette",
-  "eponine",
-  "azelma",
-] as const;
-
 export type FalBuiltinVoice = (typeof FAL_BUILTIN_VOICES)[number];
 export type GroqBuiltinVoice = (typeof GROQ_BUILTIN_VOICES)[number];
-export type PocketBuiltinVoice = (typeof POCKET_BUILTIN_VOICES)[number];
 
 export const FAL_LANGUAGES = [
   "Auto",
@@ -114,6 +112,7 @@ export interface TTSVoiceProfile {
   gender?: string;
   style?: string;
   speakerEmbeddingUrl?: string;
+  pocketRevision?: string;
   referenceText?: string;
   createdAt: string;
 }
@@ -131,6 +130,9 @@ export interface TTSProviderSettings {
   cloneModelId: string;
   language: string;
   pocketSpeed: number;
+  pocketQuality?: PocketQualityPreset;
+  pocketQuantization?: PocketQuantization;
+  pocketThreads?: number;
 }
 
 export type TTSProviderSettingsMap = Record<TTSProvider, TTSProviderSettings>;
@@ -240,7 +242,14 @@ function makeProviderSettings(): TTSProviderSettingsMap {
       voiceId: "Vivian",
     }),
     groq: defaultProviderSettings({ modelId: "playai-tts", voiceId: "Fiora" }),
-    pocket: defaultProviderSettings({ modelId: "pocket-tts", voiceId: "alba" }),
+    pocket: defaultProviderSettings({
+      modelId: POCKET_DEFAULT_MODEL,
+      voiceId: "alba",
+      responseFormat: "wav",
+      language: "auto",
+      pocketQuality: "custom",
+      pocketQuantization: "auto",
+    }),
     system: defaultProviderSettings({ modelId: "system", voiceId: "system-default" }),
     openrouter: defaultProviderSettings({ modelId: "hexgrad/kokoro-82m", voiceId: "af_bella" }),
     elevenlabs: defaultProviderSettings({ modelId: "eleven_multilingual_v2", voiceId: "Rachel" }),
@@ -277,12 +286,13 @@ export function makeDefaultTTSVoiceProfiles(): TTSVoiceProfile[] {
     voice,
     createdAt: new Date(0).toISOString(),
   }));
-  const pocketVoices = POCKET_BUILTIN_VOICES.map((voice) => ({
-    id: `pocket-builtin-${voice}`,
+  const pocketVoices = POCKET_VOICES.map((voice) => ({
+    id: `pocket-builtin-${voice.id}`,
     provider: "pocket" as const,
-    name: voice.charAt(0).toUpperCase() + voice.slice(1),
+    name: voice.name,
     kind: "builtin" as const,
-    voice,
+    voice: voice.id,
+    language: voice.language,
     createdAt: new Date(0).toISOString(),
   }));
   return [...falVoices, ...groqVoices, ...pocketVoices];
@@ -418,10 +428,11 @@ function normalizeVoiceProfiles(
       style: typeof item.style === "string" ? item.style : undefined,
       speakerEmbeddingUrl:
         typeof item.speakerEmbeddingUrl === "string" ? item.speakerEmbeddingUrl : undefined,
+      pocketRevision: typeof item.pocketRevision === "string" ? item.pocketRevision : undefined,
       referenceText: typeof item.referenceText === "string" ? item.referenceText : undefined,
       createdAt: asString(item.createdAt, new Date().toISOString()),
     };
-    if (kind === "cloned" && !profile.speakerEmbeddingUrl) continue;
+    if (kind === "cloned" && !profile.speakerEmbeddingUrl && !(provider === "pocket" && profile.voice && profile.pocketRevision)) continue;
     if (kind === "builtin" && !profile.voice) continue;
     if (
       (kind === "custom" ||
@@ -432,7 +443,7 @@ function normalizeVoiceProfiles(
       !profile.voice
     )
       continue;
-    base.set(profile.id, profile);
+    base.set(profile.id, { ...base.get(profile.id), ...profile, language: profile.language ?? base.get(profile.id)?.language });
   }
   return [...base.values()];
 }
@@ -486,6 +497,27 @@ function normalizeProviderSettings(
     cloneModelId: asNonEmptyString(item.cloneModelId, defaults.cloneModelId),
     language,
     pocketSpeed: clampNumber(item.pocketSpeed, defaults.pocketSpeed, 0.5, 2),
+  };
+}
+
+function normalizePocketSettings(persisted: unknown, defaults: TTSProviderSettings): TTSProviderSettings {
+  const item = isObject(persisted) ? persisted : {};
+  const settings = normalizeProviderSettings(item, defaults);
+  const quality = asString(item.pocketQuality);
+  const quantization = asString(item.pocketQuantization);
+  return {
+    ...settings,
+    modelId: getPocketModel(settings.modelId)?.id ?? settings.modelId,
+    voiceId: getPocketVoice(settings.voiceId)?.id ?? settings.voiceId,
+    responseFormat: "wav",
+    language: getPocketLanguage(asString(item.language))?.id ?? "auto",
+    pocketQuality: ["automatic", "high", "balanced", "fast", "ultra-light", "custom"].includes(quality)
+      ? quality as PocketQualityPreset
+      : "custom",
+    pocketQuantization: quantization === "standard" || quantization === "int8" ? quantization : "auto",
+    pocketThreads: typeof item.pocketThreads === "number" && item.pocketThreads > 0
+      ? Math.round(clampNumber(item.pocketThreads, 1, 1, 64))
+      : undefined,
   };
 }
 
@@ -550,7 +582,9 @@ export function getProviderSettings(
     createDefaultTTSSettings().providers[provider as TTSProvider] ||
     createDefaultTTSSettings().providers.fal;
   const persisted = settings.providers?.[provider as TTSProvider];
-  const normalized = normalizeProviderSettings(persisted, defaults);
+  const normalized = provider === "pocket"
+    ? normalizePocketSettings(persisted, defaults)
+    : normalizeProviderSettings(persisted, defaults);
   // Compatibility with v2-shaped objects constructed by integrations/tests.
   if (provider === "fal") {
     normalized.apiKey = normalized.apiKey || settings.apiKey || "";
@@ -581,10 +615,16 @@ export function sanitizeTTSSettings(input: unknown): TTSSettings {
   const rawProviders = isObject(migrated.providers) ? migrated.providers : {};
   const providers = {} as TTSProviderSettingsMap;
   for (const id of TTS_PROVIDER_IDS) {
-    providers[id] = normalizeProviderSettings(rawProviders[id], defaults.providers[id]);
+    providers[id] = id === "pocket"
+      ? normalizePocketSettings(rawProviders[id], defaults.providers[id])
+      : normalizeProviderSettings(rawProviders[id], defaults.providers[id]);
   }
 
   const voiceProfiles = normalizeVoiceProfiles(migrated.voiceProfiles, defaults.voiceProfiles);
+  if (provider === "pocket" && isObject(input) && typeof input.schemaVersion === "number" && input.schemaVersion < 6) {
+    const savedVoice = voiceProfiles.find((voice) => voice.id === input.defaultVoiceId && voice.provider === "pocket");
+    if (savedVoice?.voice) providers.pocket.voiceId = savedVoice.voice;
+  }
   const presets = normalizePresets(migrated.presets, defaults.presets);
   const defaultVoiceCandidate =
     (isRemovedLocalProvider ? "" : asString(migrated.defaultVoiceId, "")) ||

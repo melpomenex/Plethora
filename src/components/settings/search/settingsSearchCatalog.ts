@@ -54,6 +54,7 @@ export type SettingsSearchAvailabilityId =
   | "tts-system"
   | "tts-language"
   | "tts-speed"
+  | "tts-pocket"
   | "tts-presets";
 
 export interface SettingsSearchEntry {
@@ -175,6 +176,8 @@ export function isSettingsSearchEntryAvailable(
       return !["groq", "system", "pocket", "android"].includes(snapshot.ttsProvider);
     case "tts-speed":
       return snapshot.ttsProvider === "pocket";
+    case "tts-pocket":
+      return snapshot.platform === "desktop" && snapshot.ttsProvider === "pocket";
     case "tts-presets":
       return !["groq", "system"].includes(snapshot.ttsProvider);
     default:
@@ -1894,6 +1897,66 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     keywords: ["speed", "rate", "voice"],
     targetId: "tts.speed",
     availability: "tts-speed",
+  },
+  {
+    id: "tts.pocketLanguage",
+    kind: "setting",
+    section: SettingsTab.TTS,
+    label: k("settings.ttsPocketLanguage"),
+    aliases: [lit("pocket language"), lit("document language")],
+    keywords: ["pocket", "language", "tts", "voice"],
+    targetId: "tts.pocketLanguage",
+    availability: "tts-pocket",
+  },
+  {
+    id: "tts.pocketQuality",
+    kind: "setting",
+    section: SettingsTab.TTS,
+    label: k("settings.ttsPocketQuality"),
+    aliases: [lit("pocket quality"), lit("model quality")],
+    keywords: ["pocket", "quality", "balanced", "fast", "full"],
+    targetId: "tts.pocketQuality",
+    availability: "tts-pocket",
+  },
+  {
+    id: "tts.pocketModel",
+    kind: "setting",
+    section: SettingsTab.TTS,
+    label: k("settings.ttsPocketModel"),
+    aliases: [lit("pocket model"), lit("pocket tts model")],
+    keywords: ["pocket", "model", "tts", "weights"],
+    targetId: "tts.pocketModel",
+    availability: "tts-pocket",
+  },
+  {
+    id: "tts.pocketStorage",
+    kind: "group",
+    section: SettingsTab.TTS,
+    label: k("settings.ttsPocketStorage"),
+    aliases: [lit("pocket storage"), lit("download pocket model")],
+    keywords: ["pocket", "storage", "download", "disk", "remove"],
+    targetId: "tts.pocketStorage",
+    availability: "tts-pocket",
+  },
+  {
+    id: "tts.pocketInference",
+    kind: "group",
+    section: SettingsTab.TTS,
+    label: k("settings.ttsPocketInference"),
+    aliases: [lit("pocket inference"), lit("quantization"), lit("threads")],
+    keywords: ["pocket", "inference", "quantization", "int8", "threads"],
+    targetId: "tts.pocketInference",
+    availability: "tts-pocket",
+  },
+  {
+    id: "tts.pocketCustomVoices",
+    kind: "group",
+    section: SettingsTab.TTS,
+    label: k("settings.ttsPocketCustomVoices"),
+    aliases: [lit("pocket custom voices"), lit("pocket voice cloning")],
+    keywords: ["pocket", "voice", "clone", "import", "custom"],
+    targetId: "tts.pocketCustomVoices",
+    availability: "tts-pocket",
   },
   {
     id: "tts.voiceProfiles",

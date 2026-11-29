@@ -1,0 +1,1016 @@
+{
+  "release": "v4.0.1",
+  "modelLicense": "CC-BY-4.0",
+  "modelAttributionUrl": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning",
+  "models": [
+    {
+      "id": "dutch",
+      "configId": "dutch",
+      "name": "Dutch",
+      "language": "nl",
+      "quality": "standard",
+      "experimental": false,
+      "revision": "1e08e6a23401048648a9fdcfde2f89348215c2a7",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/1e08e6a23401048648a9fdcfde2f89348215c2a7/languages/dutch/model.safetensors",
+        "sha256": "59b5c3249ab05e8b5fcb0a296e9b0cb0c0a20da5e1fd28c04bb90b2175612aeb",
+        "bytes": 219029196
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/4e1e0a3e611c51c0b4ed8174fc10f32a54644303/languages/dutch/tokenizer.json",
+        "sha256": "e6f610b98c427641b4ab0e1024dca7843e3d6b620871a14b204932e42c5a1736",
+        "bytes": 245206
+      },
+      "embeddingRevision": "a3055dcb533cf2ec90458008a01e7cef550bae2a",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/3e82814a68665eec246ff649b14c71331f955c06/languages/dutch/model.safetensors",
+        "revision": "3e82814a68665eec246ff649b14c71331f955c06",
+        "bytes": 219029196,
+        "pointerGitSha1": "dde80306a4b8d42fa4ed3476b2d00eb17fe5be8a"
+      },
+      "supportsInt8": true
+    },
+    {
+      "id": "dutch_24l",
+      "configId": "dutch_24l",
+      "name": "Dutch 24-layer",
+      "language": "nl",
+      "quality": "high",
+      "experimental": false,
+      "revision": "4e1e0a3e611c51c0b4ed8174fc10f32a54644303",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/4e1e0a3e611c51c0b4ed8174fc10f32a54644303/languages/dutch_24l/model.safetensors",
+        "sha256": "c1b01fcf28b0a20411db2516ec17f26638444ee078cd9759818417debd473828",
+        "bytes": 672178676
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/4e1e0a3e611c51c0b4ed8174fc10f32a54644303/languages/dutch_24l/tokenizer.json",
+        "sha256": "e6f610b98c427641b4ab0e1024dca7843e3d6b620871a14b204932e42c5a1736",
+        "bytes": 245206
+      },
+      "embeddingRevision": "a3055dcb533cf2ec90458008a01e7cef550bae2a",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/2dd944b099d06bb9edbd221fef138685711d9bf0/languages/dutch_24l/model.safetensors",
+        "revision": "2dd944b099d06bb9edbd221fef138685711d9bf0",
+        "bytes": 672178676,
+        "pointerGitSha1": "5db572df1f9f3526a47a734ab38f52de47239f8a"
+      },
+      "supportsInt8": false
+    },
+    {
+      "id": "english",
+      "configId": "english",
+      "name": "English",
+      "language": "en",
+      "quality": "standard",
+      "experimental": false,
+      "parameters": 100000000,
+      "revision": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/a7056f505a4a8ca72d8b5fb1440071d6f1a35739/languages/english/model.safetensors",
+        "sha256": "4c56cbd171c63e8a26ea61f5d48b8a0cd8f3c51f4652c0ab9a19bfcced8c931d",
+        "bytes": 219029196
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/00eac05ed3d16bdc3f6b5d598874019c34a89214/languages/english/tokenizer.json",
+        "sha256": "f498428e1eafee50492f7be13dc9bfafcfc12e508cd0eb1b01c92ecd5d8c6687",
+        "bytes": 245020
+      },
+      "embeddingRevision": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/db04f0e653473e5c7333c69686ac92b7460b0c1d/languages/english/model.safetensors",
+        "revision": "db04f0e653473e5c7333c69686ac92b7460b0c1d",
+        "bytes": 219029196,
+        "pointerGitSha1": "d7267b161b5a8c2d35f0e585d238e000df899deb"
+      },
+      "supportsInt8": true
+    },
+    {
+      "id": "english_18m_2026-10",
+      "configId": "english_18m_2026-10",
+      "name": "English 18.2M",
+      "language": "en",
+      "quality": "balanced",
+      "experimental": false,
+      "parameters": 18200000,
+      "revision": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/a7056f505a4a8ca72d8b5fb1440071d6f1a35739/languages/english_18m_2026-10/model.safetensors",
+        "sha256": "599329dcea2f2a8d17b575e1c6e11b78822453c9073040d55c26faadf4883188",
+        "bytes": 111728528
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/08ffc58775e62aad9409511b9591c9af626270f3/languages/english_18m_2026-10/tokenizer.model",
+        "sha256": "d461765ae179566678c93091c5fa6f2984c31bbe990bf1aa62d92c64d91bc3f6",
+        "bytes": 59339
+      },
+      "embeddingRevision": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/db04f0e653473e5c7333c69686ac92b7460b0c1d/languages/english_18m_2026-10/model.safetensors",
+        "revision": "db04f0e653473e5c7333c69686ac92b7460b0c1d",
+        "bytes": 111728528,
+        "pointerGitSha1": "95745dce018fc732b9aa6ab6b4bcac272b740528"
+      },
+      "supportsInt8": true
+    },
+    {
+      "id": "english_18m_refl_2026-10",
+      "configId": "english_18m_refl_2026-10",
+      "name": "English 18.2M (reward-tuned)",
+      "language": "en",
+      "quality": "balanced",
+      "experimental": false,
+      "parameters": 18200000,
+      "rewardTuned": true,
+      "revision": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/a7056f505a4a8ca72d8b5fb1440071d6f1a35739/languages/english_18m_refl_2026-10/model.safetensors",
+        "sha256": "4e7a106c1ac5e3c43226565df57523184e574127c4c30c1ea6aadc4ba5e9bafb",
+        "bytes": 111728528
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/08ffc58775e62aad9409511b9591c9af626270f3/languages/english_18m_refl_2026-10/tokenizer.model",
+        "sha256": "d461765ae179566678c93091c5fa6f2984c31bbe990bf1aa62d92c64d91bc3f6",
+        "bytes": 59339
+      },
+      "embeddingRevision": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/db04f0e653473e5c7333c69686ac92b7460b0c1d/languages/english_18m_refl_2026-10/model.safetensors",
+        "revision": "db04f0e653473e5c7333c69686ac92b7460b0c1d",
+        "bytes": 111728528,
+        "pointerGitSha1": "3b9eaa3b931ed651c341cff0573017bd845bbe78"
+      },
+      "supportsInt8": true
+    },
+    {
+      "id": "english_2026-01",
+      "configId": "english_2026-01",
+      "name": "English (2026-01)",
+      "language": "en",
+      "quality": "standard",
+      "experimental": false,
+      "revision": "d29db7978e464fb90cb3359ee0c69a273b9142cc",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/d29db7978e464fb90cb3359ee0c69a273b9142cc/languages/english_2026-01/model.safetensors",
+        "sha256": "58aa704a88faad35f22c34ea1cb55c4c5629de8b8e035c6e4936e2673dc07617",
+        "bytes": 235738732
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/00eac05ed3d16bdc3f6b5d598874019c34a89214/tokenizer.json",
+        "sha256": "f498428e1eafee50492f7be13dc9bfafcfc12e508cd0eb1b01c92ecd5d8c6687",
+        "bytes": 245020
+      },
+      "embeddingRevision": "a3055dcb533cf2ec90458008a01e7cef550bae2a",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/39592ff23c9ef80098bb74895d104c26275fe2c9/languages/english_2026-01/model.safetensors",
+        "revision": "39592ff23c9ef80098bb74895d104c26275fe2c9",
+        "bytes": 235738732,
+        "pointerGitSha1": "3b2bcb31f77fafd57cd4951d2b61088f81a3625b"
+      },
+      "supportsInt8": false
+    },
+    {
+      "id": "english_2026-04",
+      "configId": "english_2026-04",
+      "name": "English (2026-04)",
+      "language": "en",
+      "quality": "standard",
+      "experimental": false,
+      "revision": "d29db7978e464fb90cb3359ee0c69a273b9142cc",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/d29db7978e464fb90cb3359ee0c69a273b9142cc/languages/english_2026-04/model.safetensors",
+        "sha256": "be9c6b4876d3f30740a8225dfcaa2e43dc4aeb753c15272735bee16bbb4abb0a",
+        "bytes": 219029196
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/00eac05ed3d16bdc3f6b5d598874019c34a89214/languages/english_2026-04/tokenizer.json",
+        "sha256": "f498428e1eafee50492f7be13dc9bfafcfc12e508cd0eb1b01c92ecd5d8c6687",
+        "bytes": 245020
+      },
+      "embeddingRevision": "a3055dcb533cf2ec90458008a01e7cef550bae2a",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/19f95fe2df36e79fbd9f10008595cc4c977a0fcc/languages/english_2026-04/model.safetensors",
+        "revision": "19f95fe2df36e79fbd9f10008595cc4c977a0fcc",
+        "bytes": 219029196,
+        "pointerGitSha1": "176d1797c80db698487d90e9aee37f2c310662a0"
+      },
+      "supportsInt8": false
+    },
+    {
+      "id": "english_2026-04_24l",
+      "configId": "english_2026-04_24l",
+      "name": "English 24-layer (2026-04)",
+      "language": "en",
+      "quality": "high",
+      "experimental": false,
+      "revision": "e81d79e8194ad4c7ce879c87a4258ef20cbf2487",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/e81d79e8194ad4c7ce879c87a4258ef20cbf2487/languages/english_2026-04_24l/model.safetensors",
+        "sha256": "910f50c4a24cb813d00f0b8e825089aecbee95da36f8f1a63ddc03f6d244e6cb",
+        "bytes": 1304206614
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/00eac05ed3d16bdc3f6b5d598874019c34a89214/languages/english_2026-04_24l/tokenizer.json",
+        "sha256": "f498428e1eafee50492f7be13dc9bfafcfc12e508cd0eb1b01c92ecd5d8c6687",
+        "bytes": 245020
+      },
+      "embeddingRevision": "a3055dcb533cf2ec90458008a01e7cef550bae2a",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/492522650173a0653b7575cdc25ae09810e5d741/languages/english_2026-04_24l/model.safetensors",
+        "revision": "492522650173a0653b7575cdc25ae09810e5d741",
+        "bytes": 1304206614,
+        "pointerGitSha1": "63ff337050d216e432d2e3935f7b114192e0c184"
+      },
+      "supportsInt8": false
+    },
+    {
+      "id": "english_2026-09",
+      "configId": "english_2026-09",
+      "name": "English (2026-09)",
+      "language": "en",
+      "quality": "standard",
+      "experimental": false,
+      "revision": "e7205b6ee50e654a5ea19f0e9df2b0813b05e921",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/e7205b6ee50e654a5ea19f0e9df2b0813b05e921/languages/english_2026-09/model.safetensors",
+        "sha256": "916ccd2686e9311cb40054893a3c4284393d658825ffc714a276f3e9b152344f",
+        "bytes": 219029196
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/00eac05ed3d16bdc3f6b5d598874019c34a89214/languages/english_2026-09/tokenizer.json",
+        "sha256": "f498428e1eafee50492f7be13dc9bfafcfc12e508cd0eb1b01c92ecd5d8c6687",
+        "bytes": 245020
+      },
+      "embeddingRevision": "a3055dcb533cf2ec90458008a01e7cef550bae2a",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/983151f13aaeab1b13c1e5e3c2c383d49a9edf3f/languages/english_2026-09/model.safetensors",
+        "revision": "983151f13aaeab1b13c1e5e3c2c383d49a9edf3f",
+        "bytes": 219029196,
+        "pointerGitSha1": "c7bdeb4ee2897d854e62700512929bea5c301016"
+      },
+      "supportsInt8": false
+    },
+    {
+      "id": "english_2026-09_2",
+      "configId": "english_2026-09_2",
+      "name": "English (2026-09 revised)",
+      "language": "en",
+      "quality": "standard",
+      "experimental": false,
+      "revision": "575d14372df89a4534bcb989870a34e77544b09f",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/575d14372df89a4534bcb989870a34e77544b09f/languages/english_2026-09_2/model.safetensors",
+        "sha256": "e106c451108e066119f070eb7cf6c9ff4a2ad93f3bf04c9914cc94c66b7a4eeb",
+        "bytes": 219029196
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/00eac05ed3d16bdc3f6b5d598874019c34a89214/languages/english_2026-09/tokenizer.json",
+        "sha256": "f498428e1eafee50492f7be13dc9bfafcfc12e508cd0eb1b01c92ecd5d8c6687",
+        "bytes": 245020
+      },
+      "embeddingRevision": "a3055dcb533cf2ec90458008a01e7cef550bae2a",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/7f364c05d1be3faf2b234cdbe4cbb68a026d4218/languages/english_2026-09_2/model.safetensors",
+        "revision": "7f364c05d1be3faf2b234cdbe4cbb68a026d4218",
+        "bytes": 219029196,
+        "pointerGitSha1": "d76ca0d88024789f4dc5e7338fcb97e7a583c488"
+      },
+      "supportsInt8": false
+    },
+    {
+      "id": "english_2026-09_24l",
+      "configId": "english_2026-09_24l",
+      "name": "English 24-layer (2026-09)",
+      "language": "en",
+      "quality": "high",
+      "experimental": false,
+      "revision": "e7205b6ee50e654a5ea19f0e9df2b0813b05e921",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/e7205b6ee50e654a5ea19f0e9df2b0813b05e921/languages/english_2026-09_24l/model.safetensors",
+        "sha256": "fc47778f1b4784638ce10a9417710607491dd765cd726e292ed24471fbbaff7a",
+        "bytes": 1304206614
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/00eac05ed3d16bdc3f6b5d598874019c34a89214/languages/english_2026-09_24l/tokenizer.json",
+        "sha256": "f498428e1eafee50492f7be13dc9bfafcfc12e508cd0eb1b01c92ecd5d8c6687",
+        "bytes": 245020
+      },
+      "embeddingRevision": "a3055dcb533cf2ec90458008a01e7cef550bae2a",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/983151f13aaeab1b13c1e5e3c2c383d49a9edf3f/languages/english_2026-09_24l/model.safetensors",
+        "revision": "983151f13aaeab1b13c1e5e3c2c383d49a9edf3f",
+        "bytes": 1304206614,
+        "pointerGitSha1": "5c1207b58c0d79d6354e54ec38a4d069422c616e"
+      },
+      "supportsInt8": false
+    },
+    {
+      "id": "english_2m_2026-10",
+      "configId": "english_2m_2026-10",
+      "name": "English 1.9M",
+      "language": "en",
+      "quality": "ultra-light",
+      "experimental": true,
+      "parameters": 1900000,
+      "revision": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/a7056f505a4a8ca72d8b5fb1440071d6f1a35739/languages/english_2m_2026-10/model.safetensors",
+        "sha256": "74b5fcec78f552580d54010029275beff2e2767596b780dcd3bc022beacfcc8c",
+        "bytes": 46713080
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/08ffc58775e62aad9409511b9591c9af626270f3/languages/english_2m_2026-10/tokenizer.model",
+        "sha256": "d461765ae179566678c93091c5fa6f2984c31bbe990bf1aa62d92c64d91bc3f6",
+        "bytes": 59339
+      },
+      "embeddingRevision": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/db04f0e653473e5c7333c69686ac92b7460b0c1d/languages/english_2m_2026-10/model.safetensors",
+        "revision": "db04f0e653473e5c7333c69686ac92b7460b0c1d",
+        "bytes": 46713080,
+        "pointerGitSha1": "92a740afe669355cd4650b30b62c97a061368d3f"
+      },
+      "supportsInt8": false
+    },
+    {
+      "id": "english_2m_refl_2026-10",
+      "configId": "english_2m_refl_2026-10",
+      "name": "English 1.9M (reward-tuned)",
+      "language": "en",
+      "quality": "ultra-light",
+      "experimental": true,
+      "parameters": 1900000,
+      "rewardTuned": true,
+      "revision": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/a7056f505a4a8ca72d8b5fb1440071d6f1a35739/languages/english_2m_refl_2026-10/model.safetensors",
+        "sha256": "9f6ef36a61a2f1a6ccc51d20eb7cd2bdcbeb1f8fe33a8c3fceef630116993303",
+        "bytes": 46713080
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/08ffc58775e62aad9409511b9591c9af626270f3/languages/english_2m_refl_2026-10/tokenizer.model",
+        "sha256": "d461765ae179566678c93091c5fa6f2984c31bbe990bf1aa62d92c64d91bc3f6",
+        "bytes": 59339
+      },
+      "embeddingRevision": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/db04f0e653473e5c7333c69686ac92b7460b0c1d/languages/english_2m_refl_2026-10/model.safetensors",
+        "revision": "db04f0e653473e5c7333c69686ac92b7460b0c1d",
+        "bytes": 46713080,
+        "pointerGitSha1": "b9e6cef2e8adc1012ec3cba3204918aaa147847d"
+      },
+      "supportsInt8": false
+    },
+    {
+      "id": "english_7m_2026-10",
+      "configId": "english_7m_2026-10",
+      "name": "English 6.9M",
+      "language": "en",
+      "quality": "fast",
+      "experimental": false,
+      "parameters": 6900000,
+      "revision": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/a7056f505a4a8ca72d8b5fb1440071d6f1a35739/languages/english_7m_2026-10/model.safetensors",
+        "sha256": "aea704a2989277c1a700abc16fb1442cb6baa2fa9ad32251ef7a5f91e4eb7d58",
+        "bytes": 66482920
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/08ffc58775e62aad9409511b9591c9af626270f3/languages/english_7m_2026-10/tokenizer.model",
+        "sha256": "d461765ae179566678c93091c5fa6f2984c31bbe990bf1aa62d92c64d91bc3f6",
+        "bytes": 59339
+      },
+      "embeddingRevision": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/db04f0e653473e5c7333c69686ac92b7460b0c1d/languages/english_7m_2026-10/model.safetensors",
+        "revision": "db04f0e653473e5c7333c69686ac92b7460b0c1d",
+        "bytes": 66482920,
+        "pointerGitSha1": "839f9c906a8659fb6fdbf0b6e011e8bac59632cc"
+      },
+      "supportsInt8": true
+    },
+    {
+      "id": "english_7m_refl_2026-10",
+      "configId": "english_7m_refl_2026-10",
+      "name": "English 6.9M (reward-tuned)",
+      "language": "en",
+      "quality": "fast",
+      "experimental": false,
+      "parameters": 6900000,
+      "rewardTuned": true,
+      "revision": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/a7056f505a4a8ca72d8b5fb1440071d6f1a35739/languages/english_7m_refl_2026-10/model.safetensors",
+        "sha256": "30df0cd7bf42c0ec0ad40dd33869ed6dfef0a16318ac585f29d95b45d3287dd3",
+        "bytes": 66482920
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/08ffc58775e62aad9409511b9591c9af626270f3/languages/english_7m_refl_2026-10/tokenizer.model",
+        "sha256": "d461765ae179566678c93091c5fa6f2984c31bbe990bf1aa62d92c64d91bc3f6",
+        "bytes": 59339
+      },
+      "embeddingRevision": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/db04f0e653473e5c7333c69686ac92b7460b0c1d/languages/english_7m_refl_2026-10/model.safetensors",
+        "revision": "db04f0e653473e5c7333c69686ac92b7460b0c1d",
+        "bytes": 66482920,
+        "pointerGitSha1": "00df5621b8bf5f674e6d91d05556f7623d198b3c"
+      },
+      "supportsInt8": true
+    },
+    {
+      "id": "english_drifting_26-09",
+      "configId": "english_drifting_26-09",
+      "name": "English (drifting sampler)",
+      "language": "en",
+      "quality": "standard",
+      "experimental": false,
+      "revision": "a5ce31f3eba7a3b0cb9c24ba2015b098f278eaae",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/a5ce31f3eba7a3b0cb9c24ba2015b098f278eaae/languages/english_drifting_26-09/model.safetensors",
+        "sha256": "2aefba9c907ac3396543810e1a8a76dea1dae41cdcbc70a42117d6cdffae17ce",
+        "bytes": 217448348
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/00eac05ed3d16bdc3f6b5d598874019c34a89214/languages/english_2026-09/tokenizer.json",
+        "sha256": "f498428e1eafee50492f7be13dc9bfafcfc12e508cd0eb1b01c92ecd5d8c6687",
+        "bytes": 245020
+      },
+      "embeddingRevision": "a3055dcb533cf2ec90458008a01e7cef550bae2a",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/75cfe24e3142233bb81887fed3482e9652bb4a6e/languages/english_drifting_26-09/model.safetensors",
+        "revision": "75cfe24e3142233bb81887fed3482e9652bb4a6e",
+        "bytes": 217448348,
+        "pointerGitSha1": "b576945728dd39cf74b4ac1678522897cfd0ad5a"
+      },
+      "supportsInt8": false
+    },
+    {
+      "id": "french",
+      "configId": "french",
+      "name": "French",
+      "language": "fr",
+      "quality": "standard",
+      "experimental": false,
+      "revision": "1e08e6a23401048648a9fdcfde2f89348215c2a7",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/1e08e6a23401048648a9fdcfde2f89348215c2a7/languages/french/model.safetensors",
+        "sha256": "56366cfed6c25bfcd3bf4c61e66e06efaf52e78a5d06e1dcade1c588495bc699",
+        "bytes": 219029196
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/8843db76457a91db32077edf8dfcd1c0e3e755fd/languages/french/tokenizer.json",
+        "sha256": "6211acffe9cb95172f71f0051f18e26ea305b2b32ea00b331ee976551c70887f",
+        "bytes": 246403
+      },
+      "embeddingRevision": "a3055dcb533cf2ec90458008a01e7cef550bae2a",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/3e82814a68665eec246ff649b14c71331f955c06/languages/french/model.safetensors",
+        "revision": "3e82814a68665eec246ff649b14c71331f955c06",
+        "bytes": 219029196,
+        "pointerGitSha1": "4c61503f5fa540230ab39ca575e1b008da2a0a50"
+      },
+      "supportsInt8": true
+    },
+    {
+      "id": "french_24l",
+      "configId": "french_24l",
+      "name": "French 24-layer",
+      "language": "fr",
+      "quality": "high",
+      "experimental": false,
+      "revision": "1e08e6a23401048648a9fdcfde2f89348215c2a7",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/1e08e6a23401048648a9fdcfde2f89348215c2a7/languages/french_24l/model.safetensors",
+        "sha256": "f1d2ac7f063b54b08f8fef5a6c10cd38bc10c3768adaab8c56ab7f7d411ac6e4",
+        "bytes": 672178676
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/8843db76457a91db32077edf8dfcd1c0e3e755fd/languages/french_24l/tokenizer.json",
+        "sha256": "6211acffe9cb95172f71f0051f18e26ea305b2b32ea00b331ee976551c70887f",
+        "bytes": 246403
+      },
+      "embeddingRevision": "a3055dcb533cf2ec90458008a01e7cef550bae2a",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/3e82814a68665eec246ff649b14c71331f955c06/languages/french_24l/model.safetensors",
+        "revision": "3e82814a68665eec246ff649b14c71331f955c06",
+        "bytes": 672178676,
+        "pointerGitSha1": "fb3bc5123e01d7f174cb2bb8188ce059899ecb19"
+      },
+      "supportsInt8": false
+    },
+    {
+      "id": "german",
+      "configId": "german",
+      "name": "German",
+      "language": "de",
+      "quality": "standard",
+      "experimental": false,
+      "revision": "1e08e6a23401048648a9fdcfde2f89348215c2a7",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/1e08e6a23401048648a9fdcfde2f89348215c2a7/languages/german/model.safetensors",
+        "sha256": "9fe42605604832349e3f495177bde56b77ae8fee73b2ed4b63236092ccde7621",
+        "bytes": 219029196
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/4e1e0a3e611c51c0b4ed8174fc10f32a54644303/languages/german/tokenizer.json",
+        "sha256": "2d77849811e3d1b6ae80e5b11b203f57e1847901104d8a0573b34f46f8dddb53",
+        "bytes": 245966
+      },
+      "embeddingRevision": "a3055dcb533cf2ec90458008a01e7cef550bae2a",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/3e82814a68665eec246ff649b14c71331f955c06/languages/german/model.safetensors",
+        "revision": "3e82814a68665eec246ff649b14c71331f955c06",
+        "bytes": 219029196,
+        "pointerGitSha1": "3f30a2ce6251b1e61a2d5f93656501ebe7f58a6b"
+      },
+      "supportsInt8": true
+    },
+    {
+      "id": "german_24l",
+      "configId": "german_24l",
+      "name": "German 24-layer",
+      "language": "de",
+      "quality": "high",
+      "experimental": false,
+      "revision": "4e1e0a3e611c51c0b4ed8174fc10f32a54644303",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/4e1e0a3e611c51c0b4ed8174fc10f32a54644303/languages/german_24l/model.safetensors",
+        "sha256": "78d0155b017a6d1222989af521c60d7df5b4a179fa70ef65ce0379b5a1a59312",
+        "bytes": 672178676
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/4e1e0a3e611c51c0b4ed8174fc10f32a54644303/languages/german_24l/tokenizer.json",
+        "sha256": "2d77849811e3d1b6ae80e5b11b203f57e1847901104d8a0573b34f46f8dddb53",
+        "bytes": 245966
+      },
+      "embeddingRevision": "a3055dcb533cf2ec90458008a01e7cef550bae2a",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/2dd944b099d06bb9edbd221fef138685711d9bf0/languages/german_24l/model.safetensors",
+        "revision": "2dd944b099d06bb9edbd221fef138685711d9bf0",
+        "bytes": 672178676,
+        "pointerGitSha1": "4496169deda0649bd157b64e819e697625faf2aa"
+      },
+      "supportsInt8": false
+    },
+    {
+      "id": "italian",
+      "configId": "italian",
+      "name": "Italian",
+      "language": "it",
+      "quality": "standard",
+      "experimental": false,
+      "revision": "1e08e6a23401048648a9fdcfde2f89348215c2a7",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/1e08e6a23401048648a9fdcfde2f89348215c2a7/languages/italian/model.safetensors",
+        "sha256": "16365c43eaabee9b222cd414d6a48f0976b4800a21fe5d55253f645eff7eeb1f",
+        "bytes": 219029196
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/4e1e0a3e611c51c0b4ed8174fc10f32a54644303/languages/italian/tokenizer.json",
+        "sha256": "4bc1c0d4d54f9480183e94c94cfabf74fd89b0912537d4ef607d1982c4a381ec",
+        "bytes": 246586
+      },
+      "embeddingRevision": "a3055dcb533cf2ec90458008a01e7cef550bae2a",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/3e82814a68665eec246ff649b14c71331f955c06/languages/italian/model.safetensors",
+        "revision": "3e82814a68665eec246ff649b14c71331f955c06",
+        "bytes": 219029196,
+        "pointerGitSha1": "4d66c1d84dcd4a8e7490b88cee38de4df0da4a31"
+      },
+      "supportsInt8": true
+    },
+    {
+      "id": "italian_24l",
+      "configId": "italian_24l",
+      "name": "Italian 24-layer",
+      "language": "it",
+      "quality": "high",
+      "experimental": false,
+      "revision": "1e08e6a23401048648a9fdcfde2f89348215c2a7",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/1e08e6a23401048648a9fdcfde2f89348215c2a7/languages/italian_24l/model.safetensors",
+        "sha256": "6a751f14c46c6d623d5bfc105cd816c1b96d37dd4566553032d940187bfd2944",
+        "bytes": 672178676
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/4e1e0a3e611c51c0b4ed8174fc10f32a54644303/languages/italian_24l/tokenizer.json",
+        "sha256": "4bc1c0d4d54f9480183e94c94cfabf74fd89b0912537d4ef607d1982c4a381ec",
+        "bytes": 246586
+      },
+      "embeddingRevision": "a3055dcb533cf2ec90458008a01e7cef550bae2a",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/3e82814a68665eec246ff649b14c71331f955c06/languages/italian_24l/model.safetensors",
+        "revision": "3e82814a68665eec246ff649b14c71331f955c06",
+        "bytes": 672178676,
+        "pointerGitSha1": "2e295cdd20836e4f1064cd13fc53d93602dc5605"
+      },
+      "supportsInt8": false
+    },
+    {
+      "id": "portuguese",
+      "configId": "portuguese",
+      "name": "Portuguese",
+      "language": "pt",
+      "quality": "standard",
+      "experimental": false,
+      "revision": "1e08e6a23401048648a9fdcfde2f89348215c2a7",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/1e08e6a23401048648a9fdcfde2f89348215c2a7/languages/portuguese/model.safetensors",
+        "sha256": "28e20f32515ba8bd0eaec69671f11f8921414fcdc375aa072fa09f46cc1057c5",
+        "bytes": 219029196
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/4e1e0a3e611c51c0b4ed8174fc10f32a54644303/languages/portuguese/tokenizer.json",
+        "sha256": "b33e269f7f042a763080d71ba087d74d2f6759674b238a723c028e436b1a25ab",
+        "bytes": 247014
+      },
+      "embeddingRevision": "a3055dcb533cf2ec90458008a01e7cef550bae2a",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/3e82814a68665eec246ff649b14c71331f955c06/languages/portuguese/model.safetensors",
+        "revision": "3e82814a68665eec246ff649b14c71331f955c06",
+        "bytes": 219029196,
+        "pointerGitSha1": "019fccde21f1ee4c55c3e69c2a2c23413ee23dd2"
+      },
+      "supportsInt8": true
+    },
+    {
+      "id": "portuguese_24l",
+      "configId": "portuguese_24l",
+      "name": "Portuguese 24-layer",
+      "language": "pt",
+      "quality": "high",
+      "experimental": false,
+      "revision": "4e1e0a3e611c51c0b4ed8174fc10f32a54644303",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/4e1e0a3e611c51c0b4ed8174fc10f32a54644303/languages/portuguese_24l/model.safetensors",
+        "sha256": "ce7911fe914d055e55dcb8dcc973f735d9f51d09fe6fec4fe35d80ac2c9d9670",
+        "bytes": 672178676
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/4e1e0a3e611c51c0b4ed8174fc10f32a54644303/languages/portuguese_24l/tokenizer.json",
+        "sha256": "b33e269f7f042a763080d71ba087d74d2f6759674b238a723c028e436b1a25ab",
+        "bytes": 247014
+      },
+      "embeddingRevision": "a3055dcb533cf2ec90458008a01e7cef550bae2a",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/2dd944b099d06bb9edbd221fef138685711d9bf0/languages/portuguese_24l/model.safetensors",
+        "revision": "2dd944b099d06bb9edbd221fef138685711d9bf0",
+        "bytes": 672178676,
+        "pointerGitSha1": "49c5405e2e0088a35b0673b2c086448989396f1b"
+      },
+      "supportsInt8": false
+    },
+    {
+      "id": "spanish",
+      "configId": "spanish",
+      "name": "Spanish",
+      "language": "es",
+      "quality": "standard",
+      "experimental": false,
+      "revision": "1e08e6a23401048648a9fdcfde2f89348215c2a7",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/1e08e6a23401048648a9fdcfde2f89348215c2a7/languages/spanish/model.safetensors",
+        "sha256": "c4988ff376692f2ab1e85b17350755b08f16e49c0b5f0de8b271efa9abd71de7",
+        "bytes": 219029196
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/4e1e0a3e611c51c0b4ed8174fc10f32a54644303/languages/spanish/tokenizer.json",
+        "sha256": "9ade09bbdc64ab2b59952b90773fa0890b780ece4fd5aef0d36a00c6ad5f0531",
+        "bytes": 246610
+      },
+      "embeddingRevision": "a3055dcb533cf2ec90458008a01e7cef550bae2a",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/3e82814a68665eec246ff649b14c71331f955c06/languages/spanish/model.safetensors",
+        "revision": "3e82814a68665eec246ff649b14c71331f955c06",
+        "bytes": 219029196,
+        "pointerGitSha1": "414da7210d576d3118d8eeeecd05ae91d61bd573"
+      },
+      "supportsInt8": true
+    },
+    {
+      "id": "spanish_24l",
+      "configId": "spanish_24l",
+      "name": "Spanish 24-layer",
+      "language": "es",
+      "quality": "high",
+      "experimental": false,
+      "revision": "4e1e0a3e611c51c0b4ed8174fc10f32a54644303",
+      "weight": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/4e1e0a3e611c51c0b4ed8174fc10f32a54644303/languages/spanish_24l/model.safetensors",
+        "sha256": "0e9dcb4dbd3da8a2bd3570e9bd3aeb4f3588164fe357fb19980472457863818f",
+        "bytes": 672178676
+      },
+      "tokenizer": {
+        "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/4e1e0a3e611c51c0b4ed8174fc10f32a54644303/languages/spanish_24l/tokenizer.json",
+        "sha256": "9ade09bbdc64ab2b59952b90773fa0890b780ece4fd5aef0d36a00c6ad5f0531",
+        "bytes": 246610
+      },
+      "embeddingRevision": "a3055dcb533cf2ec90458008a01e7cef550bae2a",
+      "voiceCloningWeights": {
+        "url": "https://huggingface.co/kyutai/pocket-tts/resolve/2dd944b099d06bb9edbd221fef138685711d9bf0/languages/spanish_24l/model.safetensors",
+        "revision": "2dd944b099d06bb9edbd221fef138685711d9bf0",
+        "bytes": 672178676,
+        "pointerGitSha1": "1b8acc40386aa41ad6249d00922ff683fc2475d7"
+      },
+      "supportsInt8": false
+    }
+  ],
+  "voices": [
+    {
+      "id": "alba",
+      "name": "Alba",
+      "language": "en",
+      "legacy": true,
+      "origin": "hf://kyutai/tts-voices/alba-mackenna/casual.wav",
+      "license": "CC-BY-4.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#alba-mackenna"
+    },
+    {
+      "id": "anna",
+      "name": "Anna",
+      "language": "en",
+      "legacy": false,
+      "origin": "hf://kyutai/tts-voices/vctk/p228_023_enhanced.wav",
+      "license": "CC-BY-4.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#vctk"
+    },
+    {
+      "id": "azelma",
+      "name": "Azelma",
+      "language": "en",
+      "legacy": true,
+      "origin": "hf://kyutai/tts-voices/vctk/p303_023_enhanced.wav",
+      "license": "CC-BY-4.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#vctk"
+    },
+    {
+      "id": "bill_boerst",
+      "name": "Bill Boerst",
+      "language": "en",
+      "legacy": false,
+      "origin": "hf://kyutai/tts-voices/voice-zero/bill_boerst.wav",
+      "license": "CC0-1.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#voice-zero"
+    },
+    {
+      "id": "caro_davy",
+      "name": "Caro Davy",
+      "language": "en",
+      "legacy": false,
+      "origin": "hf://kyutai/tts-voices/voice-zero/caro_davy.wav",
+      "license": "CC0-1.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#voice-zero"
+    },
+    {
+      "id": "charles",
+      "name": "Charles",
+      "language": "en",
+      "legacy": false,
+      "origin": "hf://kyutai/tts-voices/vctk/p254_023_enhanced.wav",
+      "license": "CC-BY-4.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#vctk"
+    },
+    {
+      "id": "cosette",
+      "name": "Cosette",
+      "language": "en",
+      "legacy": true,
+      "origin": "hf://kyutai/tts-voices/expresso/ex04-ex02_confused_001_channel1_499s.wav",
+      "license": "CC-BY-NC-4.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#expresso"
+    },
+    {
+      "id": "daan",
+      "name": "Daan",
+      "language": "nl",
+      "legacy": false,
+      "origin": "hf://kyutai/pocket-tts/cml_tts_nl_11290_9412_000030_0001.flac@2dd944b099d06bb9edbd221fef138685711d9bf0",
+      "attributionUrl": "https://huggingface.co/kyutai/pocket-tts"
+    },
+    {
+      "id": "eponine",
+      "name": "Eponine",
+      "language": "en",
+      "legacy": true,
+      "origin": "hf://kyutai/tts-voices/vctk/p262_023_enhanced.wav",
+      "license": "CC-BY-4.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#vctk"
+    },
+    {
+      "id": "estelle",
+      "name": "Estelle",
+      "language": "fr",
+      "legacy": false,
+      "origin": "hf://kyutai/tts-voices/unmute-prod-website/developpeuse-3.wav@1fc7395b7e012e2bbebfca14b942a4ef62ccc899",
+      "license": "CC0-1.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#unmute-prod-website"
+    },
+    {
+      "id": "eve",
+      "name": "Eve",
+      "language": "en",
+      "legacy": false,
+      "origin": "hf://kyutai/tts-voices/vctk/p361_023_enhanced.wav",
+      "license": "CC-BY-4.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#vctk"
+    },
+    {
+      "id": "fantine",
+      "name": "Fantine",
+      "language": "en",
+      "legacy": true,
+      "origin": "hf://kyutai/tts-voices/vctk/p244_023_enhanced.wav",
+      "license": "CC-BY-4.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#vctk"
+    },
+    {
+      "id": "george",
+      "name": "George",
+      "language": "en",
+      "legacy": false,
+      "origin": "hf://kyutai/tts-voices/vctk/p315_023_enhanced.wav",
+      "license": "CC-BY-4.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#vctk"
+    },
+    {
+      "id": "giovanni",
+      "name": "Giovanni",
+      "language": "it",
+      "legacy": false,
+      "origin": "hf://kyutai/pocket-tts/common_voice_it_36520747-enhanced-v2.mp3@64ab7d24c479d736a83b8cc666c4a776fca30fda",
+      "attributionUrl": "https://huggingface.co/kyutai/pocket-tts"
+    },
+    {
+      "id": "jane",
+      "name": "Jane",
+      "language": "en",
+      "legacy": false,
+      "origin": "hf://kyutai/tts-voices/vctk/p339_023_enhanced.wav",
+      "license": "CC-BY-4.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#vctk"
+    },
+    {
+      "id": "javert",
+      "name": "Javert",
+      "language": "en",
+      "legacy": true,
+      "origin": "hf://kyutai/tts-voices/voice-donations/Butter.wav",
+      "license": "CC0-1.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#voice-donations"
+    },
+    {
+      "id": "jean",
+      "name": "Jean",
+      "language": "en",
+      "legacy": true,
+      "origin": "hf://kyutai/tts-voices/ears/p010/freeform_speech_01_enhanced.wav",
+      "license": "CC-BY-NC-4.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#ears"
+    },
+    {
+      "id": "juergen",
+      "name": "Juergen",
+      "language": "de",
+      "legacy": false,
+      "origin": "hf://kyutai/pocket-tts/de-DE-juergen.mp3@64ab7d24c479d736a83b8cc666c4a776fca30fda",
+      "attributionUrl": "https://huggingface.co/kyutai/pocket-tts"
+    },
+    {
+      "id": "lola",
+      "name": "Lola",
+      "language": "es",
+      "legacy": false,
+      "origin": "hf://kyutai/pocket-tts/common_voice_es_19762977-enhanced-v2.mp3@64ab7d24c479d736a83b8cc666c4a776fca30fda",
+      "attributionUrl": "https://huggingface.co/kyutai/pocket-tts"
+    },
+    {
+      "id": "marius",
+      "name": "Marius",
+      "language": "en",
+      "legacy": true,
+      "origin": "hf://kyutai/tts-voices/voice-donations/Selfie.wav",
+      "license": "CC0-1.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#voice-donations"
+    },
+    {
+      "id": "mary",
+      "name": "Mary",
+      "language": "en",
+      "legacy": false,
+      "origin": "hf://kyutai/tts-voices/vctk/p333_023_enhanced.wav",
+      "license": "CC-BY-4.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#vctk"
+    },
+    {
+      "id": "michael",
+      "name": "Michael",
+      "language": "en",
+      "legacy": false,
+      "origin": "hf://kyutai/tts-voices/vctk/p360_023_enhanced.wav",
+      "license": "CC-BY-4.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#vctk"
+    },
+    {
+      "id": "paul",
+      "name": "Paul",
+      "language": "en",
+      "legacy": false,
+      "origin": "hf://kyutai/tts-voices/vctk/p259_023_enhanced.wav",
+      "license": "CC-BY-4.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#vctk"
+    },
+    {
+      "id": "peter_yearsley",
+      "name": "Peter Yearsley",
+      "language": "en",
+      "legacy": false,
+      "origin": "hf://kyutai/tts-voices/voice-zero/peter_yearsley.wav",
+      "license": "CC0-1.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#voice-zero"
+    },
+    {
+      "id": "rafael",
+      "name": "Rafael",
+      "language": "pt",
+      "legacy": false,
+      "origin": "hf://kyutai/pocket-tts/g-Vi8PgmSY0-enhanced-v2.wav@64ab7d24c479d736a83b8cc666c4a776fca30fda",
+      "attributionUrl": "https://huggingface.co/kyutai/pocket-tts"
+    },
+    {
+      "id": "stuart_bell",
+      "name": "Stuart Bell",
+      "language": "en",
+      "legacy": false,
+      "origin": "hf://kyutai/tts-voices/voice-zero/stuart_bell.wav",
+      "license": "CC0-1.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#voice-zero"
+    },
+    {
+      "id": "vera",
+      "name": "Vera",
+      "language": "en",
+      "legacy": false,
+      "origin": "hf://kyutai/tts-voices/vctk/p229_023_enhanced.wav",
+      "license": "CC-BY-4.0",
+      "attributionUrl": "https://huggingface.co/kyutai/tts-voices#vctk"
+    }
+  ],
+  "languages": [
+    {
+      "id": "en",
+      "name": "English",
+      "defaultModel": "english",
+      "defaultVoice": "alba",
+      "sample": "Welcome to Plethora. This is a preview of your reading voice."
+    },
+    {
+      "id": "fr",
+      "name": "French",
+      "defaultModel": "french",
+      "defaultVoice": "estelle",
+      "sample": "Bienvenue dans Plethora. Voici un aperçu de votre voix de lecture."
+    },
+    {
+      "id": "de",
+      "name": "German",
+      "defaultModel": "german",
+      "defaultVoice": "juergen",
+      "sample": "Willkommen bei Plethora. So klingt Ihre Vorlesestimme."
+    },
+    {
+      "id": "es",
+      "name": "Spanish",
+      "defaultModel": "spanish",
+      "defaultVoice": "lola",
+      "sample": "Te damos la bienvenida a Plethora. Así suena tu voz de lectura."
+    },
+    {
+      "id": "it",
+      "name": "Italian",
+      "defaultModel": "italian",
+      "defaultVoice": "giovanni",
+      "sample": "Benvenuti in Plethora. Ecco un esempio della voce di lettura."
+    },
+    {
+      "id": "pt",
+      "name": "Portuguese",
+      "defaultModel": "portuguese",
+      "defaultVoice": "rafael",
+      "sample": "Bem-vindo ao Plethora. Esta é uma amostra da sua voz de leitura."
+    },
+    {
+      "id": "nl",
+      "name": "Dutch",
+      "defaultModel": "dutch",
+      "defaultVoice": "daan",
+      "sample": "Welkom bij Plethora. Zo klinkt je voorleesstem."
+    }
+  ],
+  "aliases": {
+    "pocket-tts": "english",
+    "english_2026-10": "english",
+    "english_24l": "english_2026-09_24l",
+    "default": "english"
+  }
+}

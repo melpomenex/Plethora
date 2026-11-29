@@ -77,6 +77,8 @@ import { cloneVoice, generateSpeech, TTSServiceError } from "../../api/tts";
 import { getAdapter, listAdapters } from "../../api/tts/registry";
 import { resolveProviderKey, describeBorrowedSource } from "../../api/tts/auth";
 import type { TTSModelInfo, TTSVoiceInfo, TTSProviderId } from "../../api/tts/types";
+import type { PocketCustomVoice, PocketTTSStatus } from "../../api/pocketTts";
+import { getPocketModel, getPocketPreviewText, getPocketVoice } from "../../api/tts/pocketCatalog";
 import { getCatalog } from "../../api/tts/catalog";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { NumericInput } from "../common";
@@ -92,6 +94,7 @@ import {
   type TTSPreset,
   type TTSVoiceProfile,
   type TTSProvider,
+  type TTSProviderSettings,
   getProviderSettings,
 } from "../../utils/ttsSettings";
 import { cn } from "../../utils";
@@ -126,6 +129,9 @@ import VoiceBrowser from "./VoiceBrowser";
 import ModelBrowser from "./ModelBrowser";
 import { HuggingFaceModelManager } from "./HuggingFaceModelManager";
 import { PocketTtsStatusPanel } from "./PocketTtsStatusPanel";
+import { PocketTtsModelSettings } from "./PocketTtsModelSettings";
+import { PocketTtsVoiceProfiles } from "./PocketTtsVoiceProfiles";
+import { revokeOwnedObjectUrl } from "../../diagnostics/ownedObjectUrl";
 
 const MAX_SAMPLE_FILE_SIZE_MB = 12;
 
@@ -339,8 +345,9 @@ export function TTSSettings() {
   const [browserModels, setBrowserModels] = useState<TTSModelInfo[]>([]);
   const [browserVoices, setBrowserVoices] = useState<TTSVoiceInfo[]>([]);
   const [browserOffline, setBrowserOffline] = useState(false);
-  const browserAudioRef = useRef<HTMLAudioElement | null>(null);
+  const browserPreviewController = useRef<AbortController | null>(null);
   const credentialInputRef = useRef<HTMLInputElement | null>(null);
+  const [pocketRuntime, setPocketRuntime] = useState<PocketTTSStatus>({ state: "notInstalled" });
 
   const [voiceName, setVoiceName] = useState("");
   const [voiceSampleText, setVoiceSampleText] = useState("This is my voice cloning sample.");
@@ -459,8 +466,9 @@ export function TTSSettings() {
   }, [activeAdapter, settings, tts, tts.provider]);
 
   const defaultVoice = useMemo(
-    () => providerVoices.find((voice) => voice.id === tts.defaultVoiceId),
-    [providerVoices, tts.defaultVoiceId]
+    () => providerVoices.find((voice) => voice.id === tts.defaultVoiceId)
+      ?? providerVoices.find((voice) => voice.voice === activeProviderConfig.voiceId),
+    [activeProviderConfig.voiceId, providerVoices, tts.defaultVoiceId]
   );
 
   const defaultPreset = useMemo(
@@ -476,6 +484,37 @@ export function TTSSettings() {
         ...latestTts,
         ...updates,
       },
+    });
+  };
+
+  const updatePocketProvider = (patch: Partial<TTSProviderSettings>) => {
+    const latest = useSettingsStore.getState().settings.tts ?? createDefaultTTSSettings();
+    const previous = getProviderSettings(latest, "pocket");
+    if (patch.modelId) setModelIdInput(patch.modelId);
+    updateTTS({ providers: { ...latest.providers, pocket: { ...previous, ...patch } } });
+  };
+
+  const savePocketVoiceProfile = (voice: PocketCustomVoice, select = false) => {
+    const latest = useSettingsStore.getState().settings.tts ?? createDefaultTTSSettings();
+    const existing = latest.voiceProfiles.find((item) => item.id === voice.id);
+    const profile: TTSVoiceProfile = {
+      id: voice.id,
+      provider: "pocket",
+      kind: "cloned",
+      name: voice.name,
+      voice: voice.id,
+      modelId: voice.model,
+      language: voice.language,
+      pocketRevision: voice.profile_revision ?? voice.revision,
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
+    };
+    updateTTS({
+      voiceProfiles: [...latest.voiceProfiles.filter((item) => item.id !== voice.id), profile],
+      ...(select ? {
+        defaultVoiceId: voice.id,
+        providers: { ...latest.providers, pocket: { ...getProviderSettings(latest, "pocket"), voiceId: voice.id } },
+        recents: [voice.id, ...latest.recents.filter((id) => id !== voice.id)].slice(0, 20),
+      } : {}),
     });
   };
 
@@ -782,16 +821,22 @@ export function TTSSettings() {
     const provider = String(tts.provider) as TTSProvider;
     const previous = getProviderSettings(tts, provider);
     const recents = [voice.id, ...tts.recents.filter((id) => id !== voice.id)].slice(0, 20);
+    const builtin = provider === "pocket" ? getPocketVoice(voice.id) : undefined;
     updateTTS({
-      defaultVoiceId: voice.id,
+      defaultVoiceId: builtin ? `pocket-builtin-${builtin.id}` : voice.id,
       recents,
       providers: { ...tts.providers, [provider]: { ...previous, voiceId: voice.id } },
     });
+    browserPreviewController.current?.abort();
     setShowVoiceBrowser(false);
   };
 
+  useEffect(() => () => browserPreviewController.current?.abort(), [tts.provider]);
+
   const previewBrowserVoice = async (voice: TTSVoiceInfo, phrase: string) => {
-    browserAudioRef.current?.pause();
+    browserPreviewController.current?.abort();
+    const controller = new AbortController();
+    browserPreviewController.current = controller;
     const previewSettings = {
       ...settings,
       tts: {
@@ -802,14 +847,26 @@ export function TTSSettings() {
         },
       },
     };
-    const result = await generateSpeech(previewSettings, { text: phrase, voiceId: voice.id });
-    const audio = new Audio(result.audioUrl);
-    browserAudioRef.current = audio;
-    await new Promise<void>((resolve, reject) => {
-      audio.onended = () => resolve();
-      audio.onerror = () => reject(new Error("Voice preview failed."));
-      void audio.play().catch(reject);
-    });
+    const sample = voice.provider === "pocket" ? getPocketPreviewText(getPocketModel(voice.modelId)?.language) : phrase;
+    try {
+      const result = await generateSpeech(previewSettings, { text: sample, voiceId: voice.id, signal: controller.signal });
+      try {
+        controller.signal.throwIfAborted();
+        const audio = new Audio(result.audioUrl);
+        if (voice.provider === "pocket") audio.playbackRate = activeProviderConfig.pocketSpeed;
+        await new Promise<void>((resolve, reject) => {
+          const stop = () => { audio.pause(); resolve(); };
+          controller.signal.addEventListener("abort", stop, { once: true });
+          audio.onended = () => { controller.signal.removeEventListener("abort", stop); resolve(); };
+          audio.onerror = () => { controller.signal.removeEventListener("abort", stop); reject(new Error("Voice preview failed.")); };
+          void audio.play().catch((error) => { controller.signal.removeEventListener("abort", stop); reject(error); });
+        });
+      } finally {
+        if (result.audioUrl.startsWith("blob:")) revokeOwnedObjectUrl(result.audioUrl);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+    }
   };
 
   const isPocketProvider = tts.provider === "pocket";
@@ -1044,8 +1101,8 @@ export function TTSSettings() {
 
           {isPocketProvider && (
             <label className="space-y-1 text-sm">
-              <SettingsSearchTarget id="tts.speed" label={t("settings.ttsSpeed")} className="inline-block">
-                <span className="font-medium text-foreground">{t("settings.ttsSpeed")}</span>
+              <SettingsSearchTarget id="tts.speed" label={t("settings.ttsPocketPlaybackSpeed")} className="inline-block">
+                <span className="font-medium text-foreground">{t("settings.ttsPocketPlaybackSpeed")}</span>
               </SettingsSearchTarget>
               <input
                 type="range"
@@ -1071,8 +1128,10 @@ export function TTSSettings() {
           )}
         </div>
 
-        {/* Pocket TTS Status Panel */}
-        {isPocketProvider && <PocketTtsStatusPanel />}
+        {isPocketProvider && showPocketOption && <>
+          <PocketTtsStatusPanel onStatus={setPocketRuntime} />
+          <PocketTtsModelSettings config={activeProviderConfig} runtime={pocketRuntime} onChange={updatePocketProvider} />
+        </>}
 
         {!ttsConfigValidation.valid && (
           <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
@@ -1398,6 +1457,21 @@ export function TTSSettings() {
           </button>
         )}
 
+        {isPocketProvider && showPocketOption && <PocketTtsVoiceProfiles
+          modelId={activeProviderConfig.modelId}
+          nativeReady={pocketRuntime.source === "native" && pocketRuntime.state === "installed"}
+          onSave={savePocketVoiceProfile}
+          onSelect={(voice) => savePocketVoiceProfile(voice, true)}
+          onDelete={(id) => {
+            const latest = useSettingsStore.getState().settings.tts ?? createDefaultTTSSettings();
+            updateTTS({
+              voiceProfiles: latest.voiceProfiles.filter((voice) => voice.id !== id),
+              favorites: latest.favorites.filter((favorite) => favorite !== id),
+              recents: latest.recents.filter((recent) => recent !== id),
+            });
+          }}
+        />}
+
         {isSystemProvider ? (
           <SystemVoicePicker
             voices={providerVoices}
@@ -1414,7 +1488,7 @@ export function TTSSettings() {
             showAll={showAllSystemVoices}
             onToggleShowAll={() => setShowAllSystemVoices((v) => !v)}
           />
-        ) : (
+        ) : !isPocketProvider && (
           <div className="grid gap-3 md:grid-cols-2">
             {providerVoices.map((voice) => (
               <div key={voice.id} className="rounded-lg border border-border p-3">
@@ -2032,9 +2106,13 @@ export function TTSSettings() {
           recents={tts.recents}
           offline={browserOffline}
           isBilled={activeAdapter.kind === "cloud"}
-          onClose={() => setShowVoiceBrowser(false)}
+          onClose={() => {
+            browserPreviewController.current?.abort();
+            setShowVoiceBrowser(false);
+          }}
+          onStopPreview={() => browserPreviewController.current?.abort()}
           onSelect={selectBrowserVoice}
-          onPreview={activeAdapter.kind === "cloud" ? previewBrowserVoice : undefined}
+          onPreview={activeAdapter.kind === "cloud" || isPocketProvider ? previewBrowserVoice : undefined}
           onToggleFavorite={(voice) => {
             const key = voice.id;
             const favorites = tts.favorites.includes(key)
