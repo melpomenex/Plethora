@@ -11,12 +11,11 @@ jobs:
     if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')
     runs-on: windows-latest
     # Job-level env so the `prebuild` hook (npm run build → prebuild →
-    # download-sidecars.js) bundles the pocket-tts/notebooklm sidecars too.
+    # download-sidecars.js) bundles the notebooklm sidecars too.
     # Without this the bundler fails: "resource path
-    # `bin\pocket-tts-x86_64-pc-windows-msvc.exe` doesn't exist".
+    # `bin\notebooklm-x86_64-pc-windows-msvc.exe` doesn't exist".
     env:
       NOTEBOOKLM_BUNDLE_RUNTIME: "1"
-      POCKET_TTS_BUNDLE_RUNTIME: "1"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -81,7 +80,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NOTEBOOKLM_BUNDLE_RUNTIME: "1"
-          POCKET_TTS_BUNDLE_RUNTIME: "1"
           LIBSQLITE3_SYS_USE_PKG_CONFIG: "0"
           SQLITE3_STATIC: "1"
           VCPKGRS_DYNAMIC: "0"
@@ -139,11 +137,10 @@ jobs:
 
     runs-on: ${{ matrix.platform }}
     # Job-level env so the `prebuild` hook and "Build sidecar binaries" step
-    # (both run before the Tauri build) bundle the pocket-tts/notebooklm
+    # (both run before the Tauri build) bundle the notebooklm
     # sidecars. See build-fast for the Windows failure this prevents.
     env:
       NOTEBOOKLM_BUNDLE_RUNTIME: "1"
-      POCKET_TTS_BUNDLE_RUNTIME: "1"
 
     steps:
       - name: Checkout repository
@@ -279,7 +276,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NOTEBOOKLM_BUNDLE_RUNTIME: "1"
-          POCKET_TTS_BUNDLE_RUNTIME: "1"
           LIBSQLITE3_SYS_USE_PKG_CONFIG: ${{ matrix.os == 'linux' && '1' || '0' }}
           SQLITE3_STATIC: ${{ matrix.os == 'linux' && '0' || '1' }}
           CARGO_BUILD_JOBS: "4"
@@ -373,7 +369,6 @@ jobs:
     # See build-fast: bundle-runtime flags must reach the prebuild hook + sidecar step.
     env:
       NOTEBOOKLM_BUNDLE_RUNTIME: "1"
-      POCKET_TTS_BUNDLE_RUNTIME: "1"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

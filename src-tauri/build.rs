@@ -145,7 +145,38 @@ fn read_rpaths(binary: &std::path::Path) -> Vec<String> {
     rpaths
 }
 
+fn embed_pocket_tts_configs() {
+    let root =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/pocket-tts/configs");
+    println!("cargo:rerun-if-changed={}", root.display());
+    let mut files = std::fs::read_dir(root)
+        .expect("read Pocket TTS config directory")
+        .map(|entry| entry.expect("read Pocket TTS config entry").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "yaml"))
+        .collect::<Vec<_>>();
+    files.sort();
+    let mut source = String::from("&[\n");
+    for path in files {
+        let name = path
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .expect("model id");
+        source.push_str(&format!(
+            "    ({name:?}, include_str!({path:?})),\n",
+            path = path.to_str().expect("config path"),
+        ));
+    }
+    source.push(']');
+    std::fs::write(
+        std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"))
+            .join("pocket_tts_configs.rs"),
+        source,
+    )
+    .expect("embed Pocket TTS configs");
+}
+
 fn main() {
+    embed_pocket_tts_configs();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=windows/app.manifest");
 

@@ -2332,6 +2332,9 @@ pub fn run() {
             // Audio Editions and Listening Sessions commands
             commands::create_audio_edition,
             commands::get_audio_edition,
+            commands::get_pocket_audio_edition_source,
+            commands::publish_pocket_audio_edition_section,
+            commands::export_pocket_audio_edition,
             commands::get_audio_edition_by_document,
             commands::list_audio_editions,
             commands::update_audio_edition_status,
@@ -2423,6 +2426,18 @@ pub fn run() {
             pocket_tts::pocket_tts_status,
             pocket_tts::pocket_tts_generate,
             pocket_tts::pocket_tts_install,
+            pocket_tts::pocket_tts_cancel_generation,
+            pocket_tts::pocket_tts_model_status,
+            pocket_tts::pocket_tts_model_download,
+            pocket_tts::pocket_tts_model_remove,
+            pocket_tts::pocket_tts_cleanup_legacy,
+            pocket_tts::voices::pocket_tts_preview_voice,
+            pocket_tts::voices::pocket_tts_import_voice,
+            pocket_tts::voices::pocket_tts_list_voices,
+            pocket_tts::voices::pocket_tts_rename_voice,
+            pocket_tts::voices::pocket_tts_delete_voice,
+            pocket_tts::voices::pocket_tts_export_embedding,
+            pocket_tts::voices::pocket_tts_import_embedding,
             pocket_tts::pocket_tts_cancel_install,
             pocket_tts::pocket_tts_uninstall,
             pocket_tts::pocket_tts_stop,
@@ -3018,6 +3033,7 @@ pub fn run() {
             sync::scheduler::on_run_event(&event);
             if matches!(&event, tauri::RunEvent::Exit) {
                 laya_runtime::stop_on_exit();
+                pocket_tts::stop_on_exit(app_handle);
             }
             audio_lifecycle::on_run_event(&app_handle, &event);
         });

@@ -11,18 +11,31 @@
  * `pocket-tts://install-finished` events rather than on the invoke's promise.
  */
 
-import { invokeCommand, isTauri, listen } from "../lib/tauri";
+import { convertFileSrc, invokeCommand, isTauri, listen } from "../lib/tauri";
+import type { PocketQuantization } from "./tts/pocketCatalog";
 
 export interface PocketTTSOptions {
   text: string;
   voice: string;
-  speed?: number; // 0.5 - 2.0 (currently unused - pocket-tts doesn't support speed adjustment)
+  model?: string;
+  speed?: number;
+  quantization?: PocketQuantization;
+  threads?: number;
+  signal?: AbortSignal;
 }
 
 export interface PocketTTSResult {
-  audio_data: string; // Base64 data URL
+  audio_data?: string;
+  audio_path?: string;
   sample_rate: number;
   duration_sec: number;
+  runtime_release?: string;
+  executable_version?: string;
+  runtime_source?: PocketTTSSource;
+  artifact_sha256?: string;
+  model_revision?: string;
+  voice_profile_revision?: string;
+  quantization?: PocketQuantization;
 }
 
 /**
@@ -43,7 +56,7 @@ export type PocketTTSState =
   | "failed";
 
 /** Which tier the resolved executable came from. */
-export type PocketTTSSource = "provisioned" | "bundled" | "system";
+export type PocketTTSSource = "native" | "provisioned" | "bundled" | "system";
 
 /** Phase an install is currently in. `percent` is relative to that phase. */
 export type PocketTTSInstallPhase =
@@ -55,6 +68,14 @@ export type PocketTTSInstallPhase =
 export interface PocketTTSStatus {
   state: PocketTTSState;
   source?: PocketTTSSource | null;
+  release?: string | null;
+  executable_version?: string | null;
+  artifact_sha256?: string | null;
+  native_supported?: boolean;
+  legacy_available?: boolean;
+  managed_legacy_available?: boolean;
+  memory_bytes?: number;
+  cpu_threads?: number;
   /** Absolute path actually used. */
   executable?: string | null;
   /** The executable's own stderr when the state is `broken`. */
@@ -98,7 +119,7 @@ export interface PocketTTSInstallFinished {
  * localized recovery text without matching on substrings.
  */
 export interface PocketTTSInstallRefusal {
-  reason: "diskSpace" | "pythonMissing" | "alreadyInstalling" | "internal";
+  reason: "diskSpace" | "pythonMissing" | "alreadyInstalling" | "unsupportedPlatform" | "internal";
   message: string;
 }
 
@@ -194,27 +215,115 @@ export async function uninstallPocketTTS(): Promise<void> {
   await invokeCommand<void>("pocket_tts_uninstall");
 }
 
+export function cleanupPocketLegacyRuntime(): Promise<void> {
+  return invokeCommand<void>("pocket_tts_cleanup_legacy");
+}
+
+export interface PocketTTSModelStatus {
+  model: string;
+  revision: string;
+  installed: boolean;
+  bytes: number;
+  total_bytes: number;
+}
+
+export function getPocketModelStatus(model: string): Promise<PocketTTSModelStatus> {
+  return invokeCommand<PocketTTSModelStatus>("pocket_tts_model_status", { model });
+}
+
+export function downloadPocketModel(model: string, voice?: string): Promise<string> {
+  return invokeCommand<string>("pocket_tts_model_download", { model, voice });
+}
+
+export function removePocketModel(model: string): Promise<void> {
+  return invokeCommand<void>("pocket_tts_model_remove", { model });
+}
+
+export interface PocketCustomVoice {
+  id: string;
+  name: string;
+  language: string;
+  model: string;
+  revision: string;
+  profile_revision?: string;
+}
+
+export interface PocketVoiceImport {
+  path: string;
+  name: string;
+  language: string;
+  model: string;
+  consent: boolean;
+  weightsPath?: string;
+}
+
+export function listPocketCustomVoices(): Promise<PocketCustomVoice[]> {
+  return invokeCommand<PocketCustomVoice[]>("pocket_tts_list_voices");
+}
+
+export function importPocketVoice(request: PocketVoiceImport, signal?: AbortSignal): Promise<PocketCustomVoice> {
+  return invokePocketCancellable<PocketCustomVoice>("pocket_tts_import_voice", { ...request }, signal);
+}
+
+export function previewPocketReference(path: string): Promise<string> {
+  return invokeCommand<string>("pocket_tts_preview_voice", { path });
+}
+
+export function exportPocketVoiceEmbedding(id: string, path: string): Promise<void> {
+  return invokeCommand<void>("pocket_tts_export_embedding", { id, path });
+}
+
+export function importPocketVoiceEmbedding(path: string, consent: boolean, weightsPath?: string, signal?: AbortSignal): Promise<PocketCustomVoice> {
+  return invokePocketCancellable<PocketCustomVoice>("pocket_tts_import_embedding", { path, consent, weightsPath }, signal);
+}
+
+export function renamePocketVoice(id: string, name: string): Promise<void> {
+  return invokeCommand<void>("pocket_tts_rename_voice", { id, name });
+}
+
+export function deletePocketVoice(id: string): Promise<void> {
+  return invokeCommand<void>("pocket_tts_delete_voice", { id });
+}
+
+async function invokePocketCancellable<T>(command: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+  signal?.throwIfAborted();
+  const requestId = globalThis.crypto.randomUUID();
+  const cancel = () => {
+    void invokeCommand<void>("pocket_tts_cancel_generation", { requestId }).catch(() => undefined);
+  };
+  signal?.addEventListener("abort", cancel, { once: true });
+  try {
+    const result = await invokeCommand<T>(command, { ...args, requestId });
+    signal?.throwIfAborted();
+    return result;
+  } finally {
+    signal?.removeEventListener("abort", cancel);
+  }
+}
+
 /**
  * Generate speech using Pocket TTS
  *
  * @param options - Text and voice settings
  * @returns Audio data URL and duration
  */
-export async function generatePocketSpeech(options: PocketTTSOptions): Promise<{ audioUrl: string; durationSec: number }> {
+export async function generatePocketSpeech(options: PocketTTSOptions): Promise<{
+  audioUrl: string;
+  durationSec: number;
+  result: PocketTTSResult;
+}> {
   if (!isTauri()) {
     throw new Error("Pocket TTS requires the Tauri desktop app");
   }
 
-  const result = await invokeCommand<PocketTTSResult>("pocket_tts_generate", {
-    text: options.text,
-    voice: options.voice,
-    speed: options.speed ?? 1.0,
-  });
-
-  return {
-    audioUrl: result.audio_data,
-    durationSec: result.duration_sec,
-  };
+  const { signal, text, voice, speed = 1, model, quantization, threads } = options;
+  const result = await invokePocketCancellable<PocketTTSResult>("pocket_tts_generate", {
+    text, voice, speed, model, quantization, threads,
+  }, signal);
+  const audioUrl = result.audio_path ? await convertFileSrc(result.audio_path) : result.audio_data;
+  signal?.throwIfAborted();
+  if (!audioUrl) throw new Error("Pocket TTS returned no audio.");
+  return { audioUrl, durationSec: result.duration_sec, result };
 }
 
 /**

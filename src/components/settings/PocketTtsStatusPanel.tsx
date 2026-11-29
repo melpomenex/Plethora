@@ -18,6 +18,7 @@ import {
   PocketTTSInstallRefusedError,
   cancelPocketTTSInstall,
   checkPocketTTSAvailable,
+  cleanupPocketLegacyRuntime,
   installPocketTTS,
   onPocketTTSInstallFinished,
   onPocketTTSInstallProgress,
@@ -35,7 +36,7 @@ function formatBytes(bytes: number): string {
   return mb < 1024 ? `${mb.toFixed(0)} MB` : `${(mb / 1024).toFixed(1)} GB`;
 }
 
-export function PocketTtsStatusPanel() {
+export function PocketTtsStatusPanel({ onStatus }: { onStatus?: (status: PocketTTSStatus) => void } = {}) {
   const { t } = useI18n();
   const [status, setStatus] = useState<PocketTTSStatus>({ state: "notInstalled" });
   const [install, setInstall] = useState<PocketTTSInstallProgress | null>(null);
@@ -55,6 +56,8 @@ export function PocketTtsStatusPanel() {
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  useEffect(() => { onStatus?.(status); }, [onStatus, status]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -76,12 +79,12 @@ export function PocketTtsStatusPanel() {
 
     register(
       onPocketTTSInstallProgress((progress) => {
-        if (!disposed) setInstall(progress);
+        if (!disposed && !progress.id.startsWith("pocket-model-")) setInstall(progress);
       })
     );
     register(
       onPocketTTSInstallFinished((finished) => {
-        if (disposed) return;
+        if (disposed || finished.id.startsWith("pocket-model-")) return;
         setInstall(null);
         // A cancellation is reported through the terminal event rather than as
         // a failure the user has to interpret, so it clears the bar without
@@ -145,9 +148,10 @@ export function PocketTtsStatusPanel() {
     }
   };
 
-  const handleRemove = async () => {
+  const handleRemove = async (legacy = false) => {
     try {
-      await uninstallPocketTTS();
+      if (legacy) await cleanupPocketLegacyRuntime();
+      else await uninstallPocketTTS();
       setFailure(null);
     } catch (error) {
       reportError(error);
@@ -157,9 +161,9 @@ export function PocketTtsStatusPanel() {
 
   const installing = status.state === "installing";
   const installed = status.state === "installed" || installing;
-  // Only the copy this app provisioned can be removed — a `pocket-tts` the
-  // user installed themselves is not ours to delete.
-  const provisioned = status.source === "provisioned";
+  const native = status.source === "native";
+  const managedRuntime = native || (status.source === "provisioned" && status.native_supported === undefined);
+  const canInstallNative = status.native_supported !== false && (status.state !== "installed" || status.native_supported && !native);
 
   // The backend reports progress *within* a phase, so the single bar is
   // composed here from the phase's share of the whole install. An unknown
@@ -173,8 +177,8 @@ export function PocketTtsStatusPanel() {
 
   return (
     <div className="rounded-lg border border-border bg-muted/20 p-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {installed ? (
             <WifiSlash className="h-4 w-4 text-green-600" />
           ) : (
@@ -200,22 +204,29 @@ export function PocketTtsStatusPanel() {
             </button>
           ) : (
             <>
-              {provisioned && (
+              {native && status.managed_legacy_available && (
+                <button type="button" onClick={() => void handleRemove(true)} className="min-h-10 rounded-lg border border-border px-3 text-sm">
+                  {t("settings.ttsPocketRemoveLegacy")}
+                </button>
+              )}
+              {managedRuntime && (
                 <button
-                  onClick={handleRemove}
+                  onClick={() => void handleRemove()}
                   className="inline-flex items-center gap-2 rounded-lg border border-destructive/40 px-3 py-1.5 text-sm font-medium text-destructive"
                 >
                   <Trash className="h-4 w-4" />
                   {t("settings.ttsPocketRemove")}
                 </button>
               )}
-              {status.state !== "installed" && (
+              {canInstallNative && (
                 <button
                   onClick={handleInstall}
                   className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
                 >
                   <Download className="h-4 w-4" />
-                  {status.state === "broken"
+                  {status.state === "installed"
+                    ? t("settings.ttsPocketInstallNative")
+                    : status.state === "broken"
                     ? t("settings.ttsPocketReinstall")
                     : t("settings.ttsDownload")}
                 </button>
@@ -256,6 +267,13 @@ export function PocketTtsStatusPanel() {
         </div>
       )}
 
+      {status.source && status.native_supported !== undefined && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {t(`settings.ttsPocketRuntime.${status.source}`)}
+          {status.release && ` · ${t("settings.ttsPocketRelease", { release: status.release })}`}
+          {status.executable_version && ` · ${t("settings.ttsPocketExecutable", { version: status.executable_version })}`}
+        </p>
+      )}
       {status.executable && (
         <p className="mt-2 break-all text-xs text-muted-foreground">{status.executable}</p>
       )}

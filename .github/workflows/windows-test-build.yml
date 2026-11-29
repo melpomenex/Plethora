@@ -57,11 +57,10 @@ jobs:
     runs-on: windows-latest
     # Job-level for the same reason as in Release: `npm run build` triggers the
     # prebuild hook that runs download-sidecars.js, and without these it takes
-    # its early exit and never creates the pocket-tts / notebooklm sidecars —
+    # its early exit and never creates the notebooklm sidecars —
     # the bundler then fails on a missing resource path.
     env:
       NOTEBOOKLM_BUNDLE_RUNTIME: "1"
-      POCKET_TTS_BUNDLE_RUNTIME: "1"
 
     steps:
       - name: Checkout repository

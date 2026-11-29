@@ -317,7 +317,6 @@ case "$MODE" in
     check_stamp "$PROFILE"
     ensure_binary_exists "$PROFILE"
     NOTEBOOKLM_BUNDLE_RUNTIME="${NOTEBOOKLM_BUNDLE_RUNTIME:-1}" \
-      POCKET_TTS_BUNDLE_RUNTIME="${POCKET_TTS_BUNDLE_RUNTIME:-1}" \
       node scripts/download-sidecars.js
     trap restore_staged_release_binary EXIT
     stage_profile_binary_for_bundle "$PROFILE"

@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "release": "v4.0.1",
+  "executableVersion": "3.3.0",
+  "capabilities": {
+    "engine": "cpu",
+    "inference": [
+      "f32",
+      "int8"
+    ],
+    "stdout": "pcm16-wav",
+    "synthesisRate": false
+  },
+  "artifacts": [
+    {
+      "target": "aarch64-apple-darwin",
+      "filename": "pocket-tts-3.3.0-aarch64-apple-darwin.tar.gz",
+      "url": "https://github.com/kyutai-labs/pocket-tts/releases/download/v4.0.1/pocket-tts-3.3.0-aarch64-apple-darwin.tar.gz",
+      "sha256": "ee9ca6c7c000ee72c5846e3a8ba01d08f56636d94a614d2259c3f12b8fd69afa",
+      "bytes": 7696220,
+      "executableSha256": "447d95181e133b3fda268d248126041722cf1bdf767093f44f2a0d047ab192be",
+      "executableBytes": 20048208,
+      "minimumCpu": "aarch64"
+    },
+    {
+      "target": "aarch64-unknown-linux-gnu",
+      "filename": "pocket-tts-3.3.0-aarch64-unknown-linux-gnu.tar.gz",
+      "url": "https://github.com/kyutai-labs/pocket-tts/releases/download/v4.0.1/pocket-tts-3.3.0-aarch64-unknown-linux-gnu.tar.gz",
+      "sha256": "2b9a727bffd86ea6d73370d675cbd91a7db118f11b7f5a60343c2d5da12b187a",
+      "bytes": 8172287,
+      "executableSha256": "824bc8b41dd6421a567c7cdd557adc3b4472135843cb70ce0272a0176c80973d",
+      "executableBytes": 22301448,
+      "minimumCpu": "aarch64"
+    },
+    {
+      "target": "x86_64-apple-darwin",
+      "filename": "pocket-tts-3.3.0-x86_64-apple-darwin.tar.gz",
+      "url": "https://github.com/kyutai-labs/pocket-tts/releases/download/v4.0.1/pocket-tts-3.3.0-x86_64-apple-darwin.tar.gz",
+      "sha256": "f04baa94d4fc47a689cc9f11ca2b0ba869dc002f9e78e15d387c6ecaeb1d654b",
+      "bytes": 8376592,
+      "executableSha256": "699115fbf1b17a6c0bc3134e38d03c8c6c9b25aec31ec0414de8846512c00a93",
+      "executableBytes": 22639528,
+      "minimumCpu": "x86-64-v3"
+    },
+    {
+      "target": "x86_64-pc-windows-msvc",
+      "filename": "pocket-tts-3.3.0-x86_64-pc-windows-msvc.zip",
+      "url": "https://github.com/kyutai-labs/pocket-tts/releases/download/v4.0.1/pocket-tts-3.3.0-x86_64-pc-windows-msvc.zip",
+      "sha256": "98753041f2e65744b989776f87bccb93f1f574a08afe1890c5427ec94cd6309c",
+      "bytes": 7914990,
+      "executableSha256": "813cabfc2f8fc7a4e5310deda6025426b3164610dd9f3c3098a6078e5cc1895a",
+      "executableBytes": 22080000,
+      "minimumCpu": "x86-64-v3"
+    },
+    {
+      "target": "x86_64-unknown-linux-gnu",
+      "filename": "pocket-tts-3.3.0-x86_64-unknown-linux-gnu.tar.gz",
+      "url": "https://github.com/kyutai-labs/pocket-tts/releases/download/v4.0.1/pocket-tts-3.3.0-x86_64-unknown-linux-gnu.tar.gz",
+      "sha256": "9abff0aa138a804e44052952d8c3bdaae247fb267ca8f4b83fe178897d1a0559",
+      "bytes": 8641335,
+      "executableSha256": "3bb8962b52b04be0144fba2ac01f4a9f2b390337649d7b2460b722f1830f4c51",
+      "executableBytes": 24634728,
+      "minimumCpu": "x86-64-v3"
+    }
+  ]
+}
