@@ -1,3 +1,6 @@
+import { t } from "../../lib/i18n";
+import { GuidedSessionControls } from "./GuidedSessionControls";
+import { GuidedSessionSummary } from "./GuidedSessionSummary";
 import { useState } from "react";
 import {
   Check,
@@ -116,7 +119,7 @@ async function launchLearningActivity(
       ? activity.dedupeKey.slice("document:".length)
       : null);
 
-  if (documentId) {
+  if (documentId && activity.activityType === "media_consumption") {
     const { openDocumentAtLocation } = await import("../../utils/openDocumentAtLocation");
     await openDocumentAtLocation(documentId, { ensureExists: true }, addTab);
     return;
@@ -144,6 +147,13 @@ export function UnifiedSessionRunnerBar({
   const [showWhyPopover, setShowWhyPopover] = useState(false);
   const [showBudgetMenu, setShowBudgetMenu] = useState(false);
   const [completedSummary, setCompletedSummary] = useState<LearningSessionSummary | null>(null);
+
+  const recentSummary = useLearningSessionStore(state => state.sessionHistory[0]);
+  const [dismissedSummary, setDismissedSummary] = useState<string>();
+  if (activeSession?.timingPolicy) return <GuidedSessionControls session={activeSession} className={className} />;
+  if (!activeSession && recentSummary?.timingPolicy && recentSummary.sessionId !== dismissedSummary) {
+    return <GuidedSessionSummary summary={recentSummary} onDone={() => setDismissedSummary(recentSummary.sessionId)} />;
+  }
 
   if (!activeSession && completedSummary) {
     const ratePercent = Math.round(completedSummary.completionRate * 100);
@@ -344,12 +354,12 @@ export function UnifiedSessionRunnerBar({
             {isPaused ? (
               <>
                 <Play className="h-3.5 w-3.5" weight="fill" aria-hidden="true" />
-                Resume
+                {t("guidedSession.resume", "Resume")}
               </>
             ) : (
               <>
                 <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                Pause
+                {t("guidedSession.pause", "Pause")}
               </>
             )}
           </button>

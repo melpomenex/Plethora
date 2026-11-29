@@ -62,15 +62,17 @@ When you first launch Plethora, you'll see the **Dashboard** (**Today**) organiz
 
 ### Today Workspace & Personalized Learning Sessions
 
-At the top of the **Dashboard**, the **Start learning** hero builds a personalized, locally ranked session without requiring goals, due reviews, or AI setup:
+On the **Dashboard**, **Start learning** ranks a session locally and opens the first activity. Use **Customize session** to choose Balanced, Free Exploration, Memory Retention, Exam Prep, Deep Study, or Custom. The session budget covers the whole session. Each activity has its own allocation, which you can adjust from **Session options**. If one activity finishes early, the remaining plan can use the freed time.
 
-- **Focus Profiles**: Choose between **Balanced** (mix due reviews, goals, and reading), **Free Exploration** (follow curiosity with zero pressure), **Memory Retention** (prioritize due spaced-repetition cards), **Exam Prep** (focus on deadlines and knowledge gaps), or **Deep Study** (longer uninterrupted focus blocks).
-- **Time Budgets**: Pick `5m`, `15m`, `30m`, `60m`, `120m`, or `Unlimited` via **Customize session** (and adjust the budget mid-session from the runner bar).
-- **Active Session Runner**: Once started, the **Active session** bar tracks your current step and progress:
-  - Click the primary action button (**Start review**, **Open reading**, **Open study plan**, or **Browse library**) to jump straight into that activity (for example, opening the active flashcard review session directly).
-  - Click **Why am I seeing this?** to inspect the deterministic local ranking factors behind the recommendation.
-  - Use **Complete**, **Skip**, or **Postpone** to manage steps, or **Pause**, **Finish**, and **Exit** to control the session (paused sessions can be resumed with **Continue previous session**).
-- **Learning Goals**: Create lightweight **Exploration** goals (just a title) or **Deadline** goals (target date, daily minute budget, and optional diagnostic), pause or resume them, and **Evolve to structured** study plans whenever you are ready.
+- **Flexible** keeps suggested times advisory. Free Exploration uses Flexible by default and starts in your priority queue.
+- **Guided** shows remaining time. At an activity boundary you can keep going, extend, pause, or move to the next activity.
+- **Strict** saves progress and moves on at the activity boundary. When the overall budget runs out, Strict saves the current activity and shows the session summary.
+
+A timed review block counts ratings you commit. At the boundary, an in-flight rating can finish and an unanswered card stays due. The next incremental block can contain reading, extracts, or media from the queue, as available. Reading and playback resume through the source's saved position. Start podcast or audiobook playback from the session's own player to count intentional background listening.
+
+The session clock counts visible reading and review until the inactivity threshold, or active session-owned playback. Pauses, breaks, idle time and recovery gaps are excluded. Use the compact session controls on other tabs to pause, return, or inspect upcoming work. If the app closes, the Dashboard offers to resume the saved session.
+
+Find default duration, inactivity and per-profile timing under **Settings → Learning → Guided learning sessions**. Use **Why am I seeing this?** on the Dashboard to inspect the local recommendation. Learning goals and AI providers are optional.
 
 ### Initial Setup
 

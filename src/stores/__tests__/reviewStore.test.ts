@@ -144,7 +144,35 @@ describe("reviewStore Wave 1 behavior", () => {
     settingsState.learning.arenaReviewMode = "choose";
     window.localStorage.clear();
     cardMutationCoordinator.resetForTesting();
+    useReviewStore.setState({ guidedBatch: null });
     useReviewStore.getState().resetSession();
+  });
+
+  it("lets an in-flight guided rating commit once and withholds the following card after stop", async () => {
+    settingsState.learning.algorithm = "fsrs";
+    const first = makeLearningCard({ id: "guided-first", extract_id: "guided-extract-1" });
+    const second = makeLearningCard({ id: "guided-second", extract_id: "guided-extract-2" });
+    const onRating = vi.fn();
+    let open = true;
+    let finish!: (updated: typeof first) => void;
+    submitReviewMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    useReviewStore.setState({
+      queue: [first, second], currentCard: first, currentIndex: 0, isAnswerShown: true,
+      guidedBatch: { key: "session/review", canInteract: () => open, canPresentNext: () => open, onRating, reviewedCardIds: [] },
+    });
+
+    const committing = useReviewStore.getState().submitRating(3);
+    await vi.waitFor(() => expect(submitReviewMock).toHaveBeenCalledTimes(1));
+    open = false;
+    useReviewStore.getState().goToIndex(1);
+    expect(useReviewStore.getState().currentCard?.id).toBe(first.id);
+    finish({ ...first, due_date: "2090-01-01T00:00:00.000Z" });
+    await committing;
+    expect(onRating).toHaveBeenCalledExactlyOnceWith(first.id, true);
+    expect(useReviewStore.getState().currentCard).toBeNull();
+    expect(useReviewStore.getState().queue.map(card => card.id)).toEqual([second.id]);
+    await useReviewStore.getState().submitRating(3);
+    expect(submitReviewMock).toHaveBeenCalledTimes(1);
   });
 
   it("emits one reveal cue for a hidden-to-shown card visit", () => {

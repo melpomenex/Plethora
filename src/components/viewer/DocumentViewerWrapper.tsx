@@ -79,6 +79,7 @@ interface DocumentViewerWithAssistantProps {
   // survives the wrapper.
   openedFrom?: string;
   hideRatingOrbs?: boolean;
+  guidedPresentationMode?: DocumentPresentationMode;
   /** Render the document in the Audio Edition player (AudiobooksTab Listen). */
   listenToEdition?: boolean;
   /** When true, the viewer is embedded inside another surface (e.g. Queue Scroll). */
@@ -136,6 +137,7 @@ export function DocumentViewer({
   extractSourceContext,
   openedFrom,
   hideRatingOrbs,
+  guidedPresentationMode,
   listenToEdition,
   embedded,
   onSelectionChange: onSelectionChangeProp,
@@ -213,7 +215,7 @@ export function DocumentViewer({
 
   // Authoritative per-document Read vs. Study presentation mode & layout coordinator
   const [presentationMode, setPresentationMode] = useState<DocumentPresentationMode>(() =>
-    embedded ? "read" : readRememberedPresentationMode(documentId, rememberModePerSource),
+    embedded ? "read" : guidedPresentationMode ?? readRememberedPresentationMode(documentId, rememberModePerSource),
   );
   const [studyLayout, setStudyLayout] = useState<StudyWorkspaceLayout>("focused");
   const [studySelectionSeed, setStudySelectionSeed] = useState<string | null>(null);
@@ -232,12 +234,12 @@ export function DocumentViewer({
   // Reset presentation mode cleanly when switching to a different document
   useEffect(() => {
     setPresentationMode(
-      embedded ? "read" : readRememberedPresentationMode(documentId, rememberModePerSource),
+      embedded ? "read" : guidedPresentationMode ?? readRememberedPresentationMode(documentId, rememberModePerSource),
     );
     setStudyLayout("focused");
     setStudySelectionSeed(null);
     setStudyAssistantSummary(null);
-  }, [documentId, embedded, rememberModePerSource]);
+  }, [documentId, embedded, guidedPresentationMode, rememberModePerSource]);
 
   const handleEnterStudyMode = useCallback(
     (options?: { selectionText?: string | null }) => {

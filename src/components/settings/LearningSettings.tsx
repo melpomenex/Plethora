@@ -1,3 +1,4 @@
+import { GuidedSessionSettings } from "./GuidedSessionSettings";
 import { useEffect, useState } from "react";
 import { useI18n } from "../../lib/i18n";
 import { SettingsSearchTarget } from "./search/SettingsSearchNavigation";
@@ -70,6 +71,8 @@ export function LearningSettings() {
           </p>
         </div>
       </div>
+
+      <GuidedSessionSettings />
 
       {/* Algorithm */}
       <div>

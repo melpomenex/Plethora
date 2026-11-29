@@ -1396,7 +1396,7 @@ export function DashboardTab() {
             <UnifiedSessionRunnerBar />
             <StartLearningHero
               dueCount={stats?.cards_due_today ?? 0}
-              resumableDocs={resumableDocs}
+              resumableDocs={resumableDocs.map(doc => ({ ...doc, fileType: documents.find(item => item.id === doc.id)?.fileType }))}
               onImportDocument={importDocument}
               onOpenAddGoal={() => setShowGoalWizard(true)}
             />

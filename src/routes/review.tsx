@@ -361,7 +361,7 @@ export function Review() {
           </h2>
           <p className="text-muted-foreground mb-4">{error}</p>
           <button
-            onClick={loadQueue}
+            onClick={() => void loadQueue()}
             className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:opacity-90"
           >
             {t("common.retry")}

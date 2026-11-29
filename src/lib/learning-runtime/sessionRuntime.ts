@@ -268,6 +268,8 @@ export interface CreateLearningSessionOptions {
   mode?: LearningSessionMode;
   goalReferences?: string[];
   timeBudgetMinutes?: number | null;
+  timingPolicy?: LearningSession["timingPolicy"];
+  inactivitySeconds?: number;
   activities: LearningActivity[];
   runtimeCapabilities?: RuntimeCapabilities;
   registry?: LearningActivityRegistry;
@@ -319,6 +321,8 @@ export function createLearningSession(
     profileId: options.profileId ?? "balanced",
     goalReferences: collectSessionGoals(deduped, options.goalReferences),
     timeBudgetMinutes: clampTimeBudget(options.timeBudgetMinutes),
+    timingPolicy: options.timingPolicy,
+    inactivitySeconds: options.inactivitySeconds,
     elapsedActiveSeconds: 0,
     currentActivityIndex: findNextActionableIndex(deduped, 0),
     activities: deduped,
@@ -846,6 +850,10 @@ export function completeSession(
         skippedCount: summary.skippedCount,
         postponedCount: summary.postponedCount,
         elapsedActiveSeconds: summary.elapsedActiveSeconds,
+        ...(summary.blocks && {
+          blocks: summary.blocks.map(({ title: _title, ...block }) => block),
+          breakSeconds: summary.breakSeconds,
+        }),
       },
       occurredAt: nowIso,
     });
@@ -857,6 +865,7 @@ export function completeSession(
 export function summarizeSession(session: LearningSession): LearningSessionSummary {
   let completedCount = 0;
   let skippedCount = 0;
+  let partialCount = 0;
   let postponedCount = 0;
   let pendingCount = 0;
   let inProgressCount = 0;
@@ -876,6 +885,10 @@ export function summarizeSession(session: LearningSession): LearningSessionSumma
 
     switch (activity.status) {
       case "completed":
+        if (activity.block?.outcome && !["material_completed", "exhausted"].includes(activity.block.outcome)) {
+          if (activity.startedAt) partialCount += 1;
+          break;
+        }
         completedCount += 1;
         completedByType[activity.activityType] =
           (completedByType[activity.activityType] ?? 0) + 1;
@@ -932,6 +945,22 @@ export function summarizeSession(session: LearningSession): LearningSessionSumma
     goalReferences: [...session.goalReferences],
     conceptReferences: Array.from(conceptSet),
     completedByType,
+    ...(session.timingPolicy && {
+      timingPolicy: session.timingPolicy,
+      partialCount,
+      pausedSeconds: session.pausedSeconds ?? 0,
+      breakSeconds: session.breakSeconds ?? 0,
+      idleSeconds: session.idleSeconds ?? 0,
+      blocks: session.activities.flatMap((activity) => activity.block ? [{
+        activityId: activity.id,
+        title: activity.title,
+        kind: activity.block.kind,
+        allocatedSeconds: activity.block.allocatedSeconds,
+        activeSeconds: activity.activeSeconds ?? 0,
+        reviewedCount: activity.block.reviewedCardIds?.length ?? 0,
+        outcome: activity.block.outcome,
+      }] : []),
+    }),
   };
 }
 
@@ -1000,6 +1029,8 @@ export function reconcileExternalLearningEvent(
     if (!eventMatchesActivity(event, activity)) {
       return activity;
     }
+    // Timed stages are reconciled by their controller at a safe surface boundary.
+    if (session.timingPolicy && activity.block) return activity;
 
     matchedActivityIds.push(activity.id);
     newNotices.push({

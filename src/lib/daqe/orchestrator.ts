@@ -1457,3 +1457,16 @@ export function orchestrateLearningSession(
     privacy,
   };
 }
+
+
+/** Allocate whole active seconds in ranked order. Carries rounding remainder to later stages. */
+export function allocateDaqeStageSeconds(seconds: number, weights: readonly number[]): number[] {
+  let remaining = Math.max(0, Math.floor(seconds));
+  let totalWeight = weights.reduce((total, weight) => total + weight, 0);
+  return weights.map(weight => {
+    const allocated = totalWeight > 0 ? Math.min(remaining, Math.floor(remaining * weight / totalWeight)) : 0;
+    remaining -= allocated;
+    totalWeight -= weight;
+    return allocated;
+  });
+}

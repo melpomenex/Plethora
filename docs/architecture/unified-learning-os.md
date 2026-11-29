@@ -123,6 +123,14 @@ The activity runtime unifies heterogeneous learning steps inside a single `Learn
 - **Exam-Mode Isolation:** `assertExamIsolationAllows` throws `ExamIsolationViolationError` if `show_hint`, `reveal_answer`, `open_tutor`, `coaching_intervention`, `peek_source`, `switch_to_study_mode`, or `jump_to_other_activity` is invoked during an `exam_isolated` session or active exam-isolated activity.
 - **Sandbox Extension Boundary:** `SANDBOX_EXTENSION_BOUNDARY` and `validateSandboxExtensionEnvelope` enforce zero native execution (`allowTauriIpc: false`, `allowFilesystem: false`, `allowNetwork: false`, `allowShellExecution: false`, `allowSameOriginIframe: false`), resource caps (`maxExecutionMs: 2000`, `maxMemoryMb: 64`, `maxPayloadBytes: 256 KiB`, `maxMessagesPerSecond: 20`), redaction of `isLocalOnly` / `isAiExcluded` documents, and a strict event allowlist (`practice_attempted`, `guided_check_completed` only; `assessment_graded`, `assessment_grade_invalidated`, `review_committed`, `review_undone` forbidden).
 
+#### Guided timing and checkpoints
+
+`guidedSessionController.ts` drives the same persisted session from the shared app shell. Its process-local clock samples a monotonic timestamp and the last observed engagement mode. It refreshes a small display projection each second and persists counters approximately every 15 seconds, on visibility or lifecycle interruption, and at safe transition boundaries. Estimated minutes are retained for explanation. Allocations, requested budgets, outcome, actual active seconds, and committed batch card IDs live on activities. Legacy sessions recover paused with Flexible timing. Native assessment attempt timing remains in the attempt runner.
+
+Opening and stopping hold a single action guard. The review adapter scopes the existing due queue and freezes new grades as soon as stopping begins. It waits for an already-submitted review before resetting the guided queue. Reader adapters reuse existing PDF, EPUB, HTML and Markdown positions. The incremental adapter opens a scoped Scroll Mode tab with the active queue projection and stage filters. Owned long-form audio is identified by source and playback generation and saved through the global owner. Local and YouTube video checkpoint their own position.
+
+DAQE allocates whole seconds across pending stages in deterministic order. Each allocation uses the remaining active budget, explicit requests first. The runtime redistributes at transitions and from the budget or replan controls. Completion evidence still comes from the surface's canonical action. The session's canonical completion payload contains block outcomes and measured time. A crash can lose progress since the last session time checkpoint, while independently committed ratings and source positions follow their own persistence guarantees.
+
 ### 2.5 DAQE Learning Orchestration
 
 - **TypeScript:** `src/lib/daqe/orchestrator.ts` (heterogeneous session orchestrator) and `src/lib/daqe/orchestrator.bench.ts`
@@ -141,7 +149,7 @@ The Dynamic Adaptive Queue Engine combines pure Rust composite queue ranking wit
 ### 2.6 Today Learning Workspace & Navigation
 
 - **Today Workspace Components:**
-  - `src/components/today/StartLearningHero.tsx` — Focus profile selector (`balanced`, `free_exploration`, `memory_retention`, `exam_prep`, `deep_study`), time budget presets (`5m`, `15m`, `30m`, `60m`, `120m`, `Unlimited`), DAQE session launch, and active session resume.
+  - `src/components/today/StartLearningHero.tsx` — Focus profile selector (`balanced`, `free_exploration`, `memory_retention`, `exam_prep`, `deep_study`), time budget presets (`5m`, `15m`, `30m`, `60m`, `120m`, `Unlimited`), timing policy, and first-activity launch.
   - `src/components/today/UnifiedSessionRunnerBar.tsx` — In-session step progression, complete/skip/postpone controls, live budget adjustment, pause/resume/abandon, "Why?" explanation popover, and completion summary.
   - `src/components/today/LearningGoalsSection.tsx` & `src/components/today/LearningGoalWizardModal.tsx` — Progressive-disclosure goals shelf (optional when empty, supports pause/resume/in-place evolution) and 4-step creation wizard (`intent`, `sources`, `schedule`, `review`).
   - Integrated into `src/components/tabs/DashboardTab.tsx`.

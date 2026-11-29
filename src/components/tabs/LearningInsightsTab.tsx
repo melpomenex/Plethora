@@ -1,3 +1,5 @@
+import { GuidedSessionSummary } from "../today/GuidedSessionSummary";
+import { useLearningSessionStore } from "../../stores/learningSessionStore";
 import { useEffect, useMemo, useState } from "react";
 import { MoonStars } from "@phosphor-icons/react";
 import { healthApi } from "../../api/health";
@@ -20,6 +22,7 @@ const views: Array<[HealthView, string]> = [
 ];
 
 export function LearningInsightsTab() {
+  const session = useLearningSessionStore(state => state.sessionHistory.find(item => item.timingPolicy));
   const view = useHealthStore((state) => state.view);
   const setView = useHealthStore((state) => state.setView);
   const range = useHealthStore((state) => state.range);
@@ -112,6 +115,7 @@ export function LearningInsightsTab() {
         <div><h1>Learning Insights</h1><p>View your sleep history alongside reviews and study activity.</p></div>
         {isTauri() && <Button variant="tonal" onClick={() => setEntry(true)} disabled={demo}>Log sleep</Button>}
       </header>
+      {session && <GuidedSessionSummary summary={session} />}
       {!isTauri() ? <section className="health-empty"><MoonStars size={30} aria-hidden="true" />
         <h2>Health Vault is available in the native app</h2>
         <p>Open Plethora on desktop or mobile to view health records stored on that device.</p>

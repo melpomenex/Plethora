@@ -13,6 +13,7 @@ import type {
   LearningSession,
   LearningSessionSummary,
   RuntimeCapabilities,
+  SessionStageKind,
 } from "../types/learningActivity";
 import type { LearningEvent } from "../types/learningEvent";
 import { DEFAULT_RUNTIME_CAPABILITIES } from "../lib/learning-runtime/activityRegistry";
@@ -79,6 +80,31 @@ function createSafeLocalStorage(): StateStorage {
   };
 }
 
+function recoverSession(session: LearningSession): LearningSession {
+  if (session.mode === "exam_isolated" || (session.status !== "active" && session.status !== "paused")) return session;
+  const legacyKind = (activity: LearningActivity): SessionStageKind => {
+    if (activity.activityType === "flashcard_review") return "review";
+    if (activity.activityType === "media_consumption") return "media";
+    if (activity.activityType === "source_reading" || activity.activityType === "extract_review" ||
+        activity.activityType === "guided_reading") return "reading";
+    return "workspace";
+  };
+  const restored = session.timingPolicy ? session : {
+    ...session,
+    timingPolicy: "flexible" as const,
+    activities: session.activities.map(activity => activity.block ? activity : {
+      ...activity,
+      block: { kind: legacyKind(activity), allocatedSeconds: null },
+    }),
+  };
+  return {
+    ...restored,
+    status: "paused",
+    pauseReason: session.pauseReason === "break" ? "break" : "recovery",
+    pausedAt: session.pausedAt ?? new Date().toISOString(),
+  };
+}
+
 export interface LearningSessionStoreState {
   activeSession: LearningSession | null;
   sessionHistory: LearningSessionSummary[];
@@ -116,6 +142,8 @@ export const useLearningSessionStore = create<LearningSessionStoreState>()(
       runtimeCapabilities: { ...DEFAULT_RUNTIME_CAPABILITIES },
 
       startNewSession: (options) => {
+        const current = get().activeSession;
+        if (current?.status === "active" || current?.status === "paused") return current;
         const session = createLearningSession({
           runtimeCapabilities: get().runtimeCapabilities,
           ...options,
@@ -264,6 +292,13 @@ export const useLearningSessionStore = create<LearningSessionStoreState>()(
         activeSession: state.activeSession,
         sessionHistory: state.sessionHistory,
       }),
+      merge: (persisted, current) => {
+        const saved = persisted as Partial<LearningSessionStoreState> | undefined;
+        const session = saved?.activeSession;
+        return session
+          ? { ...current, ...saved, activeSession: recoverSession(session) }
+          : { ...current, ...saved };
+      },
     },
   ),
 );

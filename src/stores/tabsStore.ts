@@ -630,6 +630,10 @@ function findReusableTab(state: TabsState, tab: Omit<Tab, "id">): Tab | undefine
     return state.tabs.find(existing => existing.type === "documents" &&
       (existing.data?.libraryScope ?? "collection") === (tab.data?.libraryScope ?? "collection"));
   }
+  if (tab.type === "queue-scroll") {
+    return state.tabs.find(existing => existing.type === "queue-scroll" &&
+      existing.data?.guidedStageKey === tab.data?.guidedStageKey);
+  }
   if (SINGLE_INSTANCE_TAB_TYPES.has(tab.type)) {
     return state.tabs.find((existingTab) => existingTab.type === tab.type);
   }
@@ -1202,7 +1206,7 @@ export const useTabsStore = create<TabsState>((set, get) => ({
       }
 
       const newTabs = state.tabs.filter((t) => t.id !== tabId);
-      const closedTabs = tabToClose ? [...state.closedTabs, tabToClose] : state.closedTabs;
+      const closedTabs = tabToClose && !tabToClose.data?.guidedStageKey ? [...state.closedTabs, tabToClose] : state.closedTabs;
 
       if (newTabs.length === 0) {
         return state;

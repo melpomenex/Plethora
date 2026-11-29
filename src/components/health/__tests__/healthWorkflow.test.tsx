@@ -1,3 +1,4 @@
+import type { LearningSessionSummary } from "../../../types/learningActivity";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { healthApi } from "../../../api/health";
@@ -6,6 +7,11 @@ import { LearningInsightsTab } from "../../tabs/LearningInsightsTab";
 import { DataSourcesPanel } from "../DataSourcesPanel";
 import { PersonalPatternsPanel } from "../PersonalPatternsPanel";
 import { healthConnectFixture, learningReportFixture, sleepChartFixture } from "./healthFixtures";
+
+const sessionHistory = vi.hoisted(() => ({ sessionHistory: [] as LearningSessionSummary[] }));
+vi.mock("../../../stores/learningSessionStore", () => ({
+  useLearningSessionStore: (select: (state: typeof sessionHistory) => unknown) => select(sessionHistory),
+}));
 
 vi.mock("../../../lib/tauri", () => ({
   isTauri: () => true,
@@ -26,6 +32,7 @@ vi.mock("../../../api/health", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sessionHistory.sessionHistory = [];
   useHealthStore.setState({ view: "overview", demo: false, plan: "", range: null });
   Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
     configurable: true, value(this: HTMLDialogElement) { this.open = true; },
@@ -47,6 +54,20 @@ describe("local health workflows", () => {
     expect(healthApi.loadDemo).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: "Log sleep" })).toBeDisabled();
     unmount();
+  });
+
+  it("shows the latest guided session's actual activity time alongside local insights", async () => {
+    vi.mocked(healthApi.getSleepChart).mockResolvedValue(sleepChartFixture());
+    sessionHistory.sessionHistory = [{
+      sessionId: "session-1", title: "Today", timingPolicy: "strict", status: "completed", mode: "learning",
+      elapsedActiveSeconds: 300,
+      blocks: [{ activityId: "review-1", title: "Review due cards", kind: "review",
+        allocatedSeconds: 60, activeSeconds: 60, reviewedCount: 4, outcome: "activity_time" }],
+    } as LearningSessionSummary];
+    render(<LearningInsightsTab />);
+    const summary = within(screen.getByRole("region", { name: "Session summary" }));
+    expect(summary.getByText("5:00 active learning")).toBeInTheDocument();
+    expect(summary.getByText(/cards reviewed.*4/i)).toBeInTheDocument();
   });
 
   it("explains an unavailable cloud provider and preserves consent choices after denial", async () => {

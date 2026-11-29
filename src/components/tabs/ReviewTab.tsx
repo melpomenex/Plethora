@@ -1,3 +1,4 @@
+import { guidedSessionController } from "../../lib/learning-runtime/guidedSessionController";
 import { useEffect } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useReviewStore } from "../../stores/reviewStore";
@@ -35,6 +36,10 @@ export function ReviewTab() {
   };
 
   const handleExit = () => {
+    if (useReviewStore.getState().guidedBatch) {
+      void guidedSessionController.end("finished");
+      return;
+    }
     resetSession();
     setReviewTabMode("home");
   };

@@ -1,3 +1,4 @@
+import { useSessionStudyWait } from "../../lib/learning-runtime/useSessionSurface";
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -421,6 +422,7 @@ export const StudyModeWorkspace: React.FC<StudyModeWorkspaceProps> = ({
 
   // Independent, cancellable per-task controller + monotonic scope epoch guard
   const taskController = useStudyTaskController();
+  useSessionStudyWait(Object.values(taskController.tasks).some(task => task.status === "running" || task.status === "streaming"));
   const activeScopeEpochRef = useRef(0);
 
   // Guided Loop state (Freeform by default)

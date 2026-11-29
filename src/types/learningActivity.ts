@@ -73,6 +73,22 @@ export const LEARNING_SESSION_MODES = ["learning", "exam_isolated"] as const;
 
 export type LearningSessionMode = (typeof LEARNING_SESSION_MODES)[number];
 
+export const SESSION_TIMING_POLICIES = ["flexible", "guided", "strict"] as const;
+export type SessionTimingPolicy = (typeof SESSION_TIMING_POLICIES)[number];
+export type SessionStageKind = "review" | "reading" | "media" | "incremental" | "mixed" | "workspace";
+export type SessionBlockOutcome =
+  | "material_completed" | "exhausted" | "activity_time" | "session_time"
+  | "finished" | "skipped" | "postponed" | "unavailable" | "abandoned";
+
+export interface SessionBlock {
+  kind: SessionStageKind;
+  allocatedSeconds: number | null;
+  requestedSeconds?: number;
+  allocationWeight?: number;
+  outcome?: SessionBlockOutcome;
+  reviewedCardIds?: string[];
+}
+
 export interface LearningSourceReference {
   entityKind: LearningEntityKind;
   entityId: string;
@@ -137,6 +153,7 @@ export interface LearningActivity {
   completedViaSurface?: LearningSurface | null;
   degradedReason?: string | null;
   skipOrPostponeReason?: string | null;
+  block?: SessionBlock;
 }
 
 export interface CrossSurfaceCompletionNotice {
@@ -166,6 +183,12 @@ export interface LearningSession {
   pausedAt: string | null;
   completedAt: string | null;
   crossSurfaceNotices: CrossSurfaceCompletionNotice[];
+  timingPolicy?: SessionTimingPolicy;
+  pauseReason?: "break" | "recovery" | "user";
+  pausedSeconds?: number;
+  breakSeconds?: number;
+  idleSeconds?: number;
+  inactivitySeconds?: number;
 }
 
 export interface LearningSessionSummary {
@@ -189,6 +212,20 @@ export interface LearningSessionSummary {
   goalReferences: string[];
   conceptReferences: string[];
   completedByType: Partial<Record<LearningActivityType, number>>;
+  timingPolicy?: SessionTimingPolicy;
+  partialCount?: number;
+  blocks?: Array<{
+    activityId: string;
+    title: string;
+    kind: SessionStageKind;
+    allocatedSeconds: number | null;
+    activeSeconds: number;
+    reviewedCount: number;
+    outcome?: SessionBlockOutcome;
+  }>;
+  pausedSeconds?: number;
+  breakSeconds?: number;
+  idleSeconds?: number;
 }
 
 export interface RuntimeCapabilities {

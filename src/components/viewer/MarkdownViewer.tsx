@@ -1,3 +1,4 @@
+import { useSessionCheckpoint } from "../../lib/learning-runtime/useSessionSurface";
 import { textAnnotationTargetsAtPoint, type ReaderContextMenuPayload } from "./annotationContextMenu";
 import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
@@ -120,30 +121,20 @@ export function MarkdownViewer({
   // Track scroll position with debouncing
   const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const flushScroll = useCallback(() => {
+    const container = containerRef.current;
+    if (!container || isRestoringRef.current || !onScrollPositionChange) return;
+    const maxScroll = container.scrollHeight - container.clientHeight;
+    if (maxScroll > 0) onScrollPositionChange(Math.round(container.scrollTop / maxScroll * 10_000) / 100);
+  }, [onScrollPositionChange]);
+
   const handleScroll = useCallback(() => {
     if (isRestoringRef.current || !onScrollPositionChange) return;
+    if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
+    scrollTimeoutRef.current = setTimeout(flushScroll, 150);
+  }, [flushScroll, onScrollPositionChange]);
 
-    // Clear previous timeout
-    if (scrollTimeoutRef.current) {
-      clearTimeout(scrollTimeoutRef.current);
-    }
-
-    scrollTimeoutRef.current = setTimeout(() => {
-      const container = containerRef.current;
-      if (!container) return;
-
-      const scrollHeight = container.scrollHeight;
-      const clientHeight = container.clientHeight;
-      const scrollTop = container.scrollTop;
-
-      if (scrollHeight <= clientHeight) return;
-
-      const maxScroll = scrollHeight - clientHeight;
-      const scrollPercent = maxScroll > 0 ? (scrollTop / maxScroll) * 100 : 0;
-
-      onScrollPositionChange(Math.round(scrollPercent * 100) / 100);
-    }, 150);
-  }, [onScrollPositionChange]);
+  useSessionCheckpoint(async () => flushScroll());
 
   useEffect(() => {
     return () => {

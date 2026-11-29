@@ -1,3 +1,5 @@
+import type { SessionTimingPolicy } from "../types/learningActivity";
+import type { SessionFocusProfile } from "../lib/daqe/orchestrator";
 import { normalizeMaterialPreferences, type MaterialPreferences } from '../themes/materials';
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -126,7 +128,14 @@ export interface PostponeSettings {
 /**
  * Learning Settings
  */
+export interface GuidedSessionPreferences {
+  profilePolicies?: Partial<Record<SessionFocusProfile, SessionTimingPolicy>>;
+  inactivitySeconds?: number;
+  budgetMinutes?: number | null;
+}
+
 export interface LearningSettings {
+  guidedSession?: GuidedSessionPreferences;
   algorithm: SchedulerId;
   newCardsPerDay: number;
   reviewsPerDay: number;

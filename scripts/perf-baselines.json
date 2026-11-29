@@ -296,9 +296,9 @@
       "cost": 0.1205
     },
     "settings-search/real-catalog": {
-      "cost": 0.7865,
+      "cost": 0.8502,
       "tolerance": 1.35,
-      "reason": "2026-11-13 Node 24 rebaseline after caching prepared catalog terms and normalizing each query once; median normalized cost across four full benchmark runs."
+      "reason": "Guided learning adds nine searchable targets to the real catalog. The isolated local Node 26 run measured 0.8502 against 0.7965 on the clean baseline with the same runtime."
     },
     "settings-search/synthetic-1000": {
       "cost": 2.6075,

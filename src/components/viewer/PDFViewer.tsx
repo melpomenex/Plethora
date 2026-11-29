@@ -1,3 +1,4 @@
+import { useSessionCheckpoint } from "../../lib/learning-runtime/useSessionSurface";
 import { usePaletteActionListener } from "../../commandPalette/paletteActionEvents";
 import { renderedAnnotationTargetsAtPoint, type ReaderContextMenuPayload } from "./annotationContextMenu";
 import { shouldDismissViewerSelectionForMouseEvent } from "./documentSelectionBoundary";
@@ -2337,6 +2338,10 @@ export function PDFViewer({
   }, []);
 
   // Debounced save for scroll events
+  useSessionCheckpoint(async () => {
+    if (lastPositionRef.current) await saveReadingPosition(lastPositionRef.current);
+  });
+
   const debouncedSavePosition = useCallback((position: DocumentPosition) => {
     lastPositionRef.current = position;
     if (positionSaveTimeoutRef.current) {

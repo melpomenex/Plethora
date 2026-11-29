@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "../../../test/utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "../../../test/utils";
 
 vi.mock("../../../lib/tauri", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../lib/tauri")>();
@@ -9,6 +9,14 @@ vi.mock("../../../lib/tauri", async (importOriginal) => {
   };
 });
 
+vi.mock("../../../lib/learning-runtime/sessionSurfaces", async importOriginal => {
+  const actual = await importOriginal<typeof import("../../../lib/learning-runtime/sessionSurfaces")>();
+  return { ...actual, openSessionSurface: vi.fn() };
+});
+
+import { guidedSessionController } from "../../../lib/learning-runtime/guidedSessionController";
+import { openSessionSurface } from "../../../lib/learning-runtime/sessionSurfaces";
+import { createCanonicalTab } from "../../tabs/TabRegistry";
 import { resetBrowserLearningGoalsState } from "../../../api/learning-goals";
 import { buildScrollModeTabData } from "../../../lib/learning-runtime/scrollSessionLauncher";
 import { useLearningGoalsStore } from "../../../stores/learningGoalsStore";
@@ -22,6 +30,11 @@ import { LearningGoalsSection } from "../LearningGoalsSection";
 describe("Today Learning Workspace UI", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(openSessionSurface).mockImplementation(async activity => {
+      const tab = createCanonicalTab(activity.block?.kind === "review" ? "review" : "queue-scroll");
+      const tabId = useTabsStore.getState().addTab({ ...tab, data: { queueScrollMode: "queue-list" } });
+      return { status: "opened", surface: { tabId, stop: async () => {} } };
+    });
     window.localStorage.clear();
     resetBrowserLearningGoalsState();
     useLearningGoalsStore.getState().reset();
@@ -29,6 +42,10 @@ describe("Today Learning Workspace UI", () => {
       activeSession: null,
       sessionHistory: [],
     });
+  });
+
+  afterEach(async () => {
+    await act(async () => { await guidedSessionController.end("abandoned", true); });
   });
 
   it("renders a welcoming casual empty state with 0 goals, 0 due reviews, and 0 AI providers without forced onboarding", () => {
@@ -40,64 +57,32 @@ describe("Today Learning Workspace UI", () => {
     expect(screen.queryByRole("button", { name: /continue previous session/i })).not.toBeInTheDocument();
   });
 
-  it("supports customizing focus profile & time budget, starting a session, viewing 'Why am I seeing this?', pausing/resuming, and completing an activity", () => {
-    render(
-      <div>
-        <UnifiedSessionRunnerBar />
-        <StartLearningHero
-          dueCount={6}
-          resumableDocs={[{ id: "doc-1", title: "Designing Data-Intensive Applications", progress: 40 }]}
-        />
-      </div>,
-    );
-
-    // Customize session profile & time budget
+  it("customizes timing and uses a single launch, explanation, pause, resume and end-activity path", async () => {
+    render(<><UnifiedSessionRunnerBar /><StartLearningHero dueCount={6}
+      resumableDocs={[{ id: "doc-1", title: "Designing Data-Intensive Applications", progress: 40 }]} /></>);
     fireEvent.click(screen.getByRole("button", { name: /customize session/i }));
     fireEvent.click(screen.getByRole("radio", { name: /memory retention/i }));
     fireEvent.click(screen.getByRole("radio", { name: "30m" }));
-
-    // Launch personalized session
+    fireEvent.change(screen.getByLabelText("Timing policy"), { target: { value: "strict" } });
     fireEvent.click(screen.getByRole("button", { name: /start learning/i }));
-
+    await screen.findByRole("button", { name: /^pause$/i });
     const session = useLearningSessionStore.getState().activeSession;
-    expect(session).not.toBeNull();
-    expect(session?.profileId).toBe("memory_retention");
-    expect(session?.timeBudgetMinutes).toBe(30);
-    expect(session?.activities.length).toBeGreaterThan(0);
-
-    // Runner bar is visible with active session
+    expect(session).toMatchObject({ profileId: "memory_retention", timeBudgetMinutes: 30, timingPolicy: "strict" });
+    expect(session?.activities.length).toBeGreaterThan(1);
     expect(screen.getByRole("region", { name: /active learning session/i })).toBeInTheDocument();
-    expect(screen.getByText(/active session/i)).toBeInTheDocument();
-
-    // Open deterministic "Why am I seeing this?" explanation popover
+    expect(screen.queryByRole("button", { name: /^start learning$/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /why am i seeing this\?/i }));
     expect(screen.getByRole("region", { name: /recommendation explanation/i })).toBeInTheDocument();
     expect(screen.getByText(/deterministic local ranking/i)).toBeInTheDocument();
-
-    // Pause session -> Continue previous session appears in hero
     fireEvent.click(screen.getByRole("button", { name: /^pause$/i }));
+    await screen.findByText(/session paused/i);
     expect(useLearningSessionStore.getState().activeSession?.status).toBe("paused");
-    expect(screen.getByRole("button", { name: /continue previous session/i })).toBeInTheDocument();
-
-    // Resume via hero "Continue previous session"
-    fireEvent.click(screen.getByRole("button", { name: /continue previous session/i }));
-    expect(useLearningSessionStore.getState().activeSession?.status).toBe("active");
-
-    // Complete current activity
-    const initialCompleted = useLearningSessionStore
-      .getState()
-      .activeSession!.activities.filter((a) => a.status === "completed").length;
-    fireEvent.click(screen.getByRole("button", { name: /^complete$/i }));
-
-    const afterSession = useLearningSessionStore.getState().activeSession;
-    if (afterSession) {
-      const nextCompleted = afterSession.activities.filter((a) => a.status === "completed").length;
-      expect(nextCompleted).toBe(initialCompleted + 1);
-    } else {
-      // Single-activity session auto-completed and shows summary
-      expect(screen.getByRole("region", { name: /session summary/i })).toBeInTheDocument();
-      expect(screen.getByText(/session complete/i)).toBeInTheDocument();
-    }
+    fireEvent.click(screen.getByRole("button", { name: /^resume$/i }));
+    await screen.findByRole("button", { name: /^pause$/i });
+    expect(useLearningSessionStore.getState().activeSession?.id).toBe(session?.id);
+    fireEvent.click(screen.getByRole("button", { name: /session options/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^end activity$/i }));
+    await waitFor(() => expect(useLearningSessionStore.getState().activeSession?.activities[0].block?.outcome).toBe("finished"));
   });
 
   it("creates a casual exploration goal with only a title via LearningGoalWizardModal", async () => {
@@ -184,107 +169,41 @@ describe("Today Learning Workspace UI", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("provides a primary Start review button that launches the due-card review activity without completing it", () => {
-    const onOpenActivity = vi.fn();
-    render(
-      <div>
-        <UnifiedSessionRunnerBar onOpenActivity={onOpenActivity} />
-        <StartLearningHero dueCount={67} resumableDocs={[]} />
-      </div>,
-    );
-
+  it("opens the planned due-card Review block first without completing it", async () => {
+    render(<><UnifiedSessionRunnerBar /><StartLearningHero dueCount={67} /></>);
     fireEvent.click(screen.getByRole("button", { name: /start learning/i }));
-
-    expect(screen.getByText(/review due cards \(67 due\)/i)).toBeInTheDocument();
-    const startReviewBtn = screen.getByRole("button", { name: /start review/i });
-    fireEvent.click(startReviewBtn);
-
-    expect(onOpenActivity).toHaveBeenCalledTimes(1);
-    expect(onOpenActivity.mock.calls[0][0].activityType).toBe("flashcard_review");
+    await screen.findByRole("button", { name: /^pause$/i });
+    expect(openSessionSurface).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(openSessionSurface).mock.calls[0][0].activityType).toBe("flashcard_review");
     const session = useLearningSessionStore.getState().activeSession;
     expect(session?.status).toBe("active");
     expect(session?.activities[0].status).toBe("in_progress");
   });
 
-  it("propagates documentId for resumable reading activities and shows Open reading", () => {
-    const onOpenActivity = vi.fn();
-    render(
-      <div>
-        <UnifiedSessionRunnerBar onOpenActivity={onOpenActivity} />
-        <StartLearningHero
-          dueCount={0}
-          resumableDocs={[{ id: "doc-42", title: "Structure and Interpretation", progress: 25 }]}
-        />
-      </div>,
-    );
-
+  it("propagates the source document identity to the first activity", async () => {
+    render(<><UnifiedSessionRunnerBar /><StartLearningHero
+      resumableDocs={[{ id: "doc-42", title: "Structure and Interpretation", progress: 25 }]} /></>);
+    fireEvent.click(screen.getByRole("button", { name: "Customize session" }));
+    fireEvent.click(screen.getByRole("radio", { name: /balanced/i }));
     fireEvent.click(screen.getByRole("button", { name: /start learning/i }));
-
-    const openReadingBtn = screen.getByRole("button", { name: /open reading/i });
-    fireEvent.click(openReadingBtn);
-
-    expect(onOpenActivity).toHaveBeenCalledTimes(1);
-    expect(onOpenActivity.mock.calls[0][0].sourceReferences[0]?.documentId).toBe("doc-42");
+    await screen.findByRole("button", { name: /^pause$/i });
+    expect(vi.mocked(openSessionSurface).mock.calls[0][0].sourceReferences[0]).toMatchObject({
+      entityId: "doc-42", documentId: "doc-42",
+    });
   });
 
-  it("moves to another activity when finishing or postponing card review, then nudges to revisit postponed review", () => {
-    render(
-      <div>
-        <UnifiedSessionRunnerBar />
-        <StartLearningHero dueCount={67} resumableDocs={[]} />
-      </div>,
-    );
-
-    // Choose Free Exploration with default 15m budget and start learning
-    fireEvent.click(screen.getByRole("button", { name: /customize session/i }));
-    fireEvent.click(screen.getByRole("radio", { name: /free exploration/i }));
+  it("postpones Review, offers incremental work, and lets the learner revisit the postponed block", async () => {
+    render(<><UnifiedSessionRunnerBar /><StartLearningHero dueCount={67} /></>);
     fireEvent.click(screen.getByRole("button", { name: /start learning/i }));
-
-    const session = useLearningSessionStore.getState().activeSession;
-    expect(session).not.toBeNull();
-    expect(session!.activities.length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText(/step 1 of 2/i)).toBeInTheDocument();
-
-    // Step 1 in Free Exploration is exploring library; complete it to reach flashcard review
-    fireEvent.click(screen.getByRole("button", { name: /^complete$/i }));
-    expect(screen.getByText(/review due cards \(67 due\)/i)).toBeInTheDocument();
-
-    // User tires of reviewing cards and postpones -> nudged to revisit since other activity is done
+    await screen.findByRole("button", { name: /^pause$/i });
+    fireEvent.click(screen.getByRole("button", { name: /session options/i }));
     fireEvent.click(screen.getByRole("button", { name: /^postpone$/i }));
-    expect(screen.getByText(/ready to revisit your postponed review due cards \(67 due\)\?/i)).toBeInTheDocument();
-
-    // Clicking Revisit brings the postponed review back as the active step
-    fireEvent.click(screen.getByRole("button", { name: /revisit review due cards/i }));
-    expect(screen.getByText(/review due cards \(67 due\)/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /start review/i })).toBeInTheDocument();
-  });
-
-  it("moves directly from postponed card review into reading material in Balanced mode, then nudges later", () => {
-    render(
-      <div>
-        <UnifiedSessionRunnerBar />
-        <StartLearningHero dueCount={67} resumableDocs={[]} />
-      </div>,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: /start learning/i }));
-    expect(screen.getByText(/review due cards \(67 due\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/step 1 of 2/i)).toBeInTheDocument();
-
-    // Postpone card review -> moves directly to Step 2 (exploring library material)
-    fireEvent.click(screen.getByRole("button", { name: /^postpone$/i }));
-    expect(screen.getByText(/explore something from your library/i)).toBeInTheDocument();
-    expect(screen.getByText(/step 2 of 2/i)).toBeInTheDocument();
-    expect(screen.getByText(/1 postponed/i)).toBeInTheDocument();
-
-    // Complete reading material -> nudged to revisit postponed card review
-    fireEvent.click(screen.getByRole("button", { name: /^complete$/i }));
-    expect(screen.getByText(/ready to revisit your postponed review due cards \(67 due\)\?/i)).toBeInTheDocument();
-
-    // Or finish for now -> summary reminds about postponed items
-    fireEvent.click(screen.getByRole("button", { name: /finish for now/i }));
-    expect(screen.getByRole("region", { name: /session summary/i })).toBeInTheDocument();
-    expect(screen.getByText(/you still have postponed review items waiting/i)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /^open reading$/i }));
+    await screen.findByRole("button", { name: /^pause$/i });
+    fireEvent.click(screen.getByRole("button", { name: /^end activity$/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /revisit postponed activity/i }));
+    expect(await screen.findByRole("button", { name: /^start review$/i })).toBeInTheDocument();
+    expect(useLearningSessionStore.getState().activeSession?.activities[0].status).toBe("pending");
   });
 
   it("launches Free Exploration into the user's priority queue in Scroll Mode", async () => {

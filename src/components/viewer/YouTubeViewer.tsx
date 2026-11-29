@@ -1,3 +1,4 @@
+import { useSessionPlayback } from "../../lib/learning-runtime/useSessionSurface";
 /**
  * YouTube Viewer Component
  * Displays YouTube videos with synchronized transcript and SponsorBlock integration
@@ -1252,12 +1253,18 @@ export function YouTubeViewer({
     if (Number.isFinite(rate) && rate > 0) setPlaybackRate(rate);
   };
 
+  const reportSessionPlayback = useSessionPlayback();
   const onPlayerStateChange = (event: any) => {
     if (event.data === 1 && GLOBAL_AUDIO_PLAYBACK_ENABLED && !outputLease.current?.isCurrent()) {
       event.target.pauseVideo();
       void requestVideoPlayback(event.target);
       return;
     }
+    reportSessionPlayback(event.data === 1, async () => {
+      const position = await event.target.getCurrentTime();
+      await event.target.pauseVideo();
+      if (Number.isFinite(position)) await saveCurrentPosition(position);
+    }, documentIdRef.current ?? undefined, undefined, event.data === 0);
     // Player states: -1 (unstarted), 0 (ended), 1 (playing), 2 (paused), 3 (buffering), 5 (video cued)
     setIsPlaying(event.data === 1);
     

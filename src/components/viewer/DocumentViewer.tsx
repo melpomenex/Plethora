@@ -1,3 +1,4 @@
+import { useSessionCheckpoint } from "../../lib/learning-runtime/useSessionSurface";
 import { useResolvedThemeAppearance } from '../../themes/appearanceContext';
 import { paperReaderCss } from '../../themes/paperMaterialCss';
 import { createRetryableLazy } from "../../utils/retryableLazy";
@@ -2317,14 +2318,12 @@ export function DocumentViewer({
         const unifiedPosition = getUnifiedPositionForDocument(docType, state);
         
         // Save using the legacy method (includes positionJson via viewState)
-        updateDocumentProgressAuto(docId, state.pageNumber, state.scrollPercent, null, viewState ?? undefined)
+        const persistProgress = updateDocumentProgressAuto(docId, state.pageNumber, state.scrollPercent, null, viewState ?? undefined)
           .catch((error) => console.warn("Failed to save document progress:", error));
-
         // Also save unified position via the position API (primary source)
-        if (unifiedPosition) {
-          saveDocumentPosition(docId, unifiedPosition)
-            .catch((error) => console.warn("Failed to save unified position:", error));
-        }
+        const persistPosition = unifiedPosition && saveDocumentPosition(docId, unifiedPosition)
+          .catch((error) => console.warn("Failed to save unified position:", error));
+        return Promise.all([persistProgress, persistPosition]);
       }
     },
     [currentDocument?.id, currentDocument?.fileType, resolvePreferredViewStateKey, scale, scrollStorageKey, viewMode, zoomMode]
@@ -2514,7 +2513,7 @@ export function DocumentViewer({
     const viewState = lastViewStateRef.current
       ? { ...lastViewStateRef.current, updatedAt: Date.now() }
       : null;
-    persistScrollState(state, undefined, viewState);
+    return persistScrollState(state, undefined, viewState);
   }, [captureScrollState, docType, persistScrollState, scrollStorageKey, viewMode]);
 
   // Timer for tracking reading time
@@ -4066,10 +4065,16 @@ export function DocumentViewer({
       }
     };
 
+    const markReadingInteraction = () => window.dispatchEvent(new Event("reader-interaction"));
+    const readerInteractionEvents = ["pointerdown", "wheel", "keydown", "touchstart"];
+
     const attachToIframe = () => {
       try {
         iframeDoc = iframe?.contentDocument || iframe?.contentWindow?.document || null;
         if (iframeDoc) {
+          for (const event of readerInteractionEvents) {
+            iframeDoc.addEventListener(event, markReadingInteraction, { passive: true });
+          }
           iframeDoc.addEventListener("mouseover", handleIframeMouseOver);
           iframeDoc.addEventListener("mouseout", handleIframeMouseOut);
         }
@@ -4091,6 +4096,7 @@ export function DocumentViewer({
       }
       if (iframeDoc) {
         try {
+          for (const event of readerInteractionEvents) iframeDoc.removeEventListener(event, markReadingInteraction);
           iframeDoc.removeEventListener("mouseover", handleIframeMouseOver);
           iframeDoc.removeEventListener("mouseout", handleIframeMouseOut);
         } catch { /* ignore */ }
@@ -4114,6 +4120,16 @@ export function DocumentViewer({
     }
     prevViewModeRef.current = viewMode;
   }, [viewMode, saveScrollProgress, captureHtmlScrollState]);
+
+  useSessionCheckpoint(async () => {
+    if (docType === "html") {
+      const latest = captureHtmlScrollState();
+      if (latest) lastScrollStateRef.current = latest;
+      await saveScrollProgress("guided session checkpoint");
+    } else if (docType === "markdown" && lastScrollStateRef.current) {
+      await persistScrollState(lastScrollStateRef.current);
+    }
+  });
 
   // Track if this tab is currently visible/active
   const isVisibleRef = useRef(true);

@@ -1,3 +1,4 @@
+import { SESSION_FOCUS_PROFILES } from "../../../lib/daqe/orchestrator";
 /**
  * Settings search catalog (change: improve-settings-search).
  *
@@ -882,6 +883,45 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
 
   /* ── Learning ────────────────────────────────────────────────────────── */
+  {
+    id: "learning.guidedSession",
+    kind: "group",
+    section: SettingsTab.Learning,
+    label: k("guidedSession.settings"),
+    aliases: [lit("start learning defaults")],
+    keywords: ["guided", "session", "learning"],
+    targetId: "learning.guidedSession",
+  },
+  {
+    id: "learning.guidedSession.budget",
+    kind: "setting",
+    section: SettingsTab.Learning,
+    label: k("guidedSession.defaultBudget"),
+    groupPath: [k("guidedSession.settings")],
+    aliases: [lit("session duration"), lit("start learning time budget")],
+    keywords: ["guided", "duration", "budget", "time"],
+    targetId: "learning.guidedSession.budget",
+  },
+  {
+    id: "learning.guidedSession.inactivity",
+    kind: "setting",
+    section: SettingsTab.Learning,
+    label: k("guidedSession.inactivity"),
+    groupPath: [k("guidedSession.settings")],
+    aliases: [lit("idle timer"), lit("inactivity threshold")],
+    keywords: ["guided", "reading", "review", "inactivity", "idle"],
+    targetId: "learning.guidedSession.inactivity",
+  },
+  ...SESSION_FOCUS_PROFILES.map(profile => ({
+    id: `learning.guidedSession.policy.${profile}`,
+    kind: "setting" as const,
+    section: SettingsTab.Learning,
+    label: k(`guidedSession.profile.${profile}`),
+    groupPath: [k("guidedSession.settings"), k("guidedSession.policy")],
+    aliases: [lit(`${profile.replaceAll("_", " ")} timing policy`)],
+    keywords: ["guided", "flexible", "strict", "timing", "policy"],
+    targetId: `learning.guidedSession.policy.${profile}`,
+  })),
   {
     id: "learning.algorithm",
     kind: "group",

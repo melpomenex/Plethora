@@ -57,7 +57,7 @@ export const SETTINGS_SEARCH_COVERAGE: readonly SettingsSearchCoverageRow[] = [
   },
   {
     section: SettingsTab.Learning,
-    sources: ["LearningSettings.tsx"],
+    sources: ["LearningSettings.tsx", "GuidedSessionSettings.tsx"],
     catalogPrefixes: ["section.learning", "learning."],
     exclusions: [
       "Per-deck/tag override rows are user-created values; the scoped-overrides group is indexed when FSRS is active.",

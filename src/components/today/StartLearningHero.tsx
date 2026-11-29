@@ -1,6 +1,9 @@
+import { useStartupStore } from "../../stores/startupStore";
+import { useSettingsStore } from "../../stores/settingsStore";
+import { useQueueStore } from "../../stores/queueStore";
+import { getQueueOrderingMode } from "../../stores/queueOrderingSettings";
 import { useMemo, useState } from "react";
 import {
-  ArrowRight,
   BookOpen,
   Clock,
   Compass,
@@ -18,7 +21,11 @@ import {
 } from "../../lib/daqe/orchestrator";
 import { useLearningGoalsStore } from "../../stores/learningGoalsStore";
 import { useLearningSessionStore } from "../../stores/learningSessionStore";
-import { openScrollModeForSession } from "../../lib/learning-runtime/scrollSessionLauncher";
+import { guidedSessionController } from "../../lib/learning-runtime/guidedSessionController";
+import { defaultTimingPolicy } from "../../lib/learning-runtime/sessionTiming";
+import { filterSessionQueue, isSessionMediaFile } from "../../lib/learning-runtime/sessionSurfaces";
+import { SESSION_TIMING_POLICIES, type SessionTimingPolicy } from "../../types/learningActivity";
+import { t } from "../../lib/i18n";
 import type {
   LearningActivity,
   LearningActivityType,
@@ -30,6 +37,7 @@ export interface TodayResumableDocument {
   id: string;
   title: string;
   progress?: number;
+  fileType?: string;
 }
 
 export interface StartLearningHeroProps {
@@ -43,12 +51,12 @@ export interface StartLearningHeroProps {
 }
 
 interface FocusProfileOption {
-  id: Exclude<SessionFocusProfile, "custom">;
+  id: SessionFocusProfile;
   label: string;
   description: string;
 }
 
-const FOCUS_PROFILE_OPTIONS: readonly FocusProfileOption[] = [
+export const FOCUS_PROFILE_OPTIONS: readonly FocusProfileOption[] = [
   {
     id: "balanced",
     label: "Balanced",
@@ -74,6 +82,11 @@ const FOCUS_PROFILE_OPTIONS: readonly FocusProfileOption[] = [
     label: "Deep Study",
     description: "Longer uninterrupted focus blocks",
   },
+  {
+    id: "custom",
+    label: "Custom",
+    description: "Choose timing and available activity types",
+  },
 ];
 
 interface TimeBudgetOption {
@@ -98,12 +111,13 @@ function mapCandidateKindToActivityType(kind: LearningActivityKind): LearningAct
       return "guided_reading";
     case "remediation":
       return "targeted_remediation";
+    case "study_workspace":
+      return "free_response_practice";
     case "practice_check":
       return "comprehension_check";
     case "exam_attempt":
       return "objective_question_practice";
     case "incremental_read":
-    case "study_workspace":
     case "exploration_feed":
     case "pinned_item":
     case "continue_reading":
@@ -112,24 +126,37 @@ function mapCandidateKindToActivityType(kind: LearningActivityKind): LearningAct
   }
 }
 
-function rankedItemToLearningActivity(item: RankedActivityItem): LearningActivity {
+function rankedItemToLearningActivity(
+  item: RankedActivityItem, profile: SessionFocusProfile, useMixedIncremental: boolean,
+): LearningActivity {
   const { candidate, explanation, score } = item;
+  const media = candidate.id.startsWith("media-");
+  const kind = candidate.activityKind === "srs_review" ? "review"
+    : media ? "media"
+    : candidate.activityKind === "study_workspace" ? "workspace"
+    : profile === "free_exploration" && candidate.activityKind === "exploration_feed" ? "mixed"
+    : useMixedIncremental && candidate.id === "free-exploration-read" ? "incremental"
+    : "reading";
   return {
     id: `act_${candidate.id}`,
-    activityType: mapCandidateKindToActivityType(candidate.activityKind),
+    block: {
+      kind, allocatedSeconds: null,
+      allocationWeight: kind === "review"
+        ? Math.min(profile === "memory_retention" ? 35 : 15, candidate.estimatedMinutes)
+        : Math.max(10, candidate.estimatedMinutes),
+    },
+    activityType: media ? "media_consumption" : mapCandidateKindToActivityType(candidate.activityKind),
     title: candidate.title,
     status: "pending",
     dedupeKey: candidate.dedupeKey,
-    sourceReferences: [
-      {
-        entityKind: candidate.activityKind === "srs_review" ? "learning_item" : "document",
-        entityId: candidate.id,
-        documentId: candidate.dedupeKey.startsWith("document:")
-          ? candidate.dedupeKey.slice("document:".length)
-          : null,
-        label: candidate.title,
-      },
-    ],
+    sourceReferences: candidate.dedupeKey.startsWith("document:") ? [{
+      entityKind: "document",
+      entityId: candidate.dedupeKey.slice("document:".length),
+      documentId: candidate.dedupeKey.slice("document:".length),
+      label: candidate.title,
+    }] : candidate.id.startsWith("plan-") ? [{
+      entityKind: "study_plan", entityId: candidate.id.slice("plan-".length), label: candidate.title,
+    }] : [],
     conceptReferences: [],
     goalReferences: candidate.goalReferences.map((g) => g.goalId),
     estimatedMinutes: candidate.estimatedMinutes,
@@ -167,11 +194,10 @@ export function StartLearningHero({
   onImportDocument,
   onOpenAddGoal,
   onSessionStarted,
-  onContinueSession,
   className,
 }: StartLearningHeroProps) {
   const activeSession = useLearningSessionStore((s) => s.activeSession);
-  const resumeSession = useLearningSessionStore((s) => s.resumeSession);
+  const defaults = useSettingsStore(state => state.settings.learning.guidedSession);
   const goals = useLearningGoalsStore((s) => s.goals);
 
   const activeGoals = useMemo(
@@ -181,29 +207,30 @@ export function StartLearningHero({
 
   const isCasualEmptyState = dueCount === 0 && activeGoals.length === 0;
 
-  const [selectedProfile, setSelectedProfile] = useState<Exclude<SessionFocusProfile, "custom"> | null>(
+  const [selectedProfile, setSelectedProfile] = useState<SessionFocusProfile | null>(
     null,
   );
-  const [timeBudget, setTimeBudget] = useState<SessionTimeBudget>(15);
+  const [budgetOverride, setTimeBudget] = useState<SessionTimeBudget>();
+  const timeBudget = budgetOverride ?? (defaults?.budgetMinutes === null ? "unlimited" : defaults?.budgetMinutes ?? 15);
   const [showCustomize, setShowCustomize] = useState(false);
 
-  const focusProfile: Exclude<SessionFocusProfile, "custom"> =
+  const [timingOverride, setTimingOverride] = useState<SessionTimingPolicy>();
+  const [inactivityOverride, setInactivitySeconds] = useState<number>();
+  const inactivitySeconds = inactivityOverride ?? defaults?.inactivitySeconds ?? 300;
+  const [includeReviews, setIncludeReviews] = useState(true);
+  const [includeMedia, setIncludeMedia] = useState(true);
+  const focusProfile: SessionFocusProfile =
     selectedProfile ?? (isCasualEmptyState ? "free_exploration" : "balanced");
 
-  const hasContinuableSession =
-    activeSession !== null &&
-    (activeSession.status === "paused" || activeSession.status === "active");
+  const timingPolicy = timingOverride ?? defaults?.profilePolicies?.[focusProfile] ?? defaultTimingPolicy(focusProfile);
+  if (activeSession) return null;
 
   const handleStartLearning = () => {
+    if (useLearningSessionStore.getState().activeSession) return;
     const candidates: DaqeActivityCandidate[] = [];
 
-    if (dueCount > 0) {
-      const rawSrsMinutes = Math.min(20, Math.max(5, Math.ceil(dueCount * 0.5)));
-      const srsShare = focusProfile === "memory_retention" ? 0.7 : 0.5;
-      const srsMinutes =
-        typeof timeBudget === "number"
-          ? Math.min(rawSrsMinutes, Math.max(2, Math.floor(timeBudget * srsShare)))
-          : rawSrsMinutes;
+    if (dueCount > 0 && (focusProfile !== "custom" || includeReviews)) {
+      const srsMinutes = Math.max(2, Math.ceil(dueCount * 0.5));
 
       candidates.push({
         id: "srs-due-batch",
@@ -226,10 +253,12 @@ export function StartLearningHero({
         : 10;
 
     for (const doc of resumableDocs.slice(0, 3)) {
+      const media = isSessionMediaFile(doc.fileType);
+      if (media && focusProfile === "custom" && !includeMedia) continue;
       candidates.push({
-        id: `doc-${doc.id}`,
+        id: `${media ? "media" : "doc"}-${doc.id}`,
         dedupeKey: `document:${doc.id}`,
-        title: `Continue reading: ${doc.title}`,
+        title: doc.title,
         providerKind: "continue_reading",
         activityKind: "continue_reading",
         estimatedMinutes: readingMinutes,
@@ -242,14 +271,19 @@ export function StartLearningHero({
     }
 
     for (const goal of activeGoals.slice(0, 4)) {
+      const document = goal.sources?.find(source => source.sourceKind === "document");
+      const studyPlanId = goal.studyPlanId ?? goal.sources?.find(source => source.sourceKind === "study_plan")?.sourceId;
+      if (!document && !studyPlanId) continue;
       const hasDeadline = Boolean(goal.targetDate);
       candidates.push({
-        id: `goal-${goal.id}`,
-        dedupeKey: `goal:${goal.id}`,
+        id: document ? `goal-${goal.id}` : `plan-${studyPlanId}`,
+        dedupeKey: document ? `document:${document.sourceId}` : `goal:${goal.id}`,
         title: goal.title,
         providerKind: hasDeadline ? "exam_prep" : "learning_goals",
-        activityKind: hasDeadline ? "exam_attempt" : "study_workspace",
+        activityKind: document ? "guided_reading" : "study_workspace",
         estimatedMinutes: Math.min(30, Math.max(10, goal.dailyMinutesBudget ?? 15)),
+        isAiExcluded: document?.isAiExcluded,
+        dueAt: goal.targetDate,
         signals: {
           goalAlignment: 0.85,
           deadlinePressure: hasDeadline ? 0.82 : null,
@@ -268,11 +302,11 @@ export function StartLearningHero({
     // Always include a library reading/exploration candidate when there are no
     // in-progress reading docs so the user can move from card review into
     // reviewing or exploring material (and vice versa).
-    if (resumableDocs.length === 0) {
+    if (resumableDocs.length === 0 || focusProfile === "free_exploration") {
       candidates.push({
         id: "free-exploration-read",
         dedupeKey: "exploration:today-open-reading",
-        title: "Explore something from your library",
+        title: t("guidedSession.explore", "Explore something from your library"),
         providerKind: "continue_reading",
         activityKind: focusProfile === "free_exploration" ? "exploration_feed" : "incremental_read",
         estimatedMinutes:
@@ -287,40 +321,50 @@ export function StartLearningHero({
       });
     }
 
+    const queueStore = useQueueStore.getState();
+    const queue = queueStore.hasCompletedFirstLoad ? queueStore.filteredItems : useStartupStore.getState().snapshot?.queue.items ?? [];
+    const podcastEnabled = useSettingsStore.getState().settings.podcastQueue.includeInQueue;
+    if (focusProfile !== "free_exploration" && (focusProfile !== "custom" || includeMedia) &&
+      (filterSessionQueue(queue, "media").length > 0 || podcastEnabled) &&
+      !candidates.some(candidate => candidate.id.startsWith("media-"))) {
+      candidates.push({
+        id: "media-queue",
+        dedupeKey: "session:media-queue",
+        title: t("guidedSession.mediaQueue", "Videos and audio from your queue"),
+        providerKind: "continue_reading", activityKind: "incremental_read",
+        estimatedMinutes: readingMinutes,
+        signals: { interest: 0.75, durationFit: 0.8 },
+      });
+    }
+
     const plan = orchestrateLearningSession({
       candidates,
       focusProfile,
       timeBudgetMinutes: timeBudget,
+      orderingMode: getQueueOrderingMode(),
     });
 
-    const chosen = plan.selected.length > 0 ? plan.selected : plan.ranked.slice(0, 1);
-    const activities = chosen.map(rankedItemToLearningActivity);
-
-    const session = useLearningSessionStore.getState().startNewSession({
+    const review = plan.ranked.find(item => item.candidate.activityKind === "srs_review");
+    const increment = plan.ranked.filter(item => item.candidate.activityKind !== "srs_review");
+    const explore = increment.find(item => item.candidate.activityKind === "exploration_feed");
+    const first = focusProfile === "free_exploration" ? explore ?? increment[0] ?? review
+      : focusProfile === "deep_study" || focusProfile === "exam_prep" ? increment[0] ?? review
+      : review ?? increment[0];
+    const limit = focusProfile === "deep_study" ? 2 : 3;
+    const followUpReading = first === review ? increment.find(item => !item.candidate.id.startsWith("media-")) : undefined;
+    const ordered = [first, followUpReading, ...plan.selected, ...increment.slice(0, limit - 1)]
+      .filter((item): item is RankedActivityItem => item !== undefined);
+    const chosen = Array.from(new Map(ordered.map(item => [item.candidate.id, item])).values()).slice(0, limit);
+    const useMixedIncremental = (focusProfile !== "custom" || includeMedia) && !chosen.some(item => item.candidate.id.startsWith("media-"));
+    const activities = chosen.map(item => rankedItemToLearningActivity(item, focusProfile, useMixedIncremental));
+    guidedSessionController.begin({
       title: buildSessionTitle(focusProfile),
       profileId: focusProfile,
       timeBudgetMinutes: timeBudget === "unlimited" ? null : timeBudget,
+      timingPolicy,
+      inactivitySeconds,
       activities,
-    });
-
-    if (
-      focusProfile === "free_exploration" ||
-      (activities[0] && activities[0].activityType !== "flashcard_review")
-    ) {
-      void openScrollModeForSession({
-        profileId: focusProfile,
-        goals: activeGoals,
-      });
-    }
-
-    onSessionStarted?.(session);
-  };
-
-  const handleContinuePrevious = () => {
-    if (!activeSession) return;
-    const next =
-      activeSession.status === "paused" ? resumeSession() ?? activeSession : activeSession;
-    onContinueSession?.(next);
+    }, onSessionStarted);
   };
 
   const activeProfileMeta =
@@ -377,17 +421,6 @@ export function StartLearningHero({
             <Play className="h-4 w-4" weight="fill" aria-hidden="true" />
             Start learning
           </button>
-
-          {hasContinuableSession && (
-            <button
-              type="button"
-              onClick={handleContinuePrevious}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3.5 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              Continue previous session
-            </button>
-          )}
 
           <button
             type="button"
@@ -458,7 +491,7 @@ export function StartLearningHero({
                     type="button"
                     role="radio"
                     aria-checked={isSelected}
-                    onClick={() => setSelectedProfile(option.id)}
+                    onClick={() => { setSelectedProfile(option.id); setTimingOverride(undefined); }}
                     className={cn(
                       "flex flex-col items-start rounded-lg border p-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                       isSelected
@@ -467,13 +500,36 @@ export function StartLearningHero({
                     )}
                   >
                     <span className="text-xs font-semibold">{option.label}</span>
-                    <span className="mt-0.5 text-[11px] text-muted-foreground">
+                    <span className="mt-0.5 text-xs text-muted-foreground">
                       {option.description}
                     </span>
                   </button>
                 );
               })}
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="grid gap-1 text-sm">
+              {t("guidedSession.policy", "Timing policy")}
+              <select value={timingPolicy} onChange={(event) => setTimingOverride(event.target.value as SessionTimingPolicy)}
+                className="md-focus-ring min-h-10 rounded-lg border border-border bg-background px-3">
+                {SESSION_TIMING_POLICIES.map(policy => <option key={policy} value={policy}>
+                  {t(`guidedSession.policy.${policy}`, policy.charAt(0).toUpperCase() + policy.slice(1))}
+                </option>)}
+              </select>
+            </label>
+            <label className="grid gap-1 text-sm">
+              {t("guidedSession.inactivity", "Reading and review idle after")}
+              <select value={inactivitySeconds} onChange={event => setInactivitySeconds(Number(event.target.value))}
+                className="md-focus-ring min-h-10 rounded-lg border border-border bg-background px-3">
+                {[120, 300, 600, 1800].map(seconds => <option key={seconds} value={seconds}>{seconds / 60} min</option>)}
+              </select>
+            </label>
+            {focusProfile === "custom" && <div className="grid gap-2 text-sm">
+              <label><input type="checkbox" checked={includeReviews} onChange={event => setIncludeReviews(event.target.checked)} /> {t("guidedSession.includeReviews", "Include due reviews")}</label>
+              <label><input type="checkbox" checked={includeMedia} onChange={event => setIncludeMedia(event.target.checked)} /> {t("guidedSession.includeMedia", "Include media")}</label>
+            </div>}
           </div>
 
           <div className="space-y-2">

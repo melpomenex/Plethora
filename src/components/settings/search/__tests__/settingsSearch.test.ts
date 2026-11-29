@@ -339,3 +339,9 @@ describe("Settings search catalog integrity", () => {
     expect(isSettingsSearchEntryAvailable(account, { ...snapshot, cloudAvailable: true })).toBe(true);
   });
 });
+
+it("finds separate guided session budget, inactivity, and per-profile timing settings", () => {
+  expect(idsFor("start learning time budget")).toContain("learning.guidedSession.budget");
+  expect(idsFor("inactivity threshold")).toContain("learning.guidedSession.inactivity");
+  expect(idsFor("free exploration timing policy")).toContain("learning.guidedSession.policy.free_exploration");
+});

@@ -1,3 +1,6 @@
+import { useSessionPlayback } from "../../lib/learning-runtime/useSessionSurface";
+import { captureSessionAudio } from "../../lib/learning-runtime/sessionMedia";
+import { useTabId as useSessionAudioTabId } from "../common/Tabs/TabContent";
 /**
  * Audiobook Viewer
  * 
@@ -347,6 +350,7 @@ function AudiobookViewerSurface({
   const controllerBacked = controllerBackedProp ?? GLOBAL_AUDIO_PLAYBACK_ENABLED;
   const profileKey = useAccountStore((state) => (state.user?.id ? `account:${state.user.id}` : "local"));
   const internalAudioRef = useRef<HTMLAudioElement>(null);
+  const reportSessionPlayback = useSessionPlayback(true);
   const audioRef = externalAudioRef ?? internalAudioRef;
   const transcriptRef = useRef<HTMLDivElement>(null);
   const { success: showSuccess, info: showInfo, error: showError } = useToast();
@@ -2573,6 +2577,15 @@ const editionSectionIdsRef = useRef<string[]>([]);
     })();
   };
   
+  const reportLegacyPlayback = (playing: boolean, finished = false) => {
+    const element = audioRef.current;
+    if (!element) return;
+    reportSessionPlayback(playing, async () => {
+      element.pause();
+      await persistPosition(element.currentTime);
+    }, episodeId ? [episodeId, document.id] : document.id, () => ({ seconds: element.currentTime, rate: element.playbackRate }), finished);
+  };
+
   const handlePause = () => {
     setIsPlaying(false);
     flushListeningTime();
@@ -2754,6 +2767,11 @@ const editionSectionIdsRef = useRef<string[]>([]);
   }, [document.filePath, episodeId, hasTriedFallback, preparedPlaybackPath, remoteAudioUrl, showError, showInfo, t]);
 
   // Playback controls
+  const playbackSource = fallbackSrc || podcastLocalSrc || remoteAudioUrl || preparedPlaybackSrc ||
+    (!isTauri() && isDirectAudioDocument(document) ? fileContent : undefined) ||
+    (multiPartInfo ? partSources[currentPartIndex] : undefined);
+
+  const sessionAudioTabId = useSessionAudioTabId();
   const togglePlay = async () => {
     if (controllerBacked) {
       if (!viewerSourceKey) {
@@ -2773,6 +2791,7 @@ const editionSectionIdsRef = useRef<string[]>([]);
         return;
       }
       setControllerAttemptedSourceSig(viewerSourceSignature);
+    const claimSessionAudio = captureSessionAudio(sessionAudioTabId);
       await runAudioAction(async (owner) => {
         if (sameAudioSourceKey(owner.getSnapshot()?.sourceKey, viewerSourceKey)) {
           await owner.toggle();
@@ -2796,6 +2815,7 @@ const editionSectionIdsRef = useRef<string[]>([]);
             }
           }
         }
+        claimSessionAudio(owner, viewerSourceKey);
       });
       return;
     }
@@ -2816,15 +2836,7 @@ const editionSectionIdsRef = useRef<string[]>([]);
           currentTimeRef.current = 0;
         }
 
-        const hasAudioSource = Boolean(
-          fallbackSrc ||
-          podcastLocalSrc ||
-          preparedPlaybackSrc ||
-          remoteAudioUrl ||
-          (multiPartInfo && partSources[currentPartIndex])
-        );
-
-        if (!hasAudioSource) {
+        if (!playbackSource) {
           if (generationJob && generationJob.status === "generating") {
             showInfo(
               "Synthesizing Audio",
@@ -4217,16 +4229,22 @@ const editionSectionIdsRef = useRef<string[]>([]);
       {!controllerBacked && (
         <audio
           ref={audioRef}
-          src={fallbackSrc || podcastLocalSrc || remoteAudioUrl || preparedPlaybackSrc || (!isTauri() && isDirectAudioDocument(document) ? fileContent : undefined) || (multiPartInfo ? partSources[currentPartIndex] || null : null) || undefined}
+          src={playbackSource || undefined}
           onTimeUpdate={handleTimeUpdate}
           onLoadedMetadata={handleLoadedMetadata}
           onDurationChange={handleDurationChange}
           onCanPlay={handleCanPlay}
           onProgress={handleProgress}
           onStalled={handleStalled}
-          onEnded={handleEnded}
+          onEnded={() => {
+            reportLegacyPlayback(false, !multiPartInfo || currentPartIndex >= multiPartInfo.partFiles.length - 1);
+            handleEnded();
+          }}
           onPlay={() => setIsPlaying(true)}
-          onPause={handlePause}
+          onPlaying={() => reportLegacyPlayback(true)}
+          onWaiting={() => reportLegacyPlayback(false)}
+          onSeeking={() => reportLegacyPlayback(false)}
+          onPause={() => { reportLegacyPlayback(false); handlePause(); }}
           onError={handleAudioError}
         />
       )}

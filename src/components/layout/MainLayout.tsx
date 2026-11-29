@@ -1,3 +1,5 @@
+import { GuidedSessionHost } from "../today/GuidedSessionHost";
+import { GlobalGuidedSessionIndicator } from "../today/GuidedSessionControls";
 import { executeCommand } from "../../commandPalette/executeCommand";
 import { useDestinationActionStore, requestDestinationAction } from "../../commandPalette/destinationActions";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from "react";
@@ -82,11 +84,12 @@ function AppShellRoot({
     <div data-paper-surface="chrome"
       {...tourAnchor("shellRoot")}
       className={cn(
-        "app-shell relative flex min-h-0 w-full h-full overflow-hidden bg-background",
+        "app-shell relative flex min-h-0 w-full h-full flex-col overflow-hidden bg-background",
         className,
       )}
     >
-      {children}
+      <GlobalGuidedSessionIndicator />
+      <div className="flex min-h-0 flex-1">{children}</div>
     </div>
   );
 }
@@ -1530,6 +1533,7 @@ export function MainLayout() {
         commands={vimiumCommands}
         actions={vimiumActions}
       >
+        <GuidedSessionHost />
         {renderLayout()}
         <Suspense fallback={null}>
           <KeyboardShortcutsHelp

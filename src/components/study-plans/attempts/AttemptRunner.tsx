@@ -1,3 +1,4 @@
+import { guidedSessionController } from "../../../lib/learning-runtime/guidedSessionController";
 /**
  * Responsive Accessible Examination Runner Component.
  *
@@ -99,6 +100,11 @@ export const AttemptRunner: React.FC<AttemptRunnerProps> = ({
 
   const isExam = attempt.mode === 'exam';
   const isPractice = attempt.mode === 'practice';
+  useEffect(() => {
+    if (!isExam || isReadOnly) return;
+    guidedSessionController.setExamOpen(true);
+    return () => guidedSessionController.setExamOpen(false);
+  }, [isExam, isReadOnly]);
   useEffect(() => {
     setSourceMaterialOpen(isPractice);
   }, [currentQuestion?.id, isPractice]);

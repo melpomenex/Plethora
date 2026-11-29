@@ -1,3 +1,4 @@
+import { useSessionCheckpoint } from "../../lib/learning-runtime/useSessionSurface";
 import { useResolvedThemeAppearance } from '../../themes/appearanceContext';
 import { paperReaderCss } from '../../themes/paperMaterialCss';
 import { preserveEpubPublisherStyles, restoreEpubPublisherStyles, epubUsesPublisherAppearance, setEpubDefaultStyleEnabled } from './epubAppearance';
@@ -954,6 +955,11 @@ export function EPUBViewer({
     }
     return null;
   }, [documentId]);
+
+  useSessionCheckpoint(async () => {
+    const cfi = renditionRef.current?.currentLocation?.()?.start?.cfi;
+    if (cfi) await saveReadingPosition(cfi);
+  });
 
   const loadReadingPositionRef = useRef(loadReadingPosition);
   loadReadingPositionRef.current = loadReadingPosition;
@@ -2304,6 +2310,11 @@ export function EPUBViewer({
               attachIframePointerActivityForwarder(contents.document, contents.window.parent);
             } catch {
               /* parent unreachable — ignore */
+            }
+
+            const markReadingInteraction = () => window.dispatchEvent(new Event("reader-interaction"));
+            for (const event of ["pointerdown", "wheel", "keydown", "touchstart"]) {
+              contents.window.addEventListener(event, markReadingInteraction, { passive: true });
             }
 
             // Key events inside the EPUB iframe don't reliably reach the parent window.

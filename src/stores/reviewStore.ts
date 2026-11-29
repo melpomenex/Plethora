@@ -117,7 +117,16 @@ export interface LastReviewOutcome {
   dueDate: string;
 }
 
+export interface GuidedReviewBatch {
+  key: string;
+  canInteract: () => boolean;
+  canPresentNext: () => boolean;
+  onRating: (cardId: string, committed: boolean) => void;
+  reviewedCardIds: readonly string[];
+}
+
 interface ReviewState {
+  guidedBatch: GuidedReviewBatch | null;
   // Data
   queue: ReviewSessionItem[];
   currentIndex: number;
@@ -180,7 +189,7 @@ interface ReviewState {
   }>;
 
   // Actions
-  loadQueue: () => Promise<void>;
+  loadQueue: (guidedBatchKey?: string) => Promise<void>;
   loadStreak: () => Promise<void>;
   showAnswer: () => void;
   hideAnswer: () => void;
@@ -263,6 +272,7 @@ const newArenaCommitId = (): string => {
 
 export const useReviewStore = create<ReviewState>((set, get) => ({
   // Initial State
+  guidedBatch: null,
   queue: [],
   currentIndex: 0,
   currentCard: null,
@@ -297,7 +307,9 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   // Actions
   setReviewTabMode: (mode) => set({ reviewTabMode: mode }),
   setSelectedDeckId: (deckId) => set({ selectedDeckId: deckId }),
-  loadQueue: async () => {
+  loadQueue: async (guidedBatchKey) => {
+    const batch = get().guidedBatch;
+    if (batch && batch.key !== guidedBatchKey) return;
     const nextGen = (get().generation || 0) + 1;
     set({ isLoading: true, error: null, generation: nextGen });
     try {
@@ -323,7 +335,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
       if (get().generation !== nextGen) return;
 
       const storedSession = loadStoredSession();
-      const reviewedIds = new Set(storedSession?.reviewedIds ?? []);
+      const reviewedIds = new Set(batch?.reviewedCardIds ?? storedSession?.reviewedIds ?? []);
       const removedIds = get().removedIds ?? new Set<string>();
 
       // Apply committed deletion barrier (R06) & reviewed exclusion
@@ -416,6 +428,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
 
   showAnswer: () => {
     const state = get();
+    if (state.guidedBatch && !state.guidedBatch.canInteract()) return;
     if (!state.isAnswerShown && state.currentCard) {
       const interactionId = `review:${state.sessionId || "session"}:${state.currentCard.id}:${state.reviewsCompleted}:reveal`;
       emitInteractionFeedback("review.answer-revealed", {}, {
@@ -435,7 +448,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   submitRating: async (rating: ReviewRating, grade?: number, arenaSelection?: ArenaSelection) => {
     const state = get();
     const { currentCard, reviewMode } = state;
-    if (!currentCard || state.isSubmitting) return;
+    if (!currentCard || state.isSubmitting || (state.guidedBatch && !state.guidedBatch.canInteract())) return;
 
     const token = cardMutationCoordinator.acquireMutationToken(currentCard.id, "rate");
     if (!token) return;
@@ -608,7 +621,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
 
       let nextCurrentCard: ReviewSessionItem | null = null;
       let nextIndex = 0;
-      if (remainingQueue.length > 0) {
+      if (remainingQueue.length > 0 && (state.guidedBatch?.canPresentNext() ?? true)) {
         if (ratingReconciled.nextCurrentId) {
           const match = remainingQueue.find((it) => it.id === ratingReconciled.nextCurrentId);
           if (match) {
@@ -624,6 +637,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
         }
       }
 
+      if (updatedLearningItem) state.guidedBatch?.onRating(currentCard.id, true);
       lastUndoSnapshot = snapshot;
       set((latest) => ({
         queue: remainingQueue,
@@ -660,6 +674,24 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
         ],
       }));
 
+      if (remainingQueue.length === 0) {
+        clearStoredSession();
+      } else {
+        saveStoredSession({
+          reviewedIds: Array.from(reviewedIds),
+          sessionId: state.sessionId,
+          updatedAt: Date.now(),
+        });
+        setTimeout(() => void get().loadPreviewIntervals(), 100);
+      }
+
+      if (reviewMode === "normal" && updatedLearningItem) {
+        reconcileScheduledReview(updatedLearningItem, {
+          source: "reviewStore",
+          buryExtractId: learningCard.extract_id ?? null,
+        });
+      }
+
       // Resolve one outcome at the successful commit owner, never from result mounts.
       const interactionId = createFeedbackInteractionId();
       const context = { interactionId, sessionId: state.sessionId || undefined, origin: "user" as const };
@@ -683,23 +715,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
       }
 
 
-      if (remainingQueue.length === 0) {
-        clearStoredSession();
-      } else {
-        saveStoredSession({
-          reviewedIds: Array.from(reviewedIds),
-          sessionId: state.sessionId,
-          updatedAt: Date.now(),
-        });
-        setTimeout(() => void get().loadPreviewIntervals(), 100);
-      }
 
-      if (reviewMode === "normal" && updatedLearningItem) {
-        reconcileScheduledReview(updatedLearningItem, {
-          source: "reviewStore",
-          buryExtractId: learningCard.extract_id ?? null,
-        });
-      }
     } catch (error) {
       token.rollback(error instanceof Error ? error : new Error(String(error)));
       emitInteractionFeedback("action.failed", {}, { interactionId: createFeedbackInteractionId(), origin: "user" });
@@ -808,7 +824,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   },
 
   loadPreviewIntervals: async () => {
-    const { currentCard } = get();
+    const { currentCard, generation } = get();
     if (!currentCard) return;
 
     try {
@@ -818,6 +834,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
         settings.learning.algorithm,
         settings.learning.precisionPureKernel
       );
+      if (get().generation !== generation || get().currentCard?.id !== currentCard.id) return;
       const pending = get().pendingArenaReview;
       set({
         previewIntervals: intervals,
@@ -849,7 +866,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   },
 
   nextCard: () => {
-    if (get().pendingArenaReview) return;
+    if (get().pendingArenaReview || (get().guidedBatch && !get().guidedBatch?.canInteract())) return;
     const { queue, currentIndex } = get();
     const nextIndex = currentIndex + 1;
 
@@ -884,7 +901,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   },
 
   goToIndex: (index: number) => {
-    if (get().pendingArenaReview) return;
+    if (get().pendingArenaReview || (get().guidedBatch && !get().guidedBatch?.canInteract())) return;
     const { queue } = get();
     if (queue.length === 0) {
       set({
@@ -952,13 +969,13 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
     set({
       queue: result.nextItems,
       currentIndex: result.nextIndex,
-      currentCard: result.nextCurrentId
+      currentCard: result.nextCurrentId && (state.guidedBatch?.canPresentNext() ?? true)
         ? result.nextItems.find((item) => item.id === result.nextCurrentId) ?? null
         : null,
       removedIds: result.removedIds,
       revealRevision: result.revealRevision,
       isAnswerShown: false,
-      isSubmitting: false,
+      isSubmitting: state.guidedBatch ? state.isSubmitting : false,
       previewIntervals: null,
       pendingReviewMetadata: null,
       pendingArenaReview: null,
@@ -987,6 +1004,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   },
 
   resetSession: () => {
+    if (get().guidedBatch) return;
     lastUndoSnapshot = null;
     set({
       queue: [],
@@ -1022,6 +1040,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   },
 
   startReviewAtItem: async (itemId: string) => {
+    if (get().guidedBatch) return;
     await get().loadQueue();
     const { queue } = get();
     let index = queue.findIndex((item) => item.id === itemId);
@@ -1065,6 +1084,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   },
 
   startReviewWithQueue: async (itemIds: string[]) => {
+    if (get().guidedBatch) return;
     const orderedIds = Array.from(
       new Set(itemIds.map((itemId) => itemId.trim()).filter(Boolean))
     );
@@ -1135,6 +1155,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   },
 
   studyDocumentCards: async (documentId: string) => {
+    if (get().guidedBatch) return;
     set({ isLoading: true, error: null });
     try {
       const cards = await getLearningItems(documentId);
@@ -1180,6 +1201,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   },
 
   setReviewMode: (mode) => {
+    if (get().guidedBatch) return;
     set({ reviewMode: mode });
   },
 
@@ -1230,7 +1252,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
       generation: state.generation ?? 1,
     };
     const reconciled = reconcileItemRemoval(sessionState, targetId);
-    const nextCurrentCard = reconciled.nextCurrentId
+    const nextCurrentCard = reconciled.nextCurrentId && (state.guidedBatch?.canPresentNext() ?? true)
       ? reconciled.nextItems.find((item) => item.id === reconciled.nextCurrentId) ?? null
       : null;
 
@@ -1246,7 +1268,9 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
 
   undoLastReview: async () => {
     const snapshot = lastUndoSnapshot;
-    if (!snapshot) return;
+    const batch = get().guidedBatch;
+    if (!snapshot || get().isSubmitting || (batch && !batch.canInteract())) return;
+    if (batch) set({ isSubmitting: true });
 
     try {
       let restoredItem: LearningItem | null = null;
@@ -1289,6 +1313,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
         lastReviewOutcome: null,
       });
 
+      if (restoredId) batch?.onRating(restoredId, false);
       saveStoredSession({
         reviewedIds: snapshot.reviewedIdsBefore,
         sessionId: get().sessionId,
@@ -1319,6 +1344,8 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
       set({
         lastUndoError: error instanceof Error ? error.message : "Failed to undo review",
       });
+    } finally {
+      if (batch && get().guidedBatch === batch) set({ isSubmitting: false });
     }
   },
 }));

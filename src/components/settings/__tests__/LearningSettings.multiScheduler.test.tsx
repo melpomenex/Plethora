@@ -101,3 +101,16 @@ describe("LearningSettings multi-scheduler selection and Arena", () => {
     expect(screen.queryByText(/Forgetting Index:/i)).not.toBeInTheDocument();
   });
 });
+
+it("persists searchable guided session defaults without changing scheduling", () => {
+  const algorithm = useSettingsStore.getState().settings.learning.algorithm;
+  render(<LearningSettings />);
+  fireEvent.change(screen.getByLabelText("Default session budget"), { target: { value: "30" } });
+  fireEvent.change(screen.getByLabelText("Reading and review idle after"), { target: { value: "600" } });
+  fireEvent.change(screen.getByLabelText("Balanced"), { target: { value: "strict" } });
+  expect(useSettingsStore.getState().settings.learning).toMatchObject({
+    algorithm,
+    guidedSession: { budgetMinutes: 30, inactivitySeconds: 600, profilePolicies: { balanced: "strict" } },
+  });
+  expect(document.querySelector('[data-settings-search-target="learning.guidedSession.policy.balanced"]')).toBeInTheDocument();
+});

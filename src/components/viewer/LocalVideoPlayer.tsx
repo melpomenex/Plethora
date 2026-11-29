@@ -1,3 +1,4 @@
+import { useSessionPlayback } from "../../lib/learning-runtime/useSessionSurface";
 /**
  * Local Video Player Component
  * Plays local video files with position tracking, playback speed, and keyboard shortcuts
@@ -111,6 +112,7 @@ export function LocalVideoPlayer({
   initialTranscriptSegmentId,
   onVideoContextChange,
 }: LocalVideoPlayerProps) {
+  const reportSessionPlayback = useSessionPlayback();
   const videoRef = useRef<HTMLVideoElement>(null);
   const { select: selectExtract, confirm: confirmExtractPlayback, cancel: cancelExtractPlayback } = useVideoExtractPlayback(documentId, armedExtract);
   const outputId = useId();
@@ -762,6 +764,26 @@ export function LocalVideoPlayer({
       console.error('[LocalVideoPlayer] Failed to save position:', error);
     }
   }, [duration, mediaType]);
+
+  useEffect(() => {
+    const element = videoRef.current;
+    if (!element) return;
+    const checkpoint = async () => {
+      element.pause();
+      await savePosition(element.currentTime);
+    };
+    const playing = () => reportSessionPlayback(true, checkpoint, documentId);
+    const waiting = () => reportSessionPlayback(false, checkpoint, documentId);
+    const ended = () => reportSessionPlayback(false, checkpoint, documentId, undefined, true);
+    element.addEventListener("playing", playing);
+    element.addEventListener("ended", ended);
+    for (const event of ["waiting", "pause", "seeking"]) element.addEventListener(event, waiting);
+    return () => {
+      element.removeEventListener("playing", playing);
+      element.removeEventListener("ended", ended);
+      for (const event of ["waiting", "pause", "seeking"]) element.removeEventListener(event, waiting);
+    };
+  }, [documentId, reportSessionPlayback, savePosition]);
 
   useEffect(() => {
     loadSavedPosition();

@@ -1,3 +1,6 @@
+import { useSessionCheckpoint } from "../lib/learning-runtime/useSessionSurface";
+import { guidedSessionController, useGuidedSessionClock } from "../lib/learning-runtime/guidedSessionController";
+import { isSessionMediaFile } from "../lib/learning-runtime/sessionSurfaces";
 import { getQueueOrderingMode } from "../stores/queueOrderingSettings";
 import { compareManualQueueOrder, resolveQueueItemDisplaySlider, type ManualQueueOrderKey } from "../utils/queueManualOrder";
 import { freezeAssistantSource } from "../lib/ai/assistant/sourceEnvelope";
@@ -155,7 +158,7 @@ import { createDocument, updateDocumentContent, updateDocumentPriority, dismissD
 import { trimToTokenWindow } from "../utils/tokenizer";
 import { fetchYouTubeTranscript } from "../api/youtube";
 import { ReaderTTSControls } from "../components/common/ReaderTTSControls";
-import { usePaneId, useIsActiveTab } from "../components/common/Tabs/TabContent";
+import { usePaneId, useIsActiveTab, useTabId } from "../components/common/Tabs/TabContent";
 import { useQueueTimeTracker, type QueueTimedTarget } from "../hooks/useQueueTimeTracker";
 import { DocumentViewer as DocumentViewerTab } from "../components/tabs/TabRegistry";
 import { ScrollQueueSettings } from "../components/queue/ScrollQueueSettings";
@@ -647,15 +650,18 @@ export function QueueScrollPage() {
   // is written once into tab data at creation and only `currentIndex`/
   // `renderedIndex` are patched on navigation, those field references stay
   // stable across navigation and the builders do NOT re-run on every step.
+  const sessionTabId = useTabId();
   const activeTabQueueData = useMemo(() => {
-    const activeTab = tabs.find((tab) => tab.id === activeTabId);
+    const activeTab = tabs.find((tab) => tab.id === (sessionTabId ?? activeTabId));
     return {
+      guidedStageKey: activeTab?.data?.guidedStageKey as string | undefined,
+      guidedStageKind: activeTab?.data?.guidedStageKind as string | undefined,
       customQueueItems: activeTab?.data?.customQueueItems as QueueItem[] | undefined,
       queueScrollMode: activeTab?.data?.queueScrollMode as "queue-list" | "optimal" | undefined,
       itemTypes: (activeTab?.data?.itemTypes as SessionItemTypes | undefined) ?? DEFAULT_ITEM_TYPES,
       persistedCurrentIndex: activeTab?.data?.currentIndex as number | undefined,
     };
-  }, [tabs, activeTabId]);
+  }, [tabs, activeTabId, sessionTabId]);
 
   const contextWindowTokens = settings.ai.maxTokens;
   const aiModel = settings.ai.model;
@@ -811,7 +817,10 @@ export function QueueScrollPage() {
   // importPodcastEpisodeAsDocument (idempotent — returns existing doc if any).
   const [podcastDocIds, setPodcastDocIds] = useState<Record<string, string>>({});
   const [isRating, setIsRating] = useState(false);
+  const guidedRating = useRef<Promise<void> | null>(null);
+  useSessionCheckpoint(async () => { await guidedRating.current; });
   const [isLoadingData, setIsLoadingData] = useState(true);
+  const [builtGuidedStage, setBuiltGuidedStage] = useState<string>();
   const [ratedDocumentIds, setRatedDocumentIds] = useState<Set<string>>(new Set());
   // Non-due extract content resolved for this tab session. The queue-list
   // rebuild re-derives from static tab data on every rating; this cache keeps
@@ -1560,9 +1569,43 @@ export function QueueScrollPage() {
       .sort((a, b) => compareManualQueueOrder(a.key, b.key))
       .map(({ item }) => item);
 
+    const loadPodcastItems = async (): Promise<ScrollItem[]> => {
+      const podcastSettings = settings.podcastQueue ?? defaultSettings.podcastQueue;
+      if (podcastSettings.includeInQueue) {
+        try {
+          const episodes = await getEpisodeQueue();
+          // Filter to unplayed if unreadOnly is enabled
+          const filteredEpisodes = podcastSettings.unreadOnly
+            ? episodes.filter((ep) => !ep.played)
+            : [...episodes];
+          filteredEpisodes.sort((a, b) => (externalPriorities[`podcast-episode:${b.id}`] ?? 50) - (externalPriorities[`podcast-episode:${a.id}`] ?? 50));
+
+          // Limit to maxItemsPerSession
+          const limitedEpisodes = podcastSettings.maxItemsPerSession > 0
+            ? filteredEpisodes.slice(0, podcastSettings.maxItemsPerSession)
+            : filteredEpisodes;
+
+          return limitedEpisodes.map((ep) => ({
+            id: `podcast-${ep.id}`,
+            type: "podcast" as const,
+            documentTitle: ep.title,
+            podcastEpisode: ep,
+            category: "podcast",
+            estimatedTime: ep.duration ? Math.ceil(ep.duration / 60) : 30,
+            engagementScore: 5 + getStableRandom(ep.id, 5) * 2,
+          }));
+        } catch (error) {
+          console.warn("[QueueScroll] Failed to load podcast episodes for queue:", error);
+        }
+      }
+
+      return [];
+    };
+
     const buildScrollItems = async () => {
       const customQueueItems = activeTabQueueData.customQueueItems;
       const queueScrollMode = activeTabQueueData.queueScrollMode;
+      const guidedStageKey = activeTabQueueData.guidedStageKey;
 
       if (queueScrollMode === "queue-list" || (customQueueItems && customQueueItems.length > 0)) {
         const sourceQueueItems = customQueueItems ?? (strictManual ? allQueueItems : documentQueueItems);
@@ -1591,7 +1634,7 @@ export function QueueScrollPage() {
         const sequentialItems: ScrollItem[] = sourceQueueItems
           .map((item) => {
             const sourceDocument = documentsMap.get(item.documentId);
-            if (strictManual && (sourceDocument?.isArchived || sourceDocument?.isDismissed)) return null;
+            if ((strictManual || guidedStageKey) && (sourceDocument?.isArchived || sourceDocument?.isDismissed)) return null;
             if (item.itemType === "extract") {
               // Skip extracts already reviewed/dismissed this session — without
               // this, the rebuild re-inserts them (customQueueItems is static).
@@ -1737,6 +1780,38 @@ export function QueueScrollPage() {
           sequentialItems,
           activeTabQueueData.itemTypes,
         );
+
+        if (guidedStageKey) {
+          const kind = activeTabQueueData.guidedStageKind;
+          const podcasts = kind === "media" || kind === "mixed" || kind === "incremental" ? await loadPodcastItems() : [];
+          const rssSettings = settings.rssQueue ?? defaultSettings.rssQueue;
+          let rss: ScrollItem[] = [];
+          if (kind !== "media" && rssSettings.includeInQueue) {
+            const source = await (rssSettings.unreadOnly
+              ? getUnreadItemsAuto()
+              : getSubscribedFeedsAuto().then(feeds => feeds.flatMap(feed => feed.items.map(item => ({ feed, item })))))
+              .catch(() => []);
+            const maxAgeMs = rssSettings.maxItemAgeDays * 86_400_000;
+            rss = source.filter(({ feed, item }) =>
+              !rssSettings.excludedFeedIds.includes(feed.id) &&
+              (!rssSettings.includedFeedIds.length || rssSettings.includedFeedIds.includes(feed.id)) &&
+              (!maxAgeMs || !(Date.now() - Date.parse(item.pubDate) > maxAgeMs)) &&
+              !readRssItemIds.has(item.id))
+              .sort((a, b) => (externalPriorities[`rss-article:${b.item.id}`] ?? 50) -
+                (externalPriorities[`rss-article:${a.item.id}`] ?? 50) ||
+                (rssSettings.preferRecent ? Date.parse(b.item.pubDate) - Date.parse(a.item.pubDate) : 0))
+              .slice(0, rssSettings.maxItemsPerSession || source.length)
+              .map(({ feed, item }) => ({
+                id: `rss-${item.id}`, type: "rss", documentTitle: item.title, rssItem: item, rssFeed: feed,
+              }));
+          }
+          if (cancelled) return;
+          const items = dedupeById([...gatedSequentialItems, ...rss, ...podcasts]);
+          applySessionItems(strictManual ? orderManual(items) : items);
+          setCompositionReport(null);
+          setBuiltGuidedStage(guidedStageKey);
+          return;
+        }
 
         if (strictManual) {
           applySessionItems(orderManual(dedupeById(gatedSequentialItems)));
@@ -2068,35 +2143,7 @@ export function QueueScrollPage() {
         rssItems.sort((a, b) => (externalPriorities[`rss-article:${b.rssItem?.id}`] ?? 50) - (externalPriorities[`rss-article:${a.rssItem?.id}`] ?? 50));
       }
 
-      let podcastItems: ScrollItem[] = [];
-      const podcastSettings = settings.podcastQueue ?? defaultSettings.podcastQueue;
-      if (podcastSettings.includeInQueue) {
-        try {
-          const episodes = await getEpisodeQueue();
-          // Filter to unplayed if unreadOnly is enabled
-          const filteredEpisodes = podcastSettings.unreadOnly
-            ? episodes.filter((ep) => !ep.played)
-            : [...episodes];
-          filteredEpisodes.sort((a, b) => (externalPriorities[`podcast-episode:${b.id}`] ?? 50) - (externalPriorities[`podcast-episode:${a.id}`] ?? 50));
-
-          // Limit to maxItemsPerSession
-          const limitedEpisodes = podcastSettings.maxItemsPerSession > 0
-            ? filteredEpisodes.slice(0, podcastSettings.maxItemsPerSession)
-            : filteredEpisodes;
-
-          podcastItems = limitedEpisodes.map((ep) => ({
-            id: `podcast-${ep.id}`,
-            type: "podcast" as const,
-            documentTitle: ep.title,
-            podcastEpisode: ep,
-            category: "podcast",
-            estimatedTime: ep.duration ? Math.ceil(ep.duration / 60) : 30,
-            engagementScore: 5 + getStableRandom(ep.id, 5) * 2,
-          }));
-        } catch (error) {
-          console.warn("[QueueScroll] Failed to load podcast episodes for queue:", error);
-        }
-      }
+      const podcastItems = await loadPodcastItems();
 
       const extractItems: ScrollItem[] = gateScrollItemsByComposition(
         [
@@ -2213,10 +2260,25 @@ export function QueueScrollPage() {
     return () => {
       cancelled = true;
     };
-  }, [allQueueItems, strictManual, isLoadingData, needsExternalPriorities, externalPrioritiesLoaded, documentQueueItems, documentsMap, dueFlashcards, dueExtracts, externalPriorities, isRating, isNeuralMode, readRssItemIds, settings.scrollQueue, settings.rssQueue, settings.podcastQueue, activeTabQueueData.customQueueItems, activeTabQueueData.queueScrollMode, activeTabQueueData.itemTypes, ratedFlashcardIds, ratedExtractIds, ratedVideoExtractIds, ratedDocumentIds, customSubset, videoExtractQueueItems]);
+  }, [allQueueItems, strictManual, isLoadingData, needsExternalPriorities, externalPrioritiesLoaded, documentQueueItems, documentsMap, dueFlashcards, dueExtracts, externalPriorities, isRating, isNeuralMode, readRssItemIds, settings.scrollQueue, settings.rssQueue, settings.podcastQueue, activeTabQueueData.customQueueItems, activeTabQueueData.queueScrollMode, activeTabQueueData.itemTypes, activeTabQueueData.guidedStageKey, activeTabQueueData.guidedStageKind, ratedFlashcardIds, ratedExtractIds, ratedVideoExtractIds, ratedDocumentIds, customSubset, videoExtractQueueItems]);
 
   // Current item (for display during transition)
   const currentItem = scrollItems[currentIndex];
+  const isGuidedRunning = useGuidedSessionClock(state => state.phase === "running");
+  useEffect(() => {
+    if (!activeTabId || !activeTabQueueData.guidedStageKey || !isGuidedRunning) return;
+    const media = currentItem?.type === "podcast" || currentItem?.type === "video-extract" ||
+      isSessionMediaFile(currentItem?.documentId ? documentsMap.get(currentItem.documentId)?.fileType : undefined);
+    if (isLoadingData || builtGuidedStage !== activeTabQueueData.guidedStageKey) {
+      guidedSessionController.reportSurface(activeTabId, "waiting");
+    } else if (currentItem) {
+      guidedSessionController.reportSurface(activeTabId, media ? "media" : "reading", media ? currentItem.documentId ?? currentItem.podcastEpisode?.id ?? null : null);
+      guidedSessionController.recordQueuePosition(activeTabId, currentIndex);
+    } else if (guidedSessionController.ownsTab(activeTabId)) {
+      void guidedSessionController.end("exhausted");
+    }
+  }, [activeTabId, activeTabQueueData.guidedStageKey, builtGuidedStage, isGuidedRunning, isLoadingData, currentIndex, currentItem, documentsMap]);
+
 
   // Keep the flashcard-reveal gate glued to the card actually in view: reset
   // it as soon as a DIFFERENT flashcard becomes current, instead of waiting
@@ -3200,6 +3262,7 @@ export function QueueScrollPage() {
 
   // Navigation functions
   const goToNext = useCallback(() => {
+    if (activeTabQueueData.guidedStageKey && (!activeTabId || !guidedSessionController.ownsTab(activeTabId) || !guidedSessionController.canInteract())) return;
     if (currentIndex < scrollItems.length - 1 && !isTransitioning && !isRating) {
       setIsTransitioning(true);
       const nextIndex = currentIndex + 1;
@@ -3210,9 +3273,10 @@ export function QueueScrollPage() {
         resetScrollToTop();
       }, 300);
     }
-  }, [currentIndex, scrollItems.length, isTransitioning, isRating, resetScrollToTop]);
+  }, [currentIndex, scrollItems.length, isTransitioning, isRating, resetScrollToTop, activeTabId, activeTabQueueData.guidedStageKey]);
 
   const goToPrevious = useCallback(() => {
+    if (activeTabQueueData.guidedStageKey && (!activeTabId || !guidedSessionController.ownsTab(activeTabId) || !guidedSessionController.canInteract())) return;
     if (currentIndex > 0 && !isTransitioning && !isRating) {
       setIsTransitioning(true);
       const prevIndex = currentIndex - 1;
@@ -3223,7 +3287,7 @@ export function QueueScrollPage() {
         resetScrollToTop();
       }, 300);
     }
-  }, [currentIndex, isTransitioning, isRating, resetScrollToTop]);
+  }, [currentIndex, isTransitioning, isRating, resetScrollToTop, activeTabId, activeTabQueueData.guidedStageKey]);
 
   const advanceAfterRemoval = useCallback((removedItemId: string) => {
     // In neural mode, consuming the just-studied element and refilling on
@@ -4113,12 +4177,13 @@ export function QueueScrollPage() {
   // the backend schedules natively instead of collapsing via rating_to_grade;
   // the equivalent legacy 1-4 `rating` is still populated.
   const handleRating = async (rating: number, grade?: number) => {
+    if (activeTabQueueData.guidedStageKey && (!activeTabId || !guidedSessionController.ownsTab(activeTabId) || !guidedSessionController.canInteract())) return;
 
     if (!currentItem) {
       return;
     }
 
-    if (isRating) {
+    if (isRating || guidedRating.current) {
       return;
     }
 
@@ -4130,6 +4195,10 @@ export function QueueScrollPage() {
       return;
     }
 
+    let resolveGuidedRating: (() => void) | undefined;
+    if (activeTabQueueData.guidedStageKey) {
+      guidedRating.current = new Promise(resolve => { resolveGuidedRating = resolve; });
+    }
     setIsRating(true);
     const ratedItemId = currentItem.id;
 
@@ -4351,6 +4420,8 @@ export function QueueScrollPage() {
         error instanceof Error ? error.message : t("queueScroll.pleaseTryAgain")
       );
     } finally {
+      resolveGuidedRating?.();
+      guidedRating.current = null;
       // Always reset isRating after a short delay, even on error
       setTimeout(() => {
         setIsRating(false);
@@ -4364,6 +4435,7 @@ export function QueueScrollPage() {
   }, [handleRating]);
 
   const handleDismiss = async () => {
+    if (activeTabQueueData.guidedStageKey && (!activeTabId || !guidedSessionController.ownsTab(activeTabId) || !guidedSessionController.canInteract())) return;
 
     if (!currentItem) {
       return;
@@ -4885,6 +4957,10 @@ export function QueueScrollPage() {
   }, [activeRssSelection, clearRssTextSelection]);
 
   const handleExit = () => {
+    if (activeTabQueueData.guidedStageKey && activeTabId && guidedSessionController.ownsTab(activeTabId)) {
+      void guidedSessionController.end("finished");
+      return;
+    }
     if (activeTabId) {
       closeTab(activeTabId);
     }
@@ -4897,7 +4973,7 @@ export function QueueScrollPage() {
    * queue is never mutated — neural mode only reads it.
    */
   const handleGoNeural = useCallback(async () => {
-    if (getQueueOrderingMode() === "strict_manual") return;
+    if (activeTabQueueData.guidedStageKey || getQueueOrderingMode() === "strict_manual") return;
     const seed = neuralSeedFromItem(currentItem);
     if (!seed) return; // RSS/podcast have no element_tree node.
     setIsNeuralLoading(true);
@@ -4959,7 +5035,7 @@ export function QueueScrollPage() {
     } finally {
       setIsNeuralLoading(false);
     }
-  }, [currentItem, documentsMap, scrollItems, currentIndex, toast, t, settings]);
+  }, [currentItem, documentsMap, scrollItems, currentIndex, toast, t, settings, activeTabQueueData.guidedStageKey]);
 
   /**
    * Exit neural review: restore the exact reading session (items + position)
@@ -5163,7 +5239,7 @@ export function QueueScrollPage() {
             const doc = documents.find(d => d.id === renderedItem.documentId);
             const isAudioEdition = Boolean(renderedItem.hasAudioEdition);
             const shouldAutoPlayEdition =
-              isAudioEdition && (!GLOBAL_AUDIO_PLAYBACK_ENABLED || useAudioPlaybackStore.getState().snapshot === null);
+              !activeTabQueueData.guidedStageKey && isAudioEdition && (!GLOBAL_AUDIO_PLAYBACK_ENABLED || useAudioPlaybackStore.getState().snapshot === null);
             return (
               <DocumentViewer
                 key={renderedItem.documentId}
@@ -6041,7 +6117,7 @@ export function QueueScrollPage() {
         isNeuralMode={isNeuralMode}
         neuralRemaining={neuralRemaining}
         isNeuralLoading={isNeuralLoading}
-        canGoNeural={!strictManual && !!currentItem && (currentItem.type === "document" || currentItem.type === "flashcard" || currentItem.type === "extract")}
+        canGoNeural={!activeTabQueueData.guidedStageKey && !strictManual && !!currentItem && (currentItem.type === "document" || currentItem.type === "flashcard" || currentItem.type === "extract")}
         onGoNeural={handleGoNeural}
         onExitNeural={handleExitNeural}
         detailsButton={detailsTarget ? (

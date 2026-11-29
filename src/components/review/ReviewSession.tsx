@@ -224,6 +224,8 @@ export function ReviewSession({ onExit }: ReviewSessionProps) {
   // tappable grid + keyboard 0-5.
   const isTouch = useIsTouchRating();
 
+  const guidedReview = useReviewStore(state => state.guidedBatch != null);
+
   // FSRS explanation modal for first-time reviewers
   const { shouldShow: showFSRSExplanation, markShown: markFSRSShown } = useFSRSExplanation();
 
@@ -271,7 +273,7 @@ export function ReviewSession({ onExit }: ReviewSessionProps) {
     sessionMinutes: breakSessionMinutes,
     dismissReminder: dismissBreakReminder,
     continueAfterReminder: continueAfterBreakReminder,
-  } = useBreakReminder(sessionStartTime, 30);
+  } = useBreakReminder(guidedReview ? 0 : sessionStartTime, 30);
 
   // Feedback state
   const [feedback, setFeedback] = useState<{
@@ -1059,7 +1061,7 @@ export function ReviewSession({ onExit }: ReviewSessionProps) {
 
       <div className={`${pendingArenaReview ? "hidden" : "grid"} grid-cols-1 md:grid-cols-[1fr_320px] gap-4 md:gap-6 md:flex-1 md:min-h-0`}>
         <div className="flex flex-col gap-4 md:gap-6 md:min-h-0">
-          <div className="hidden md:flex bg-card border border-border rounded-lg p-4 flex-wrap gap-4 text-sm text-muted-foreground">
+          {!guidedReview && <div className="hidden md:flex bg-card border border-border rounded-lg p-4 flex-wrap gap-4 text-sm text-muted-foreground">
             <div>
               {t("review.timeRemaining")}: <span className="text-foreground font-semibold">{minMinutes}-{maxMinutes} min</span>
             </div>
@@ -1072,7 +1074,7 @@ export function ReviewSession({ onExit }: ReviewSessionProps) {
             <div>
               {t("review.sessionGoal")}: <span className="text-foreground font-semibold">{t("review.retentionMaintenance")}</span>
             </div>
-          </div>
+          </div>}
 
           {/* Progress */}
           <ReviewProgress
@@ -1080,7 +1082,7 @@ export function ReviewSession({ onExit }: ReviewSessionProps) {
             totalCards={queue.length}
             reviewsCompleted={reviewsCompleted}
             correctCount={correctCount}
-            estimatedTimeRemaining={getEstimatedTimeRemaining()}
+            estimatedTimeRemaining={guidedReview ? undefined : getEstimatedTimeRemaining()}
             streak={streak}
           />
 
@@ -1198,9 +1200,9 @@ export function ReviewSession({ onExit }: ReviewSessionProps) {
             card={currentCard}
             previewIntervals={previewIntervals}
           />
-          <div className="hidden md:block bg-card border border-border rounded-lg p-4 text-xs text-muted-foreground">
+          {!guidedReview && <div className="hidden md:block bg-card border border-border rounded-lg p-4 text-xs text-muted-foreground">
             {t("review.cutoffGuarantee", { count: safeStopCount })}
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -1230,7 +1232,7 @@ export function ReviewSession({ onExit }: ReviewSessionProps) {
 
       {/* FSRS Explanation Modal for first-time reviewers */}
       <FSRSExplanationModal
-        isOpen={showFSRSExplanation && !isLoading && queue.length > 0}
+        isOpen={!guidedReview && showFSRSExplanation && !isLoading && queue.length > 0}
         onClose={markFSRSShown}
       />
 
