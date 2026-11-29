@@ -13,6 +13,7 @@ import { foldForMatch } from "../utils/readerSpeechIndex";
 import { cloudTtsRequiresConsent, isPaidTtsProvider, requestPaidConsent } from "../utils/aiBillingConsent";
 import { createOwnedObjectUrl } from "../diagnostics/ownedObjectUrl";
 import { t } from "../lib/i18n";
+import { getPocketLanguage, getPocketModel, getPocketModelForPreset, POCKET_RUNTIME_RELEASE } from "./tts/pocketCatalog";
 
 export { TTSServiceError } from "./tts/errors";
 
@@ -31,6 +32,7 @@ export interface GenerateSpeechRequest {
   text: string;
   voiceId?: string;
   presetId?: string;
+  language?: string;
   includeTimings?: boolean;
   signal?: AbortSignal;
   awaitCache?: boolean;
@@ -94,16 +96,23 @@ function formatForProvider(tts: TTSSettings, provider: string): string {
 
 const PAID_PROVIDERS = new Set(["fal","elevenlabs","openai","openai-compatible","openrouter","plethora","groq"]);
 
-function buildV2Key(tts: TTSSettings, providerId: string, model: string, actualVoice: string, speed: number, format: string, text: string, preset: TTSPreset, voice: TTSVoiceProfile): string {
+function buildV2Key(tts: TTSSettings, providerId: string, model: string, actualVoice: string, speed: number, format: string, text: string, preset: TTSPreset, voice: TTSVoiceProfile, language: string): string {
   const adapter = getAdapter(providerId, () => {});
   const config = getProviderSettings(tts, providerId);
   const supportsInstructions = Boolean(adapter.capabilities.supportsInstructions);
-  const supportsLanguage = providerId === "fal";
+  const supportsLanguage = providerId === "fal" || providerId === "pocket";
   const presetDigest = preset.id !== tts.presets[0]?.id ? digestJson128({ prompt: foldForMatch(preset.prompt), temperature: Number(preset.temperature.toFixed(2)), topP: Number(preset.topP.toFixed(2)), topK: preset.topK, repetitionPenalty: Number(preset.repetitionPenalty.toFixed(2)) }) : "";
   const pronDict = tts.pronunciationDictionary && Object.keys(tts.pronunciationDictionary).length ? digestJson128(Object.fromEntries(Object.entries(tts.pronunciationDictionary).sort().map(([k,v])=>[foldForMatch(k), foldForMatch(v)]))) : "";
-  const clonedDigest = voice.speakerEmbeddingUrl ? digestText128(voice.speakerEmbeddingUrl) : voice.kind==="cloned" ? digestText128(voice.id) : "";
+  const embeddingIdentity = voice.speakerEmbeddingUrl || (voice.kind === "cloned"
+    ? (providerId === "pocket" ? `${voice.id}:${voice.pocketRevision ?? ""}` : voice.id)
+    : "");
+  const clonedDigest = embeddingIdentity ? digestText128(embeddingIdentity) : "";
   const baseUrl = config.baseUrl ?? "";
-  return makeTTSCacheKeyV2({ provider: providerId, model, voice: actualVoice, speed, format, text, language: config.language, instructions: config.instructions, presetDigest, pronunciationDigest: pronDict, clonedVoiceDigest: clonedDigest, baseUrl, supportsInstructions, supportsLanguage });
+  const pocketModel = providerId === "pocket" ? getPocketModel(model) : undefined;
+  const modelIdentity = pocketModel
+    ? [model, voice.kind === "cloned" ? pocketModel.voiceCloningWeights.revision : pocketModel.revision, pocketModel.embeddingRevision, POCKET_RUNTIME_RELEASE, config.pocketQuantization].join(":")
+    : model;
+  return makeTTSCacheKeyV2({ provider: providerId, model: modelIdentity, voice: actualVoice, speed, format, text, language, instructions: config.instructions, presetDigest, pronunciationDigest: pronDict, clonedVoiceDigest: clonedDigest, baseUrl, supportsInstructions, supportsLanguage });
 }
 
 /**
@@ -198,16 +207,23 @@ export async function generateSpeech(settings: Settings, request: GenerateSpeech
   const providerId = String(tts.provider);
   const adapter = getAdapter(providerId, (message) => console.warn(message));
   const config = getProviderSettings(tts, providerId);
-  const model = config.modelId;
+  const pocketModel = providerId === "pocket" ? getPocketModel(config.modelId) : undefined;
+  const documentLanguage = config.language === "auto" ? getPocketLanguage(request.language) : undefined;
+  const model = pocketModel && documentLanguage && documentLanguage.id !== pocketModel.language
+    ? getPocketModelForPreset(documentLanguage.id, config.pocketQuality ?? "custom").id
+    : config.modelId;
+  const language = providerId === "pocket" ? getPocketModel(model)?.language ?? config.language : config.language;
   const voice = resolveVoiceProfile(tts, request.voiceId, model, providerId);
   const preset = resolvePreset(tts, request.presetId);
   const format = formatForProvider(tts, providerId);
-  const speed = config.speed ?? 1;
+  const speed = providerId === "pocket" ? 1 : config.speed ?? 1;
   const actualVoice = voice.voice || voice.id;
   const legacyKey = makeCacheKey(providerId, model, actualVoice, speed, format, request.text);
-  const v2Key = buildV2Key(tts, providerId, model, actualVoice, speed, format, request.text, preset, voice);
+  const v2Key = buildV2Key(tts, providerId, model, actualVoice, speed, format, request.text, preset, voice, language);
 
+  request.signal?.throwIfAborted();
   let cached = await getCachedAudio(v2Key);
+  request.signal?.throwIfAborted();
   if (cached) {
     const audioUrl = createOwnedObjectUrl(new Blob([cached.audioData], { type: audioMime(format) }), {
       owner: "tts-cache-hit",
@@ -216,7 +232,8 @@ export async function generateSpeech(settings: Settings, request: GenerateSpeech
     if (import.meta.env.DEV) console.debug("[TTS cache]", { key: v2Key, legacyKey, source: "persistent", hasWordTimings: Boolean(cached.wordTimings), durationSec: cached.durationSec });
     return { audioUrl, durationSec: cached.durationSec, wordTimings: cached.wordTimings, rawOutput: { provider: providerId, model, fromCache: true }, cacheSource: "persistent" };
   }
-  cached = await getCachedAudio(legacyKey);
+  cached = providerId === "pocket" ? undefined : await getCachedAudio(legacyKey);
+  request.signal?.throwIfAborted();
   if (cached) {
     const audioUrl = createOwnedObjectUrl(new Blob([cached.audioData], { type: audioMime(format) }), {
       owner: "tts-cache-hit",
@@ -243,7 +260,7 @@ export async function generateSpeech(settings: Settings, request: GenerateSpeech
     }, {
       text: request.text,
       signal,
-      language: config.language,
+      language,
       model,
       voice: actualVoice,
       responseFormat: format,
@@ -253,7 +270,10 @@ export async function generateSpeech(settings: Settings, request: GenerateSpeech
       voiceProfile: voice,
       includeTimings: request.includeTimings ?? true,
     });
-    await cacheAudioResultDurable(v2Key, result.audioUrl, result.audioData, result.durationSec, result.wordTimings, awaitCache);
+    const pocketProvenance = result.rawOutput.pocketProvenance as { runtimeSource?: string } | undefined;
+    if (providerId !== "pocket" || pocketProvenance?.runtimeSource === "native") {
+      await cacheAudioResultDurable(v2Key, result.audioUrl, result.audioData, result.durationSec, result.wordTimings, awaitCache);
+    }
     if (import.meta.env.DEV) console.debug("[TTS cache]", { key: v2Key, legacyKey, source: "synthesized", hasWordTimings: Boolean(result.wordTimings), durationSec: result.durationSec });
     return { audioUrl: result.audioUrl, durationSec: result.durationSec, rawOutput: result.rawOutput, wordTimings: result.wordTimings, cacheSource: "synthesized" };
   };

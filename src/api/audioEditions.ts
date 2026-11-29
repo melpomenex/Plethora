@@ -5,7 +5,7 @@
  * source-to-audio anchor lookup, and voice audition preview.
  */
 
-import { invokeCommand, isTauri } from "../lib/tauri";
+import { invokeCommand, isTauri, waitForBackendReady } from "../lib/tauri";
 import type {
   AudioEdition,
   AudioEditionSection,
@@ -20,19 +20,23 @@ import { t } from "../lib/i18n";
 import { useSettingsStore } from "../stores/settingsStore";
 import { getProviderSettings } from "../utils/ttsSettings";
 import { resolveProviderKey } from "./tts/auth";
+import { revokeOwnedObjectUrl } from "../diagnostics/ownedObjectUrl";
 
 // In-memory fallback for browser / mock mode
 const browserEditionStore = new Map<string, AudioEdition>();
 const browserSectionStore = new Map<string, AudioEditionSection[]>();
 const browserAnchorStore = new Map<string, AudioEditionAnchor[]>();
+const browserPocketSources = new Map<string, Record<string, string>>();
 
 export async function createAudioEdition(
   edition: AudioEdition,
-  sections: AudioEditionSection[] = []
+  sections: AudioEditionSection[] = [],
+  sourceTexts?: Record<string, string>,
 ): Promise<AudioEdition> {
   if (!isTauri()) {
     browserEditionStore.set(edition.id, { ...edition, sections });
     browserSectionStore.set(edition.id, [...sections]);
+    if (sourceTexts) browserPocketSources.set(edition.id, { ...sourceTexts });
     return { ...edition, sections };
   }
 
@@ -44,7 +48,41 @@ export async function createAudioEdition(
         : edition.generationSettings,
     },
     sections,
+    sourceTexts,
   });
+}
+
+export async function getPocketAudioEditionSource(editionId: string): Promise<Record<string, string>> {
+  if (!isTauri()) return { ...browserPocketSources.get(editionId) };
+  return invokeCommand("get_pocket_audio_edition_source", { editionId });
+}
+
+export async function publishPocketAudioEditionSection(sectionId: string, audio: ArrayBuffer): Promise<void> {
+  await waitForBackendReady();
+  const { invoke } = await import("@tauri-apps/api/core");
+  try {
+    await invoke("publish_pocket_audio_edition_section", audio, {
+      headers: { "x-plethora-section": sectionId },
+    });
+  } catch (error) {
+    const detail = typeof error === "object" && error !== null && "message" in error
+      ? String(error.message)
+      : String(error);
+    throw new Error(detail);
+  }
+}
+
+export async function exportPocketAudioEdition(editionId: string, title: string): Promise<boolean> {
+  const { save } = await import("@tauri-apps/plugin-dialog");
+  const name = title.replace(/[<>:"/\\|?*]/g, "-").trim() || "Audio Edition";
+  const destination = await save({
+    title: "Export Audio Edition",
+    defaultPath: `${name}.zip`,
+    filters: [{ name: "Audio Edition ZIP", extensions: ["zip"] }],
+  });
+  if (!destination) return false;
+  await invokeCommand("export_pocket_audio_edition", { editionId, destination });
+  return true;
 }
 
 export async function getAudioEdition(id: string): Promise<AudioEdition | null> {
@@ -122,6 +160,7 @@ export async function deleteAudioEdition(id: string): Promise<void> {
   if (!isTauri()) {
     browserEditionStore.delete(id);
     browserSectionStore.delete(id);
+    browserPocketSources.delete(id);
   } else {
     await invokeCommand<void>("delete_audio_edition", { id });
   }
@@ -320,6 +359,11 @@ export async function auditionVoicePreview(
       signal,
       language: settings?.language,
       voice: voiceId,
+      ...(providerId === "pocket" && {
+        voiceProfile: tts.voiceProfiles.find((profile) =>
+          profile.provider === "pocket" && (profile.id === voiceId || profile.voice === voiceId)
+        ),
+      }),
       model: modelId,
       speed: settings?.speed || 1.0,
       instructions: settings?.instructions,
@@ -327,12 +371,18 @@ export async function auditionVoicePreview(
     }
   );
 
-  if (result.audioData) {
-    return new Blob([result.audioData], { type: result.mimeType || "audio/mp3" });
+  try {
+    signal?.throwIfAborted();
+    if (result.audioData) {
+      return new Blob([result.audioData], { type: result.mimeType || "audio/mp3" });
+    }
+    if (result.audioUrl) {
+      const res = await fetch(result.audioUrl, { signal });
+      if (!res.ok) throw new Error("Could not read preview audio.");
+      return await res.blob();
+    }
+    throw new Error("No audio returned from provider audition.");
+  } finally {
+    revokeOwnedObjectUrl(result.audioUrl);
   }
-  if (result.audioUrl) {
-    const res = await fetch(result.audioUrl);
-    return await res.blob();
-  }
-  throw new Error("No audio returned from provider audition.");
 }

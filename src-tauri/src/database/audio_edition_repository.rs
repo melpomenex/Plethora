@@ -6,6 +6,7 @@ use crate::models::audio_edition::{
     ListeningSession, ListeningSessionItem, ListeningSessionItemUpdate, ListeningSessionWithItems,
 };
 use sqlx::{Pool, Sqlite};
+use std::collections::HashMap;
 
 #[derive(Clone)]
 pub struct AudioEditionRepository {
@@ -25,16 +26,87 @@ impl AudioEditionRepository {
         &self,
         edition: &AudioEdition,
         sections: &[AudioEditionSection],
+        sources: Option<&HashMap<String, String>>,
     ) -> Result<AudioEditionWithSections> {
+        if let Some(sources) = sources {
+            if edition.provider != "pocket"
+                || sources.len() != sections.len()
+                || sections.iter().any(|section| {
+                    section.id.trim().is_empty()
+                        || !sources
+                            .get(&section.id)
+                            .is_some_and(|text| !text.trim().is_empty())
+                })
+            {
+                return Err(PlethoraError::InvalidInput(
+                    "Pocket TTS source text must match each Audio Edition section".into(),
+                ));
+            }
+        }
         let mut tx =
             self.pool.begin().await.map_err(|e| {
                 PlethoraError::Internal(format!("Failed to start transaction: {}", e))
             })?;
         let created = Self::create_audio_edition_tx(&mut tx, edition, sections).await?;
+        if let Some(sources) = sources {
+            for (section_id, text) in sources {
+                sqlx::query(
+                    "INSERT INTO pocket_audio_edition_sources (section_id, source_text) VALUES (?1, ?2)",
+                )
+                .bind(section_id)
+                .bind(text)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
         tx.commit()
             .await
             .map_err(|e| PlethoraError::Internal(format!("Failed to commit transaction: {}", e)))?;
         Ok(created)
+    }
+
+    pub async fn get_pocket_audio_edition_source(
+        &self,
+        edition_id: &str,
+    ) -> Result<HashMap<String, String>> {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT s.id, p.source_text
+             FROM audio_edition_sections s
+             JOIN pocket_audio_edition_sources p ON p.section_id = s.id
+             WHERE s.edition_id = ?1 AND s.generation_status != 'ready'
+             ORDER BY s.section_index",
+        )
+        .bind(edition_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().collect())
+    }
+
+    pub async fn publish_pocket_audio_edition_audio(
+        &self,
+        section_id: &str,
+        audio_path: &str,
+        duration_sec: f64,
+    ) -> Result<bool> {
+        let result = sqlx::query(
+            "UPDATE audio_edition_sections
+             SET generation_status = 'ready', audio_file_path = ?1, audio_mime_type = 'audio/wav',
+                 duration_sec = ?2, failure_reason = NULL, updated_at = ?3
+             WHERE id = ?4 AND generation_status = 'generating'
+               AND EXISTS (
+                   SELECT 1 FROM audio_editions e
+                   JOIN pocket_audio_edition_sources p ON p.section_id = ?4
+                   WHERE e.id = audio_edition_sections.edition_id
+                     AND e.provider = 'pocket' AND e.status = 'generating'
+               )",
+        )
+        .bind(audio_path)
+        .bind(duration_sec)
+        .bind(chrono::Utc::now().timestamp_millis())
+        .bind(section_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() == 1)
     }
 
     /// Transaction-scoped edition + sections insert without committing, so a

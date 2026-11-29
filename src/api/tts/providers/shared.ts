@@ -107,3 +107,18 @@ export function binaryResult(
     rawOutput: { provider, model, format },
   };
 }
+
+/**
+ * Decode a base64 `data:` URL into an `ArrayBuffer` without `fetch()`,
+ * which is blocked for `data:` URIs under Tauri's `connect-src` CSP.
+ */
+export function decodeBase64DataUrl(url: string): ArrayBuffer | undefined {
+  const match = /^data:[^,]*;base64,(.+)$/i.exec(url);
+  if (!match) return undefined;
+  const binary = atob(match[1]);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}

@@ -1,6 +1,8 @@
 import type { Settings } from "../../stores/settingsStore";
 import type { TTSProviderSettings, TTSSettings, TTSVoiceProfile } from "../../utils/ttsSettings";
 import type { WordTiming } from "../../utils/wordTimings";
+import type { PocketTTSSource } from "../pocketTts";
+import type { PocketQuantization } from "./pocketCatalog";
 
 export type TTSProviderId =
   | "fal"
@@ -68,7 +70,21 @@ export interface TTSVoiceInfo {
   language?: string;
   gender?: string;
   style?: string;
+  kind?: TTSVoiceProfile["kind"];
   metadata?: unknown;
+}
+
+export interface PocketSynthesisProvenance {
+  provider: "pocket";
+  runtimeRelease: string | null;
+  runtimeSource: PocketTTSSource | null;
+  runtimeArtifact: string | null;
+  executableVersion: string | null;
+  modelId: string;
+  modelRevision: string | null;
+  voiceId: string;
+  voiceProfileRevision: string | null;
+  quantization: PocketQuantization | null;
 }
 
 export interface TTSAdapterContext {
@@ -115,5 +131,9 @@ export interface TTSProviderAdapter {
   canEnumerateModels?: boolean;
   listModels(ctx: TTSAdapterContext): Promise<TTSModelInfo[]>;
   listVoices(ctx: TTSAdapterContext, modelId: string): Promise<TTSVoiceInfo[]>;
+  resolveProvenance?(
+    ctx: TTSAdapterContext,
+    request: Pick<TTSSynthesizeRequest, "model" | "voice" | "voiceProfile">,
+  ): Promise<PocketSynthesisProvenance>;
   synthesize(ctx: TTSAdapterContext, request: TTSSynthesizeRequest): Promise<TTSAudioResult>;
 }

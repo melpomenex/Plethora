@@ -9,6 +9,7 @@ import {
   BookOpen,
   CheckCircle,
   Archive,
+  DownloadSimple,
   Star,
   Trash,
   Play,
@@ -26,7 +27,7 @@ import { useDocumentStore, useTabsStore } from "../../stores";
 import { Document } from "../../types/document";
 import { AudiobookImportDialog } from "../import/AudiobookImportDialog";
 import { CreateAudioEditionDialog } from "../audio/CreateAudioEditionDialog";
-import { listAudioEditions, deleteAudioEdition } from "../../api/audioEditions";
+import { listAudioEditions, deleteAudioEdition, exportPocketAudioEdition } from "../../api/audioEditions";
 import { useAudioEditionGenerationStore, type GenerationJob } from "../../stores/audioEditionGenerationStore";
 import type { AudioEdition } from "../../types/audioEdition";
 import { DocumentViewer } from "./TabRegistry";
@@ -369,8 +370,9 @@ export function AudiobooksTab() {
       const sections = edition.sections ?? [];
       const readyCount = sections.filter((s) => s.generationStatus === "ready").length;
       const canPlay = readyCount > 0;
-      const isGenerating = job ? job.status === "generating" : edition.status === "generating";
-      const isPaused = job?.status === "paused";
+      const needsPocketResume = !job && edition.provider === "pocket" && edition.status === "generating";
+      const isGenerating = job ? job.status === "generating" : edition.status === "generating" && !needsPocketResume;
+      const isPaused = job?.status === "paused" || needsPocketResume;
       const isFailed = job ? job.status === "error" : edition.status === "failed";
       const hasFailedSections = sections.some((s) => s.generationStatus === "failed");
       const canResume = isPaused || (!isGenerating && readyCount < sections.length);
@@ -394,6 +396,23 @@ export function AudiobooksTab() {
             handleListenToEdition(doc, edition, 0);
           },
         },
+        ...(edition.provider === "pocket" && edition.status === "ready" && sections.length > 0
+          && sections.every((section) => /^pocket-audio-editions[/\\]/.test(section.audioFilePath ?? ""))
+          ? [{
+              id: "export-pocket-edition",
+              label: "Export Audio Edition",
+              icon: <DownloadSimple className="w-4 h-4" />,
+              onClick: async () => {
+                try {
+                  if (await exportPocketAudioEdition(edition.id, doc?.title ?? "Audio Edition")) {
+                    toast.success("Audio edition exported");
+                  }
+                } catch (error) {
+                  toast.error("Failed to export audio edition", error instanceof Error ? error.message : String(error));
+                }
+              },
+            }]
+          : []),
         {
           id: "open-source-doc",
           label: "Open Source Document",
@@ -907,8 +926,9 @@ export function AudiobooksTab() {
               const readyCount = sections.filter((s) => s.generationStatus === "ready").length;
               const totalDuration = sections.reduce((acc, s) => acc + (s.durationSec || 0), 0);
 
-              const isGenerating = job ? job.status === "generating" : edition.status === "generating";
-              const isPaused = job?.status === "paused";
+              const needsPocketResume = !job && edition.provider === "pocket" && edition.status === "generating";
+              const isGenerating = job ? job.status === "generating" : edition.status === "generating" && !needsPocketResume;
+              const isPaused = job?.status === "paused" || needsPocketResume;
               const isFailed = job ? job.status === "error" : edition.status === "failed";
               const isCompleted =
                 (job ? job.status === "completed" : edition.status === "ready") ||
@@ -984,6 +1004,9 @@ export function AudiobooksTab() {
                         {hasListenProgress ? ` · ${listenProgress}% listened` : ""}
                         {job ? ` · ${job.completedSections}/${job.totalSections} sections` : ""}
                       </p>
+                      {edition.provider === "pocket" && job?.error && (
+                        <p className="mt-1 text-xs text-muted-foreground" role="status">{job.error}</p>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0 ml-auto">

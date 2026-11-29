@@ -1337,8 +1337,17 @@ pub async fn delete_document(
     .fetch_all(repo.pool())
     .await
     .unwrap_or_default();
+    let pocket_edition_ids: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM audio_editions WHERE source_document_id = ?1 AND provider = 'pocket'",
+    )
+    .bind(&id)
+    .fetch_all(repo.pool())
+    .await?;
 
     repo.delete_document(&id).await?;
+    for edition_id in pocket_edition_ids {
+        crate::commands::audio_editions::remove_pocket_audio_edition_files(&app, &edition_id);
+    }
 
     if !staged_section_paths.is_empty() {
         use tauri::Manager;

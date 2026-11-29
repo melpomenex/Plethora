@@ -145,6 +145,7 @@ interface ReaderTTSControlsProps {
    * When absent, no listening position is persisted.
    */
   documentId?: string | null;
+  documentLanguage?: string | null;
   /**
    * Called to create an extract from the current spoken text (e.g. via hotkey 'E').
    */
@@ -203,6 +204,7 @@ function ReaderTTSControls({
   highlightContainerRef,
   iframeWindow,
   documentId,
+  documentLanguage,
   onCreateExtract,
   onDaqeProgress,
   enableHotkeys = true,
@@ -232,7 +234,9 @@ ref: React.ForwardedRef<ReaderTTSHandle>
   }, [tts, systemVoiceProfiles]);
   // Currently-active SpeechSynthesisUtterance (system provider only).
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
-  const [playbackRate, setPlaybackRate] = useState(1);
+  const configuredRate = tts?.provider === "pocket" ? tts.providers?.pocket?.pocketSpeed ?? 1 : 1;
+  const [playbackRate, setPlaybackRate] = useState(configuredRate);
+  useEffect(() => setPlaybackRate(configuredRate), [configuredRate]);
   const playbackRateRef = useRef(playbackRate);
   playbackRateRef.current = playbackRate;
   const listeningDurationSecRef = useRef(0);
@@ -631,9 +635,13 @@ ref: React.ForwardedRef<ReaderTTSHandle>
     },
   });
 
+  const pendingPocketRequests = useRef(new Set<AbortController>());
   const cancelPendingGenerationRef = useRef(() => {
+    for (const request of pendingPocketRequests.current) request.abort();
+    pendingPocketRequests.current.clear();
     bufferMgrRef.current.reset();
   });
+  useEffect(() => () => cancelPendingGenerationRef.current(), []);
 
   // Create a text fingerprint to detect when content actually changes. Uses the
   // persistence module's fingerprint (folded head/tail + length) so the reset
@@ -1041,6 +1049,8 @@ ref: React.ForwardedRef<ReaderTTSHandle>
       }
 
       const epoch = playbackIdRef.current;
+      const generation = tts?.provider === "pocket" ? new AbortController() : undefined;
+      if (generation) pendingPocketRequests.current.add(generation);
       try {
         setBufferStatus((prev) => new Map(prev).set(index, "loading"));
         // Session epoch: a retarget/stop/voice change while this request is in
@@ -1053,6 +1063,7 @@ ref: React.ForwardedRef<ReaderTTSHandle>
           text: chunkText,
           voiceId: effectiveVoiceId,
           includeTimings: true,
+          ...(generation ? { signal: generation.signal, language: documentLanguage ?? undefined } : {}),
         });
 
         if (!mountedRef.current || playbackIdRef.current !== epoch) {
@@ -1090,9 +1101,11 @@ ref: React.ForwardedRef<ReaderTTSHandle>
         bufferMgrRef.current.activeGenCount = Math.max(0, bufferMgrRef.current.activeGenCount - 1);
         bufferMgrRef.current.queuedIndices.delete(index);
         return null;
+      } finally {
+        if (generation) pendingPocketRequests.current.delete(generation);
       }
     },
-    [playlist, settings, voiceId]
+    [playlist, settings, voiceId, documentLanguage, tts?.provider]
   );
 
   // Pre-buffer upcoming chunks — unified waterfall for all providers

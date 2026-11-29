@@ -1,22 +1,28 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { useListenLaterStore } from "../listenLaterStore";
 import type { Document } from "../../types/document";
+import { createAudioEdition } from "../../api/audioEditions";
+import { getDocument } from "../../api/documents";
+import { pocketAdapter } from "../../api/tts/providers/pocket";
+
+const { startJob } = vi.hoisted(() => ({ startJob: vi.fn(async () => {}) }));
 
 vi.mock("../../api/audioEditions", () => ({
   getAudioEditionByDocument: vi.fn(async () => null),
   createAudioEdition: vi.fn(async (ed, secs) => ({ ...ed, sections: secs })),
 }));
+vi.mock("../../api/documents", () => ({ getDocument: vi.fn() }));
 
 vi.mock("../audioEditionGenerationStore", () => ({
   useAudioEditionGenerationStore: {
-    getState: () => ({
-      startJob: vi.fn(async () => {}),
-    }),
+    getState: () => ({ startJob }),
+    subscribe: vi.fn(),
   },
 }));
 
 describe("Listen Later Queue Store", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     useListenLaterStore.setState({
       queue: [],
       currentIndex: 0,
@@ -80,5 +86,40 @@ describe("Listen Later Queue Store", () => {
     const updated = useListenLaterStore.getState().queue;
     expect(updated[0].title).toBe("Second Item");
     expect(updated[1].title).toBe("Understanding Special Relativity");
+  });
+
+  it("creates a durable Pocket edition from the document contents", async () => {
+    vi.mocked(getDocument).mockResolvedValue(dummyDoc);
+    const resolveProvenance = vi.spyOn(pocketAdapter, "resolveProvenance").mockImplementation(
+      async (_context, { model, voice }) => ({
+        provider: "pocket",
+        runtimeRelease: "v4.0.1",
+        runtimeSource: "native",
+        runtimeArtifact: "verified-artifact",
+        executableVersion: "3.3.0",
+        modelId: model,
+        modelRevision: "pinned-revision",
+        voiceId: voice ?? "",
+        voiceProfileRevision: null,
+        quantization: "auto",
+      }),
+    );
+    try {
+      const store = useListenLaterStore.getState();
+      await store.addItem(dummyDoc);
+      const id = await store.ensureItemSynthesized(useListenLaterStore.getState().queue[0]);
+
+      const call = vi.mocked(createAudioEdition).mock.calls[0];
+      expect(id).toBeTruthy();
+      expect(call?.[0]).toMatchObject({
+        id, sourceRevisionHash: "hash-rel", model: "english", provider: "pocket",
+        generationSettings: { pocketProvenance: { runtimeRelease: "v4.0.1" } },
+      });
+      expect(call?.[1]?.[0]).toMatchObject({ audioMimeType: "audio/wav" });
+      expect(Object.values(call?.[2] ?? {})).toEqual([dummyDoc.content]);
+      expect(startJob).toHaveBeenCalledWith(id);
+    } finally {
+      resolveProvenance.mockRestore();
+    }
   });
 });

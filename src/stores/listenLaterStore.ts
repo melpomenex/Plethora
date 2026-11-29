@@ -9,8 +9,13 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { Document } from "../types/document";
 import { useAudioEditionGenerationStore } from "./audioEditionGenerationStore";
+import { useSettingsStore } from "./settingsStore";
 import { getAudioEditionByDocument, createAudioEdition } from "../api/audioEditions";
-import { extractArticleSemanticSections, stripHtmlTags } from "../utils/sectionIndex";
+import { getDocument } from "../api/documents";
+import { extractArticleSemanticSections, extractEpubSemanticSections, extractPdfSemanticSections } from "../utils/sectionIndex";
+import { extractPdfData } from "../utils/pdfTextExtractor";
+import { getPocketEditionDefaults, preparePocketEditionSettings } from "../utils/pocketAudioEdition";
+import { getProviderSettings } from "../utils/ttsSettings";
 
 export interface ListenLaterItem {
   id: string;
@@ -162,8 +167,24 @@ export const useListenLaterStore = create<ListenLaterState>()(
             return existingEd.id;
           }
 
-          // Create new edition for the item
-          const sections = extractArticleSemanticSections(item.title);
+          const document = await getDocument(item.documentId);
+          if (!document) return undefined;
+          const content = document.content ?? "";
+          const sections = (await (async () => {
+            if (document.fileType === "epub") {
+              const metadata = document.metadata as { toc?: Parameters<typeof extractEpubSemanticSections>[0] } | undefined;
+              return extractEpubSemanticSections(metadata?.toc ?? [], undefined, undefined, content);
+            }
+            if (document.fileType === "pdf" && document.filePath) {
+              const pdf = await extractPdfData(document.filePath).catch(() => null);
+              return extractPdfSemanticSections(pdf?.outline ?? [], pdf?.pageContents, pdf?.fullText || content);
+            }
+            return extractArticleSemanticSections(content);
+          })()).filter((section) => section.content.trim());
+          if (sections.length === 0) return undefined;
+          const appSettings = useSettingsStore.getState().settings;
+          const narration = getPocketEditionDefaults(getProviderSettings(appSettings.tts, "pocket"), document.metadata?.language);
+          const generationSettings = await preparePocketEditionSettings(appSettings, narration, narration.language);
           const editionId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `ed-${Date.now()}`;
           const audioSections = sections.map((s, idx) => ({
             id: `sec-${editionId}-${idx}`,
@@ -171,7 +192,10 @@ export const useListenLaterStore = create<ListenLaterState>()(
             sectionIndex: idx,
             title: s.title,
             characterCount: s.characterCount,
-            audioMimeType: "audio/mp3",
+            sourceSectionId: s.sourceSectionId,
+            sourceStartAnchor: s.sourceStartAnchor,
+            sourceEndAnchor: s.sourceEndAnchor,
+            audioMimeType: "audio/wav",
             durationSec: 0,
             generationStatus: "queued" as const,
             retryCount: 0,
@@ -179,21 +203,26 @@ export const useListenLaterStore = create<ListenLaterState>()(
             createdAt: Date.now(),
             updatedAt: Date.now(),
           }));
+          const textMap = Object.fromEntries(
+            audioSections.map((section, index) => [section.id, sections[index].content])
+          );
 
           const newEd = await createAudioEdition(
             {
               id: editionId,
               sourceDocumentId: item.documentId,
-              sourceRevisionHash: `rev-${Date.now()}`,
+              sourceRevisionHash: document.contentHash || `rev-${Date.now()}`,
               provider: "pocket",
-              model: "default",
-              voice: "alba",
+              model: narration.model,
+              voice: narration.voice,
+              generationSettings,
               totalDurationSec: item.durationSec,
               status: "draft",
               createdAt: Date.now(),
               updatedAt: Date.now(),
             },
-            audioSections
+            audioSections,
+            textMap,
           );
 
           set((state) => ({
@@ -202,12 +231,7 @@ export const useListenLaterStore = create<ListenLaterState>()(
             ),
           }));
 
-          const textMap: Record<string, string> = {};
-          audioSections.forEach((s, idx) => {
-            textMap[s.id] = sections[idx]?.content || s.title;
-          });
-
-          await useAudioEditionGenerationStore.getState().startJob(editionId, textMap);
+          await useAudioEditionGenerationStore.getState().startJob(editionId);
           return editionId;
         } catch (err) {
           console.warn("Failed to synthesize listen-later item:", err);

@@ -7125,6 +7125,16 @@ pub const MIGRATIONS: &[Migration] = &[
             ON reading_goal_progress(goal_id, date);
         "#,
     ),
+    Migration::new(
+        "174_pocket_audio_edition_sources",
+        r#"
+        CREATE TABLE IF NOT EXISTS pocket_audio_edition_sources (
+            section_id TEXT PRIMARY KEY NOT NULL
+                REFERENCES audio_edition_sections(id) ON DELETE CASCADE,
+            source_text TEXT NOT NULL
+        );
+        "#,
+    ),
 ];
 
 /// Get the migrations directory path

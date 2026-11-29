@@ -13,9 +13,12 @@ import {
   updateAudioEditionSectionStatus,
   updateAudioEditionStatus,
   saveAudioEditionAnchors,
+  getPocketAudioEditionSource,
+  publishPocketAudioEditionSection,
 } from "../api/audioEditions";
 import { getAdapter } from "../api/tts/registry";
 import { resolveProviderKey } from "../api/tts/auth";
+import { decodeBase64DataUrl } from "../api/tts/providers/shared";
 import { useSettingsStore } from "./settingsStore";
 import { computeSentenceAnchors } from "../utils/audioEditionAnchors";
 import type { AudioEditionSettings } from "../types/audioEdition";
@@ -26,6 +29,12 @@ import {
 } from "../utils/chatterboxAudio";
 import { cloudTtsRequiresConsent, isPaidTtsProvider, requestPaidConsent } from "../utils/aiBillingConsent";
 import { getOwnedObjectUrlBytes, revokeOwnedObjectUrl, createOwnedObjectUrl } from "../diagnostics/ownedObjectUrl";
+import {
+  findPocketEditionVoice,
+  pocketEditionProvenanceMatches,
+  pocketEditionProviderConfig,
+  resolvePocketEditionProvenance,
+} from "../utils/pocketAudioEdition";
 
 export interface GenerationJob {
   editionId: string;
@@ -60,7 +69,37 @@ interface AudioEditionGenerationState {
 const pausedJobIds = new Set<string>();
 const cancelledJobIds = new Set<string>();
 const generationControllers = new Map<string, AbortController>();
+const startingJobs = new Set<string>();
+const generationWorkers = new Map<string, Promise<void>>();
 const jobSectionTextMaps = new Map<string, Record<string, string>>();
+
+async function startOneEditionJob(editionId: string, start: () => Promise<void>): Promise<void> {
+  if (startingJobs.has(editionId)) return;
+  const activeWorker = generationWorkers.get(editionId);
+  if (activeWorker) {
+    if (!generationControllers.get(editionId)?.signal.aborted) return;
+    await activeWorker;
+    if (startingJobs.has(editionId) || generationWorkers.has(editionId)) return;
+  }
+  startingJobs.add(editionId);
+  try {
+    await start();
+  } finally {
+    startingJobs.delete(editionId);
+  }
+}
+
+function readGenerationSettings(value: AudioEditionSettings | string | null | undefined): AudioEditionSettings {
+  if (typeof value !== "string") return value ?? {};
+  try {
+    return JSON.parse(value) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+const POCKET_EDITION_CHANGED =
+  "The Pocket TTS runtime, model, or voice differs from this edition’s original configuration. Restore that configuration or create a new edition.";
 
 // ---------------------------------------------------------------------------
 // Bounded section-audio LRU (eliminate-long-running-memory-growth task 5.2)
@@ -197,7 +236,7 @@ export const useAudioEditionGenerationStore = create<AudioEditionGenerationState
         return get().jobs[editionId];
       },
 
-      startJob: async (editionId: string, sectionTextMap = {}) => {
+      startJob: (editionId, sectionTextMap = {}) => startOneEditionJob(editionId, async () => {
         pausedJobIds.delete(editionId);
         cancelledJobIds.delete(editionId);
         if (sectionTextMap && Object.keys(sectionTextMap).length > 0) {
@@ -228,6 +267,9 @@ export const useAudioEditionGenerationStore = create<AudioEditionGenerationState
         const sections = await getAudioEditionSections(editionId);
         if (sections.length === 0) return;
 
+        const parsedSettings = readGenerationSettings(edition.generationSettings);
+        const pocketProvenance = providerId === "pocket" ? parsedSettings.pocketProvenance : undefined;
+        if (pocketProvenance) jobSectionTextMaps.delete(editionId);
         const initialJob: GenerationJob = {
           editionId,
           documentId: edition.sourceDocumentId,
@@ -241,43 +283,71 @@ export const useAudioEditionGenerationStore = create<AudioEditionGenerationState
           ),
           startedAt: Date.now(),
         };
+        const failJob = (error: string, status: "error" | "paused" = "error") => {
+          set((state) => ({
+            jobs: {
+              ...state.jobs,
+              [editionId]: {
+                ...(state.jobs[editionId] ?? initialJob),
+                error,
+                status,
+                currentSectionId: null,
+              },
+            },
+            activeJobs: state.activeJobs.filter((id) => id !== editionId),
+          }));
+        };
 
+        let pocketSourceText: Record<string, string> | undefined;
+        const unfinished = sections.filter((section) => section.generationStatus !== "ready");
+        if (providerId === "pocket" && unfinished.length > 0) {
+          if (!pocketProvenance && initialJob.completedSections > 0) {
+            failJob("This edition has audio from an earlier Pocket TTS version without recorded narration settings. Create a new edition to generate more audio.");
+            return;
+          }
+          if (pocketProvenance) {
+            try {
+              const active = await resolvePocketEditionProvenance(settings, edition, parsedSettings);
+              if (!pocketEditionProvenanceMatches(pocketProvenance, active)) {
+                failJob(POCKET_EDITION_CHANGED, "paused");
+                return;
+              }
+              pocketSourceText = await getPocketAudioEditionSource(editionId);
+              if (unfinished.some((section) => !pocketSourceText?.[section.id]?.trim())) {
+                failJob("The original narration text is unavailable. Create a new audio edition from the source document.");
+                return;
+              }
+            } catch (error) {
+              failJob(error instanceof Error ? error.message : String(error));
+              return;
+            }
+          }
+        }
+        if (pausedJobIds.has(editionId) || cancelledJobIds.has(editionId)) return;
         set((state) => ({
           jobs: { ...state.jobs, [editionId]: initialJob },
           activeJobs: Array.from(new Set([...state.activeJobs, editionId])),
         }));
 
         await updateAudioEditionStatus(editionId, "generating");
+        if (pausedJobIds.has(editionId) || cancelledJobIds.has(editionId)) return;
 
         // Execute sequential section worker
         const controller = new AbortController();
         generationControllers.set(editionId, controller);
-        (async () => {
+        const worker = (async () => {
           const settings = useSettingsStore.getState().settings;
           const providerId = edition.provider || "pocket";
           const adapter = getAdapter(providerId);
           const resolvedKey = adapter?.auth ? resolveProviderKey(adapter, settings) : { key: "" };
 
-          let parsedSettings: AudioEditionSettings = {};
-          if (typeof edition.generationSettings === "string") {
-            try {
-              parsedSettings = JSON.parse(edition.generationSettings);
-            } catch {
-              /* ignore */
-            }
-          } else if (edition.generationSettings) {
-            parsedSettings = edition.generationSettings;
-          }
-
-          // Global dictionary as the base layer, per-edition overrides merged
-          // on top (task 3.7): dictionary edits in Settings affect newly
-          // generated editions without per-edition re-entry.
-          const mergedPronunciationDictionary: Record<string, string> = {
+          // A Pocket edition freezes replacements with its narration settings.
+          const mergedPronunciationDictionary = pocketProvenance ? parsedSettings.pronunciationDictionary : {
             ...(settings.tts?.pronunciationDictionary ?? {}),
             ...(parsedSettings.pronunciationDictionary ?? {}),
           };
 
-          const activeTextMap = {
+          const activeTextMap = pocketSourceText ?? {
             ...(jobSectionTextMaps.get(editionId) || {}),
             ...sectionTextMap,
           };
@@ -321,14 +391,16 @@ export const useAudioEditionGenerationStore = create<AudioEditionGenerationState
 
               let durationSec = 10;
               let audioFilePath = "";
+              let durableAudio: ArrayBuffer | undefined;
 
               if (adapter) {
                 // Chatterbox path: strictly sequential ≤1000-char WAV chunks
                 // (no speed parameter; Turbo ignores it). Sequential dispatch
                 // bounds inference latency and VRAM on small local GPUs.
                 const isChatterbox = edition.provider === CHATTERBOX_PROVIDER_ID;
-                const requestSpeed = isChatterbox || edition.provider === "fal" ? undefined : parsedSettings.speed || 1.0;
-                const requestFormat = isChatterbox ? "wav" : "mp3";
+                const isPocket = providerId === "pocket";
+                const requestSpeed = isChatterbox || isPocket || edition.provider === "fal" ? undefined : parsedSettings.speed || 1.0;
+                const requestFormat = isChatterbox || isPocket ? "wav" : "mp3";
                 const texts = isChatterbox
                   ? splitTextForChatterbox(textToSynthesize)
                   : [textToSynthesize];
@@ -339,7 +411,9 @@ export const useAudioEditionGenerationStore = create<AudioEditionGenerationState
                       settings,
                       tts: { ...settings.tts },
                       config: {
-                        ...(settings.tts.providers[edition.provider as keyof typeof settings.tts.providers] || {}),
+                        ...(pocketProvenance
+                          ? pocketEditionProviderConfig(settings, parsedSettings)
+                          : settings.tts.providers[edition.provider as keyof typeof settings.tts.providers] || {}),
                         modelId: edition.model,
                         speed: requestSpeed,
                       } as any,
@@ -354,6 +428,7 @@ export const useAudioEditionGenerationStore = create<AudioEditionGenerationState
                       signal: controller.signal,
                       language: parsedSettings.language,
                       speed: requestSpeed,
+                      ...(isPocket && { voiceProfile: findPocketEditionVoice(settings, edition.voice) }),
                     }
                   );
 
@@ -386,8 +461,33 @@ export const useAudioEditionGenerationStore = create<AudioEditionGenerationState
                   } as typeof res;
                 }
 
-                if (controller.signal.aborted) return;
-                if (res.audioUrl) {
+                if (pocketProvenance) {
+                  try {
+                    if (controller.signal.aborted) return;
+                    if (!pocketEditionProvenanceMatches(pocketProvenance, res.rawOutput.pocketProvenance)) {
+                      await updateAudioEditionSectionStatus(section.id, "queued");
+                      failJob(POCKET_EDITION_CHANGED, "paused");
+                      return;
+                    }
+                    if (res.audioData) {
+                      durableAudio = res.audioData;
+                    } else {
+                      const decoded = decodeBase64DataUrl(res.audioUrl);
+                      if (decoded) {
+                        durableAudio = decoded;
+                      } else {
+                        const audio = await fetch(res.audioUrl, { signal: controller.signal });
+                        if (!audio.ok) throw new Error("Could not read the synthesized WAV.");
+                        durableAudio = await audio.arrayBuffer();
+                      }
+                    }
+                    controller.signal.throwIfAborted();
+                  } finally {
+                    revokeOwnedObjectUrl(res.audioUrl);
+                  }
+                } else if (controller.signal.aborted) {
+                  return;
+                } else if (res.audioUrl) {
                   audioFilePath = res.audioUrl;
                   // Bounded, revoke-on-replace LRU entry (task 5.2).
                   setSectionAudioUrl(section.id, res.audioUrl, res.audioData?.byteLength);
@@ -411,12 +511,12 @@ export const useAudioEditionGenerationStore = create<AudioEditionGenerationState
                 await saveAudioEditionAnchors(section.id, anchors);
               }
 
-              await updateAudioEditionSectionStatus(
-                section.id,
-                "ready",
-                audioFilePath,
-                durationSec
-              );
+              if (controller.signal.aborted) return;
+              if (durableAudio) {
+                await publishPocketAudioEditionSection(section.id, durableAudio);
+              } else {
+                await updateAudioEditionSectionStatus(section.id, "ready", audioFilePath, durationSec);
+              }
 
               set((state) => {
                 const currentJob = state.jobs[editionId];
@@ -490,8 +590,14 @@ export const useAudioEditionGenerationStore = create<AudioEditionGenerationState
               activeJobs: state.activeJobs.filter((id) => id !== editionId),
             };
           });
-        })().finally(() => { if (generationControllers.get(editionId) === controller) generationControllers.delete(editionId); });
-      },
+        })().catch((error) => {
+          if (!controller.signal.aborted) failJob(error instanceof Error ? error.message : String(error));
+        }).finally(() => {
+          generationControllers.delete(editionId);
+          generationWorkers.delete(editionId);
+        });
+        generationWorkers.set(editionId, worker);
+      }),
 
       pauseJob: (editionId: string) => {
         pausedJobIds.add(editionId);
@@ -562,6 +668,14 @@ export const useAudioEditionGenerationStore = create<AudioEditionGenerationState
       partialize: (state) => ({
         jobs: state.jobs,
       }),
+      merge: (persisted, current) => {
+        const saved = (persisted as Pick<AudioEditionGenerationState, "jobs"> | undefined)?.jobs ?? {};
+        const jobs = Object.fromEntries(Object.entries(saved).map(([id, job]) => [
+          id,
+          job.status === "generating" ? { ...job, status: "paused" as const, currentSectionId: null } : job,
+        ]));
+        return { ...current, jobs };
+      },
     }
   )
 );

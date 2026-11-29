@@ -38,6 +38,14 @@ import {
 import { estimateAudioEditionCost, formatAudioDuration } from "../../utils/audioEditionEstimation";
 import { getAdapter, listAdapters } from "../../api/tts/registry";
 import {
+  getPocketLanguage,
+  getPocketModel,
+  getPocketPreviewText,
+  POCKET_LANGUAGES,
+  POCKET_MODELS,
+  POCKET_VOICES,
+} from "../../api/tts/pocketCatalog";
+import {
   GROQ_BUILTIN_VOICES,
   FAL_BUILTIN_VOICES,
   getProviderSettings,
@@ -50,6 +58,8 @@ import {
   checkChatterboxHealth,
 } from "../../utils/chatterboxAudio";
 import { t } from "../../lib/i18n";
+import { isNativeMobile } from "../../lib/tauri";
+import { getPocketEditionDefaults, preparePocketEditionSettings } from "../../utils/pocketAudioEdition";
 
 export interface AvailableVoice {
   id: string;
@@ -58,17 +68,6 @@ export interface AvailableVoice {
   description?: string;
   isCustom?: boolean;
 }
-
-const POCKET_DEFAULT_VOICES: AvailableVoice[] = [
-  { id: "alba", name: "Alba", gender: "Female", description: "Warm, natural cadence (Default)" },
-  { id: "marius", name: "Marius", gender: "Male", description: "Clear, narrative tone" },
-  { id: "javert", name: "Javert", gender: "Male", description: "Authoritative, deep" },
-  { id: "jean", name: "Jean", gender: "Male", description: "Calm, steady narrator" },
-  { id: "fantine", name: "Fantine", gender: "Female", description: "Gentle, expressive" },
-  { id: "cosette", name: "Cosette", gender: "Female", description: "Bright, youthful" },
-  { id: "eponine", name: "Eponine", gender: "Female", description: "Rich, conversational" },
-  { id: "azelma", name: "Azelma", gender: "Female", description: "Crisp, dynamic" },
-];
 
 const OPENAI_DEFAULT_VOICES: AvailableVoice[] = [
   {
@@ -157,6 +156,7 @@ export function CreateAudioEditionDialog({
   const settings = useSettingsStore((state) => state.settings);
   const fileAdapters = listAdapters().filter(
     (adapter) => adapter.capabilities.audioFormats.length > 0
+      && (adapter.id !== "pocket" || !isNativeMobile())
   );
   const preferredProvider = fileAdapters.some((adapter) => adapter.id === settings.tts.provider)
     ? settings.tts.provider
@@ -167,6 +167,9 @@ export function CreateAudioEditionDialog({
   const [model, setModel] = useState(preferredProvider ? initialConfig.modelId : "");
   const [voice, setVoice] = useState(preferredProvider ? initialConfig.voiceId : "");
   const [language, setLanguage] = useState(initialConfig.language);
+  const pocketLanguageTouched = useRef(false);
+  const pocketVoiceTouched = useRef(false);
+  const isPocketPath = provider === "pocket";
   const [speed, setSpeed] = useState(initialConfig.speed);
   const [instructions, setInstructions] = useState(initialConfig.instructions);
   const activeAdapter = getAdapter(provider);
@@ -299,9 +302,14 @@ export function CreateAudioEditionDialog({
     stopAudition();
     const config = getProviderSettings(useSettingsStore.getState().settings.tts, newProvider);
     setProvider(newProvider);
-    setModel(config.modelId);
-    setVoice(config.voiceId);
-    setLanguage(config.language);
+    const pocketDefaults = newProvider === "pocket"
+      ? getPocketEditionDefaults(config, hydratedDoc.metadata?.language)
+      : undefined;
+    setModel(pocketDefaults?.model ?? config.modelId);
+    setVoice(pocketDefaults?.voice ?? config.voiceId);
+    setLanguage(pocketDefaults?.language ?? config.language);
+    pocketLanguageTouched.current = false;
+    pocketVoiceTouched.current = false;
     setSpeed(newProvider === "pocket" ? config.pocketSpeed : config.speed);
     setInstructions(config.instructions);
     setDynamicVoices([]);
@@ -331,19 +339,36 @@ export function CreateAudioEditionDialog({
     const tts = useSettingsStore.getState().settings.tts;
     const selected = listAdapters().find(
       (adapter) => adapter.id === tts.provider && adapter.capabilities.audioFormats.length > 0
+        && (adapter.id !== "pocket" || !isNativeMobile())
     );
     const id = selected?.id ?? "";
     const config = getProviderSettings(tts, id);
+    const pocketDefaults = id === "pocket" ? getPocketEditionDefaults(config, doc.metadata?.language) : undefined;
     setProvider(id);
-    setModel(id ? config.modelId : "");
-    setVoice(id ? config.voiceId : "");
-    setLanguage(config.language);
+    setModel(id ? pocketDefaults?.model ?? config.modelId : "");
+    setVoice(id ? pocketDefaults?.voice ?? config.voiceId : "");
+    setLanguage(pocketDefaults?.language ?? config.language);
+    pocketLanguageTouched.current = false;
+    pocketVoiceTouched.current = false;
     setSpeed(id === "pocket" ? config.pocketSpeed : config.speed);
     setInstructions(config.instructions);
     setShowAdvanced(false);
     setDynamicVoices([]);
     setAuditionError(null);
   }, [isOpen, doc.id]);
+
+  useEffect(() => {
+    if (!isOpen || !isPocketPath || pocketLanguageTouched.current) return;
+    if (doc.id !== hydratedDoc.id) return;
+    const config = getProviderSettings(settings.tts, "pocket");
+    const documentLanguage = hydratedDoc.metadata?.language;
+    const resolved = getPocketEditionDefaults(config, documentLanguage);
+    const unsupported = documentLanguage && documentLanguage !== "und"
+      && !getPocketLanguage(documentLanguage) && !getPocketLanguage(config.language);
+    setLanguage(unsupported ? "" : resolved.language);
+    setModel(resolved.model);
+    if (!pocketVoiceTouched.current) setVoice(resolved.voice);
+  }, [isOpen, isPocketPath, hydratedDoc.id, hydratedDoc.metadata?.language, doc.id, settings.tts]);
 
   // Upgrade the Chatterbox fallback voice once enumeration lands, unless the
   // user already hand-picked a voice on this path.
@@ -379,13 +404,14 @@ export function CreateAudioEditionDialog({
           },
           model
         );
-        if (!cancelled && voices && voices.length > 0) {
+        if (!cancelled && voices) {
           setDynamicVoices(
-            voices.map((v) => ({
+            voices.filter((v) => provider !== "pocket" || v.kind === "cloned").map((v) => ({
               id: v.id,
               name: v.name,
               gender: v.gender,
               description: v.vendor,
+              isCustom: v.kind === "cloned",
             }))
           );
         }
@@ -400,12 +426,12 @@ export function CreateAudioEditionDialog({
   }, [provider, model, settings]);
 
   const { savedVoiceProfiles, standardVoices, availableVoices } = useMemo(() => {
-    const userProfiles = (settings.tts?.voiceProfiles || [])
+    const userProfiles = provider === "pocket" ? dynamicVoices.filter((voice) => voice.isCustom) : (settings.tts?.voiceProfiles || [])
       .filter(
         (p) => p.provider === provider && (p.voice || p.speakerEmbeddingUrl) && p.kind !== "builtin"
       )
       .map((p) => ({
-        id: (p.voice || p.id)!,
+        id: p.voice || p.id,
         name: p.name,
         gender: "Custom",
         description: "Saved Profile",
@@ -414,7 +440,9 @@ export function CreateAudioEditionDialog({
 
     let baseList: AvailableVoice[] = [];
     if (provider === "pocket") {
-      baseList = POCKET_DEFAULT_VOICES;
+      baseList = [...POCKET_VOICES].sort((a, b) =>
+        Number(b.language === language) - Number(a.language === language)
+      );
     } else if (provider === "openai") {
       baseList = OPENAI_DEFAULT_VOICES;
     } else if (provider === "elevenlabs") {
@@ -443,6 +471,7 @@ export function CreateAudioEditionDialog({
 
     const mergedStandard: AvailableVoice[] = [...baseList];
     for (const dv of dynamicVoices) {
+      if (provider === "pocket" && dv.isCustom) continue;
       if (!mergedStandard.some((v) => v.id.toLowerCase() === dv.id.toLowerCase())) {
         mergedStandard.push(dv);
       }
@@ -454,7 +483,12 @@ export function CreateAudioEditionDialog({
       standardVoices: mergedStandard,
       availableVoices: allVoices,
     };
-  }, [provider, model, settings.tts?.voiceProfiles, dynamicVoices]);
+  }, [provider, model, language, settings.tts?.voiceProfiles, dynamicVoices]);
+
+  const invalidPocketVoice = isPocketPath && (
+    !voice || !availableVoices.some((item) => item.id.toLowerCase() === voice.toLowerCase())
+  );
+  const invalidPocketSelection = isPocketPath && (!language || !getPocketModel(model) || invalidPocketVoice);
 
   useEffect(() => {
     const namedVoice = availableVoices.find(
@@ -566,14 +600,14 @@ export function CreateAudioEditionDialog({
 
     try {
       const audioBlob = await auditionVoicePreview(
-        sampleText,
+        isPocketPath ? getPocketPreviewText(language) : sampleText,
         provider,
         model,
         voice,
         {
           speed: supportsSpeed ? speed : undefined,
           instructions: supportsInstructions ? instructions : undefined,
-          responseFormat: isChatterboxPath ? "wav" : undefined,
+          responseFormat: isChatterboxPath || isPocketPath ? "wav" : undefined,
           language,
         },
         controller.signal
@@ -602,6 +636,7 @@ export function CreateAudioEditionDialog({
 
       if (!provider || !activeAdapter.capabilities.audioFormats.length)
         throw new Error("Choose a narration provider that can create audio files.");
+      if (invalidPocketSelection) throw new Error("Choose a Pocket TTS language, model, and compatible voice.");
       // Paid/cloud gate (ai-billing-safety #14): never start a billable
       // audio-edition synthesis without explicit consent. The pre-flight
       // summary already discloses the provider/cost; this enforces the flag.
@@ -646,7 +681,7 @@ export function CreateAudioEditionDialog({
         sourceEndAnchor: s.sourceEndAnchor || null,
         characterCount: s.characterCount,
         audioFilePath: null,
-        audioMimeType: isChatterboxPath ? "audio/wav" : "audio/mp3",
+        audioMimeType: isChatterboxPath || isPocketPath ? "audio/wav" : "audio/mp3",
         durationSec: 0,
         generationStatus: "queued" as const,
         failureReason: null,
@@ -664,7 +699,7 @@ export function CreateAudioEditionDialog({
         model,
         voice,
         qualityPreset: null,
-        generationSettings: {
+        generationSettings: isPocketPath ? await preparePocketEditionSettings(settings, { model, voice }, language) : {
           language,
           responseFormat: isChatterboxPath ? "wav" : undefined,
           speed: supportsSpeed ? speed : undefined,
@@ -677,13 +712,16 @@ export function CreateAudioEditionDialog({
         sections: audioSections,
       };
 
-      await createAudioEdition(newEdition, audioSections);
-
       // Build section text map
       const sectionTextMap: Record<string, string> = {};
       audioSections.forEach((s, idx) => {
         sectionTextMap[s.id] = sections[idx]?.content || "";
       });
+      if (isPocketPath) {
+        await createAudioEdition(newEdition, audioSections, sectionTextMap);
+      } else {
+        await createAudioEdition(newEdition, audioSections);
+      }
 
       if (addToQueue) {
         try {
@@ -698,7 +736,7 @@ export function CreateAudioEditionDialog({
       }
 
       // Start progressive synthesis job
-      void useAudioEditionGenerationStore.getState().startJob(editionId, sectionTextMap);
+      void useAudioEditionGenerationStore.getState().startJob(editionId, isPocketPath ? undefined : sectionTextMap);
 
       // Dispatch toast notification with quick jump to Audiobooks shelf
       useToastStore.getState().addToast({
@@ -864,6 +902,7 @@ export function CreateAudioEditionDialog({
                   onChange={(e) => {
                     stopAudition();
                     chatterboxVoiceTouchedRef.current = true;
+                    pocketVoiceTouched.current = true;
                     setVoice(e.target.value);
                   }}
                   className="min-h-10 w-full rounded-lg border border-input bg-background px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
@@ -883,8 +922,11 @@ export function CreateAudioEditionDialog({
                         Choose a voice
                       </option>
                     )}
+                    {isPocketPath && !voice && <option value="">Choose a voice</option>}
                     {voice && !availableVoices.some((item) => item.id === voice) && (
-                      <option value={voice}>Configured voice ({voice})</option>
+                      <option value={voice} disabled={isPocketPath}>
+                        {isPocketPath ? "Voice unavailable for this model" : `Configured voice (${voice})`}
+                      </option>
                     )}
                     {standardVoices.map((item) => (
                       <option key={item.id} value={item.id}>
@@ -894,6 +936,50 @@ export function CreateAudioEditionDialog({
                   </optgroup>
                 </select>
               </label>
+              {isPocketPath && (
+                <>
+                  <label className="min-w-0 space-y-1.5 text-sm">
+                    <span className="font-medium">Narration language</span>
+                    <select
+                      value={language}
+                      onChange={(event) => {
+                        const selected = getPocketLanguage(event.target.value);
+                        if (!selected) return;
+                        stopAudition();
+                        pocketLanguageTouched.current = true;
+                        setLanguage(selected.id);
+                        setModel(selected.defaultModel);
+                        setDynamicVoices([]);
+                      }}
+                      className="min-h-10 w-full rounded-lg border border-input bg-background px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      {!language && <option value="">Choose a language</option>}
+                      {POCKET_LANGUAGES.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="min-w-0 space-y-1.5 text-sm">
+                    <span className="font-medium">Narration model</span>
+                    <select
+                      value={language ? model : ""}
+                      disabled={!language}
+                      onChange={(event) => {
+                        stopAudition();
+                        pocketLanguageTouched.current = true;
+                        setModel(event.target.value);
+                        setDynamicVoices([]);
+                      }}
+                      className="min-h-10 w-full rounded-lg border border-input bg-background px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+                    >
+                      {!language && <option value="">Choose a language first</option>}
+                      {POCKET_MODELS.filter((item) => item.language === language).map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}{item.experimental ? " (experimental)" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              )}
             </div>
             <p className="text-sm text-muted-foreground">
               {!provider
@@ -909,7 +995,7 @@ export function CreateAudioEditionDialog({
               <button
                 type="button"
                 onClick={handleAudition}
-                disabled={!provider || (!isAuditioning && (isLoadingDoc || totalChars === 0))}
+                disabled={!provider || (!isAuditioning && (isLoadingDoc || totalChars === 0 || invalidPocketSelection))}
                 data-testid="audition-voice-button"
                 className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
               >
@@ -939,9 +1025,11 @@ export function CreateAudioEditionDialog({
             </button>
             {showAdvanced && (
               <div id="audio-edition-options" className="space-y-4 border-t border-border pt-4">
-                <p className="break-words text-sm text-muted-foreground">
-                  Model: {model || "Choose a provider"}
-                </p>
+                {!isPocketPath && (
+                  <p className="break-words text-sm text-muted-foreground">
+                    Model: {model || "Choose a provider"}
+                  </p>
+                )}
                 {supportsSpeed ? (
                   <label className="block space-y-2 text-sm">
                     <span className="font-medium">Speed ({speed}x)</span>
@@ -1064,7 +1152,7 @@ export function CreateAudioEditionDialog({
             <button
               type="button"
               onClick={handleCreate}
-              disabled={!provider || isCreating || isLoadingDoc || totalChars === 0}
+              disabled={!provider || isCreating || isLoadingDoc || totalChars === 0 || invalidPocketSelection}
               className="flex min-h-10 items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm disabled:opacity-50"
             >
               {isCreating ? (

@@ -2,6 +2,9 @@
  * Types for Audio Editions and Hands-Free Study Mode
  */
 
+import type { PocketSynthesisProvenance } from "../api/tts/types";
+import type { PocketQuantization } from "../api/tts/pocketCatalog";
+
 export type AudioEditionStatus = "draft" | "generating" | "ready" | "failed" | "stale";
 
 export type SectionGenerationStatus = "queued" | "generating" | "ready" | "failed" | "stale";
@@ -18,6 +21,9 @@ export interface AudioEditionSettings {
   pronunciationDictionary?: Record<string, string>;
   pitch?: number;
   temperature?: number;
+  pocketProvenance?: PocketSynthesisProvenance;
+  pocketQuantization?: PocketQuantization;
+  pocketThreads?: number;
 }
 
 export interface AudioEdition {

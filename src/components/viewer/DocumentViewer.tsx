@@ -9535,6 +9535,7 @@ export function DocumentViewer({
             text={readerContextText}
             sections={speechSections}
             documentId={documentId}
+            documentLanguage={currentDocument?.metadata?.language}
             resolveViewportAnchor={resolveReaderViewportAnchor}
             resolvePositionAnchor={resolveReaderPositionAnchor}
             cfiToEpubAnchor={docType === "epub" ? resolveEpubCfiToAnchor : undefined}

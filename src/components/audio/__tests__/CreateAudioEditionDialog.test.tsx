@@ -9,6 +9,8 @@ import { useToastStore } from "../../common/Toast";
 import * as pdfExtractor from "../../../utils/pdfTextExtractor";
 import { useSettingsStore } from "../../../stores/settingsStore";
 import { createDefaultTTSSettings } from "../../../utils/ttsSettings";
+import { pocketAdapter } from "../../../api/tts/providers/pocket";
+import { getPocketModel, getPocketPreviewText } from "../../../api/tts/pocketCatalog";
 import type { Document } from "../../../types/document";
 
 vi.mock("../../../api/documents", () => ({
@@ -55,6 +57,18 @@ describe("CreateAudioEditionDialog", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(pocketAdapter, "resolveProvenance").mockImplementation(async (_ctx, { model, voice }) => ({
+      provider: "pocket",
+      runtimeRelease: "v4.0.1",
+      runtimeSource: "native",
+      runtimeArtifact: "verified-artifact",
+      executableVersion: "3.3.0",
+      modelId: model,
+      modelRevision: getPocketModel(model)?.revision ?? null,
+      voiceId: voice ?? "",
+      voiceProfileRevision: null,
+      quantization: "auto",
+    }));
     const ttsDefaults = createDefaultTTSSettings();
     ttsDefaults.providers["openai-compatible"].modelId = "chatterbox-turbo";
     ttsDefaults.providers["openai-compatible"].voiceId = "default";
@@ -426,12 +440,42 @@ describe("CreateAudioEditionDialog", () => {
 
     await waitFor(() => {
       expect(audioEditionsApi.auditionVoicePreview).toHaveBeenCalledWith(
-        expect.stringContaining("Paragraph 1"),
+        getPocketPreviewText("en"),
         "pocket",
-        "pocket-tts",
+        "english",
         "marius",
-        expect.objectContaining({ speed: 1.0 }),
+        expect.objectContaining({ language: "en", responseFormat: "wav", speed: undefined }),
         expect.any(AbortSignal)
+      );
+    });
+  });
+
+  it("uses document language and snapshots the selected model and narration text", async () => {
+    const content = "La lecture avance chapitre par chapitre.";
+    const doc = { ...dummyDocSummary, content, metadata: { language: "fr-FR" } };
+    vi.spyOn(useAudioEditionGenerationStore.getState(), "startJob").mockImplementation(async () => {});
+    render(<CreateAudioEditionDialog isOpen onClose={vi.fn()} document={doc} />);
+    const language = await screen.findByRole("combobox", { name: "Narration language" });
+    expect(language).toHaveValue("fr");
+    const model = screen.getByRole("combobox", { name: "Narration model" });
+    const frenchLarge = Array.from((model as HTMLSelectElement).options).find((option) =>
+      option.value.endsWith("_24l")
+    )!;
+    fireEvent.change(model, { target: { value: frenchLarge.value } });
+    fireEvent.click(screen.getByRole("button", { name: "Create Audio Edition" }));
+    await waitFor(() => {
+      expect(audioEditionsApi.createAudioEdition).toHaveBeenCalledWith(
+        expect.objectContaining({
+          model: frenchLarge.value,
+          voice: "estelle",
+          generationSettings: expect.objectContaining({
+            language: "fr",
+            responseFormat: "wav",
+            pocketProvenance: expect.objectContaining({ modelId: frenchLarge.value, runtimeRelease: "v4.0.1" }),
+          }),
+        }),
+        [expect.objectContaining({ audioMimeType: "audio/wav" })],
+        expect.objectContaining({ [vi.mocked(audioEditionsApi.createAudioEdition).mock.calls[0]?.[1]?.[0]?.id ?? ""]: content }),
       );
     });
   });
