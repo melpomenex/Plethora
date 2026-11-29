@@ -78,7 +78,7 @@ import {
   buildDOMSectionInput,
   buildPdfSpeechPageInput,
   extractSpeechSectionsFromDOM,
-  type DOMSpeechSection,
+  type EpubSpeechSection,
 } from "../../utils/ttsTextExtraction";
 import {
   selectionContextToTTSAnchor,
@@ -90,7 +90,6 @@ import {
 import { foldForMatch } from "../../utils/readerSpeechIndex";
 import { assessPdfPagesTextUsability } from "../../lib/timedText/pdfScannedDetection";
 import {
-  buildTextContentOffsetMapper,
   findFirstVisibleWord,
   flatOffsetOfWord,
 } from "../../utils/visibleText";
@@ -1064,20 +1063,6 @@ export function DocumentViewer({
 
   const [epubAdvanceSignal, setEpubAdvanceSignal] = useState(0);
 
-  // Word highlighting state
-  // Spoken-word highlighting is a persisted TTS preference (v4, default on) —
-  // never unpersisted component-local state.
-  const ttsHighlightSpokenWord = settings?.tts?.highlightSpokenWord ?? true;
-  const setTtsHighlightSpokenWord = useCallback(
-    (value: boolean) => {
-      const current = useSettingsStore.getState().settings.tts;
-      if (!current) return;
-      useSettingsStore.getState().updateSettings({
-        tts: { ...current, highlightSpokenWord: value },
-      });
-    },
-    []
-  );
   const [epubIframeWindow, setEpubIframeWindow] = useState<Window | null>(null);
   // Mirror epubIframeWindow into a ref so imperative handlers (e.g.
   // clearTextSelection) can always read the latest value without re-subscribing.
@@ -1136,12 +1121,19 @@ export function DocumentViewer({
   const [pdfCanonicalPages, setPdfCanonicalPages] = useState<ReadonlyMap<number, PdfCanonicalPage>>(() => new Map());
   const pdfChunkLevelHighlight = useMemo(() => {
     if (docType !== "pdf" || pdfCanonicalPages.size === 0) return false;
-    const usability = assessPdfPagesTextUsability(pdfCanonicalPages.values());
+    const readyPages = [...pdfCanonicalPages.values()].filter((page) => page.state === "ready");
+    if (!readyPages.length) return false;
+    const usability = assessPdfPagesTextUsability(readyPages);
     return usability.usability !== "word-level";
   }, [docType, pdfCanonicalPages]);
   const [epubVimRuntime, setEpubVimRuntime] = useState<EpubVimRuntime | null>(null);
   const [pdfVimRuntime, setPdfVimRuntime] = useState<PdfVimRuntime | null>(null);
-  const highlightContainerRef = useRef<HTMLDivElement | null>(null);
+  const [markdownStudyRoot, setMarkdownStudyRoot] = useState<HTMLDivElement | null>(null);
+  const [ocrTextRoot, setOcrTextRoot] = useState<HTMLDivElement | null>(null);
+  const handlePdfTextLayersChange = useCallback((roots: (HTMLDivElement | null)[], container: HTMLElement | null) => {
+    setPdfTextLayerRoots(roots);
+    setPdfScrollContainer(container);
+  }, []);
 
   // Auto-scroll TTS state
   const ttsScrollTargetRef = useRef(0);
@@ -1159,15 +1151,15 @@ export function DocumentViewer({
     pdfTextLayerRoots.forEach((root, idx) => {
       if (root) map.set(`page:${idx + 1}`, root);
     });
-    const scrollRoot = pdfScrollContainer ?? highlightContainerRef.current;
+    const scrollRoot = pdfScrollContainer;
     if (scrollRoot) {
       scrollRoot.querySelectorAll<HTMLElement>("[data-pdf-reflow-page]").forEach((el) => {
         const page = el.getAttribute("data-pdf-reflow-page");
         if (page) map.set(`page:${page}`, el);
       });
     }
-    return map.size > 0 ? map : null;
-  }, [docType, pdfViewMode, pdfTextLayerRoots, pdfScrollContainer]);
+    return map;
+  }, [docType, pdfViewMode, pdfTextLayerRoots, pdfScrollContainer, pdfCanonicalPages]);
   const [isOcrConverting, setIsOcrConverting] = useState(false);
   const [restoreRequestId, setRestoreRequestId] = useState(0);
   const [pdfNavigationRequest, setPdfNavigationRequest] = useState<PdfViewerNavigationRequest | null>(null);
@@ -1362,14 +1354,13 @@ export function DocumentViewer({
     });
   };
 
-  // Set highlight container ref based on doc type
-  useEffect(() => {
-    if (docType === "markdown" || docType === "html") {
-      highlightContainerRef.current = getDocumentScrollContainer();
-    } else {
-      highlightContainerRef.current = containerRef.current?.querySelector<HTMLDivElement>(".viewer-content-area") ?? null;
-    }
-  }, [docType]);
+  const readingOcr = docType === "pdf" && pdfViewMode === "ocr-html" && !!ocrResult;
+  const domSpeechSurface = readingOcr ? "pdf-ocr-html"
+    : docType === "markdown" || docType === "html" ? docType : null;
+  const domSpeechRoot = docType === "markdown" ? markdownStudyRoot
+    : readingOcr && ocrResult.format !== "html" ? ocrTextRoot
+    : domSpeechSurface && isHtmlFrameReady ? iframeElement?.contentDocument?.body : null;
+  const highlightContainer = domSpeechRoot ?? (docType === "pdf" && !readingOcr ? pdfScrollContainer : null);
 
   const viewerSearchSupported = docType === "pdf" || docType === "epub" || docType === "markdown" || docType === "html" || docType === "youtube";
   const normalizedViewerSearchQuery = searchQuery.trim();
@@ -5380,34 +5371,14 @@ export function DocumentViewer({
     [onPdfContextTextChange, ocrContextText, settings.documents.ocr.autoOCR, settings.documents.ocr.autoExtractOnLoad]
   );
 
-  // EPUB speech sections: one per mounted spine item, offsets resolving to
-  // {kind:"epub", spineIndex, sectionOffset} anchors.
-  // Raw EPUB speech sections (spineIndex + text) for viewport anchor mapping.
-  const epubSpeechSectionsRawRef = useRef<Array<{ spineIndex: number; href: string; text: string }>>([]);
-  // Last PDF canonical speech pages, keyed by page number.
+  const epubSpeechSectionsRef = useRef<EpubSpeechSection[]>([]);
   const pdfSpeechPagesRef = useRef<Map<number, PdfSpeechPage>>(new Map());
 
-  const handleEpubSpeechSectionsChange = useCallback(
-    (sections: Array<{ spineIndex: number; href: string; text: string }>) => {
-      epubSpeechSectionsRawRef.current = sections;
-      setSpeechSections(
-        sections.map((section) => ({
-          key: `epub:${section.spineIndex}:${section.href}`,
-          text: section.text,
-          anchorAt: (offset: number): SourceAnchor => ({
-            kind: "epub",
-            spineIndex: section.spineIndex,
-            sectionOffset: offset,
-          }),
-          offsetForAnchor: (anchor: SourceAnchor): number | null =>
-            anchor.kind === "epub" && anchor.spineIndex === section.spineIndex
-              ? anchor.sectionOffset
-              : null,
-        })),
-      );
-    },
-    []
-  );
+  const handleEpubSpeechSectionsChange = useCallback((sections: EpubSpeechSection[]) => {
+    epubSpeechSectionsRef.current = sections;
+    setSpeechSections(sections.map((section) => section.input));
+    setEpubSectionContainers(new Map(sections.map(({ input, body }) => [input.key, body])));
+  }, []);
 
   /**
    * Resolve the live visible-viewport start anchor (D6), per reader surface.
@@ -5455,7 +5426,7 @@ export function DocumentViewer({
         // Topmost mounted section with a visible word; multi-iframe continuous
         // manager safe (document order = spine order; first hit wins).
         const container: ParentNode | null =
-          containerRef.current?.querySelector("[data-epub-viewer]") ?? highlightContainerRef.current;
+          containerRef.current?.querySelector("[data-epub-viewer]") ?? null;
         const iframes = container ? Array.from(container.querySelectorAll("iframe")) : [];
         for (const iframe of iframes) {
           const body = iframe.contentDocument?.body ?? null;
@@ -5468,29 +5439,22 @@ export function DocumentViewer({
           });
           if (!word) continue;
           const flat = flatOffsetOfWord(body, word);
-          const mapper = buildTextContentOffsetMapper(body);
-          const normOffset = mapper.flatToNorm(flat);
-          // Identify the speech section whose text matches this body.
-          const folded = foldForMatch(mapper.normalized);
-          const section = epubSpeechSectionsRawRef.current.find(
-            (sec) => foldForMatch(sec.text) === folded,
-          );
-          if (section) {
-            return { kind: "epub", spineIndex: section.spineIndex, sectionOffset: normOffset };
-          }
+          const anchor = epubSpeechSectionsRef.current.find((section) => section.body === body)?.anchorAtFlat(flat);
+          if (anchor) return anchor;
         }
         return null;
       }
 
-      if (docType === "markdown") {
-        const root = getDocumentScrollContainer();
+      if (docType === "markdown" || (readingOcr && ocrTextRoot)) {
+        const root = domSpeechRoot;
         if (!root) return null;
-        const rect = root.getBoundingClientRect();
+        const viewport = getDocumentScrollContainer() ?? containerRef.current;
+        const rect = (viewport ?? root).getBoundingClientRect();
         const word = findFirstVisibleWord(root, {
           viewport: { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right },
         });
         if (!word) return null;
-        return { kind: "text", surface: "markdown", startOffset: flatOffsetOfWord(root, word) };
+        return { kind: "text", surface: domSpeechSurface, startOffset: flatOffsetOfWord(root, word) };
       }
 
       // html article + OCR-HTML: the iframe body.
@@ -5509,41 +5473,7 @@ export function DocumentViewer({
     } catch {
       return null;
     }
-  }, [docType, pdfViewMode, pdfTextLayerRoots, pdfScrollContainer]);
-
-  // Map EPUB speech sections to their iframe bodies so spoken-word
-  // highlighting resolves inside the owning section (duplicate text in other
-  // sections can never match). Refreshed at the speech-section cadence.
-  useEffect(() => {
-    if (docType !== "epub") return;
-    const timer = setTimeout(() => {
-      const container: ParentNode | null =
-        containerRef.current?.querySelector("[data-epub-viewer]") ?? highlightContainerRef.current;
-      const iframes = container ? Array.from(container.querySelectorAll("iframe")) : [];
-      const map = new Map<string, HTMLElement>();
-      for (const iframe of iframes) {
-        const body = iframe.contentDocument?.body;
-        if (!body) continue;
-        const spineIndex = body.dataset.epubSpineIndex;
-        const href = body.dataset.epubHref;
-        if (spineIndex !== undefined && href) {
-          map.set(`epub:${spineIndex}:${href}`, body);
-          continue;
-        }
-        // Fallback: text fingerprint (pre-stamp or older EPUB.js builds).
-        const folded = foldForMatch(buildTextContentOffsetMapper(body).normalized);
-        for (const sec of epubSpeechSectionsRawRef.current) {
-          if (foldForMatch(sec.text) === folded) {
-            map.set(`epub:${sec.spineIndex}:${sec.href}`, body);
-            break;
-          }
-        }
-      }
-      setEpubSectionContainers(map);
-    }, 400);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [speechSections, docType]);
+  }, [docType, pdfViewMode, pdfTextLayerRoots, pdfScrollContainer, domSpeechRoot, domSpeechSurface, readingOcr, ocrTextRoot, getDocumentScrollContainer]);
 
   /**
    * TOC navigation settled: resolve the now-visible anchor and synchronize
@@ -5599,45 +5529,18 @@ export function DocumentViewer({
   }, []);
 
   useEffect(() => {
-    if (docType === "pdf" || docType === "epub") return;
-    if (docType === "markdown") {
-      const content = currentDocument?.content || "";
-      setReaderContextText(content.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
-      // Speech text comes from the rendered DOM so selection offsets (flattened
-      // text of the scroll container) and speech offsets share coordinates.
-      const timer = setTimeout(() => {
-        const root = getDocumentScrollContainer();
-        const domSections = extractSpeechSectionsFromDOM(root as Element | null, { key: "markdown" });
-        if (domSections.length > 0) {
-          setSpeechSections(
-            domSections.map((section: DOMSpeechSection) => buildDOMSectionInput(section, "markdown")),
-          );
-        }
-      }, 350);
-      return () => clearTimeout(timer);
-    }
-    if (docType === "html") {
-      const html = htmlContent || "";
-      setReaderContextText(html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
-      const timer = setTimeout(() => {
-        const body = iframeRef.current?.contentDocument?.body ?? null;
-        const domSections = extractSpeechSectionsFromDOM(body, { key: "html" });
-        if (domSections.length > 0) {
-          setSpeechSections(
-            domSections.map((section: DOMSpeechSection) => buildDOMSectionInput(section, "html")),
-          );
-        }
-      }, 350);
-      return () => clearTimeout(timer);
-    }
-    setReaderContextText("");
     setSpeechSections(null);
-  }, [docType, currentDocument?.content, htmlContent]);
+    epubSpeechSectionsRef.current = [];
+    setEpubSectionContainers(new Map());
+  }, [docType, documentId, readingOcr]);
 
-  // Clear stale sections when the surface kind changes.
   useEffect(() => {
-    setSpeechSections(null);
-  }, [docType, currentDocument?.id]);
+    if (!domSpeechSurface) return;
+    const sections = extractSpeechSectionsFromDOM(domSpeechRoot, { key: domSpeechSurface })
+      .map((section) => buildDOMSectionInput(section, domSpeechSurface));
+    setSpeechSections(sections);
+    setReaderContextText(sections.map((section) => section.text).join(" "));
+  }, [domSpeechSurface, domSpeechRoot, currentDocument?.content, htmlFrameLoadSequence, ocrResult, documentId]);
 
   useEffect(() => {
     if (docType !== "pdf") return;
@@ -5808,13 +5711,7 @@ export function DocumentViewer({
         probe.selectNodeContents(body);
         probe.setEnd(range.startContainer, range.startOffset);
         const flat = probe.toString().length;
-        const normOffset = buildTextContentOffsetMapper(body).flatToNorm(flat);
-        const folded = foldForMatch(buildTextContentOffsetMapper(body).normalized);
-        const section = epubSpeechSectionsRawRef.current.find(
-          (sec) => foldForMatch(sec.text) === folded,
-        );
-        if (!section) return null;
-        return { kind: "epub", spineIndex: section.spineIndex, sectionOffset: normOffset };
+        return epubSpeechSectionsRef.current.find((section) => section.body === body)?.anchorAtFlat(flat) ?? null;
       } catch {
         return null;
       }
@@ -6237,7 +6134,7 @@ export function DocumentViewer({
           data-ocr-page-number={page.pageNumber}
         >
           {showPageBreaks && (
-            <div className="ocr-page-break text-xs uppercase tracking-widest text-muted-foreground border-b border-border pb-2 mb-4">
+            <div data-tts-skip className="ocr-page-break text-xs uppercase tracking-widest text-muted-foreground border-b border-border pb-2 mb-4">
               Page {page.pageNumber}
             </div>
           )}
@@ -7525,7 +7422,7 @@ export function DocumentViewer({
     };
   }, [isHtmlViewer, viewMode, captureHtmlScrollState, handleScrollPositionChange, currentDocument?.id]);
 
-  const [markdownStudyRoot, setMarkdownStudyRoot] = useState<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (!studyRequest || studyRequest.coarse || studyRequest.signal.aborted) return;
     setViewMode("document");
@@ -8639,6 +8536,7 @@ export function DocumentViewer({
                   srcDoc={ocrHtmlForDisplay}
                   onMouseUp={handleIframeMouseUp}
                   onLoad={() => {
+                    setHtmlFrameLoadSequence((sequence) => sequence + 1);
                     const loadedFrame = iframeRef.current;
                     injectHtmlViewerStyles();
                     attachHtmlIframeContextMenuListener();
@@ -8669,7 +8567,7 @@ export function DocumentViewer({
                 }}
               >
                 <h1 className="reading-title">{currentDocument.title}</h1>
-                <div className="prose prose-sm max-w-none dark:prose-invert reading-prose">
+                <div ref={setOcrTextRoot} className="prose prose-sm max-w-none dark:prose-invert reading-prose">
                   {renderOcrPages()}
                 </div>
               </div>
@@ -8681,10 +8579,7 @@ export function DocumentViewer({
             fileData={fileData}
             fileUrl={pdfUrl}
             useNativeRange={useNativePdfRange}
-            onTextLayerRootsChange={(roots, container) => {
-              setPdfTextLayerRoots(roots);
-              setPdfScrollContainer(container);
-            }}
+            onTextLayerRootsChange={handlePdfTextLayersChange}
             onCanonicalPagesChange={setPdfCanonicalPages}
             onVimRuntimeChange={setPdfVimRuntime}
             onSelectionContextInvalidated={
@@ -9558,11 +9453,8 @@ export function DocumentViewer({
                   : null,
             }}
             onChunkChange={handleTTSChunkChange}
-            highlightEnabled={ttsHighlightSpokenWord}
-            chunkLevelHighlight={pdfChunkLevelHighlight}
-            onHighlightToggle={() => setTtsHighlightSpokenWord(!ttsHighlightSpokenWord)}
-            highlightContainerRef={highlightContainerRef}
-            iframeWindow={epubIframeWindow}
+            chunkLevelHighlight={!readingOcr && pdfChunkLevelHighlight}
+            highlightContainer={highlightContainer}
             className={cn(
               "absolute z-40",
               embedded ? "bottom-3 left-3 right-3" : "bottom-4 left-1/2 -translate-x-1/2"

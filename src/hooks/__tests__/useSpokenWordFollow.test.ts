@@ -441,4 +441,56 @@ describe("useSpokenWordFollow", () => {
     });
     expect(container.scrollTo).not.toHaveBeenCalled();
   });
+
+  it("translates iframe span rect into outer scroll container viewport coordinates", async () => {
+    const epubViewer = document.createElement("div");
+    epubViewer.setAttribute("data-epub-viewer", "true");
+    epubViewer.style.overflowY = "auto";
+    Object.defineProperty(epubViewer, "clientHeight", { value: 600, configurable: true });
+    Object.defineProperty(epubViewer, "scrollHeight", { value: 16000, configurable: true });
+    epubViewer.scrollTop = 7500;
+    epubViewer.getBoundingClientRect = () =>
+      ({ top: 64, bottom: 664, left: 0, right: 800, width: 800, height: 600 }) as DOMRect;
+    epubViewer.scrollTo = vi.fn() as unknown as typeof epubViewer.scrollTo;
+
+    const iframe = document.createElement("iframe");
+    // In epub.js continuous-scrolled mode, the iframe is positioned relative
+    // to the outer viewport (scrolled up by 7500px -> top = -7436).
+    iframe.getBoundingClientRect = () =>
+      ({ top: -7436, bottom: 7564, left: 0, right: 800, width: 800, height: 15000 }) as DOMRect;
+    epubViewer.appendChild(iframe);
+    document.body.appendChild(epubViewer);
+
+    const iframeDoc = iframe.contentDocument!;
+    iframeDoc.open();
+    iframeDoc.write("<html><body></body></html>");
+    iframeDoc.close();
+    const span = iframeDoc.createElement("span");
+    span.className = "tts-word-highlight";
+    // Inside the tall iframe, the span is at y=8000 (which is 564px from outer viewport top).
+    span.getBoundingClientRect = () =>
+      ({ top: 8000, bottom: 8020, left: 20, right: 80, width: 60, height: 20 }) as DOMRect;
+    iframeDoc.body.appendChild(span);
+
+    renderHook(() =>
+      useSpokenWordFollow({
+        enabled: true,
+        active: true,
+        wordKey: "10:3",
+        containers: [iframeDoc.body],
+      }),
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+
+    // relativeTop = (8000 + (-7436)) - 64 + 7500 = 8000
+    // targetScrollTop = 8000 - 600 * 0.28 + 10 = 7842
+    expect(epubViewer.scrollTo).toHaveBeenCalledTimes(1);
+    const call = (epubViewer.scrollTo as ReturnType<typeof vi.fn>).mock.calls[0][0] as ScrollToOptions;
+    expect(call.top).toBeCloseTo(7842, 0);
+
+    epubViewer.remove();
+  });
 });

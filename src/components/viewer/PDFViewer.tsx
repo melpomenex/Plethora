@@ -116,14 +116,9 @@ function buildPageWordTable(
     if (blockStart < 0) continue;
     searchFrom = blockStart + text.length;
     const ids = block.wordIds ?? [];
-    const re = /\S+/g;
-    let match: RegExpExecArray | null;
-    let i = 0;
-    while ((match = re.exec(text)) !== null) {
-      const id = ids[i];
-      if (id) words.push({ offset: blockStart + match.index, wordId: id });
-      i += 1;
-    }
+    const matches = [...text.matchAll(/\S+/g)];
+    if (ids.length !== matches.length) continue;
+    matches.forEach((match, i) => words.push({ offset: blockStart + match.index, wordId: ids[i] }));
   }
   words.sort((a, b) => a.offset - b.offset);
   return words;
@@ -892,7 +887,7 @@ export function PDFViewer({
     if (scrollContainerRef.current) {
       notifyTextLayersChange();
     }
-  }, [pdf, notifyTextLayersChange]);
+  }, [pdf, mobilePdfMode, reflowDocument, canonicalPages, notifyTextLayersChange]);
   const [textSelectionCapability, setTextSelectionCapability] = useState<PdfTextSelectionCapability>(() =>
     derivePdfTextSelectionCapability(pageTextSelectionAvailabilityRef.current, 0, pageNumber),
   );

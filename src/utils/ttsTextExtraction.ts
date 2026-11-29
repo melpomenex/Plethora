@@ -6,7 +6,6 @@
  */
 
 import {
-  normalizeSectionText,
   packWordStream,
   type PackUnit,
   type SourceAnchor,
@@ -570,7 +569,8 @@ export function extractSpeechSectionsFromDOM(
     let hidden = false;
     try {
       const win = el.ownerDocument?.defaultView;
-      hidden = !!win && win.getComputedStyle(el).display === "none";
+      hidden = (el !== root && !!el.parentElement && isHidden(el.parentElement)) ||
+        (!!win && win.getComputedStyle(el).display === "none");
     } catch {
       hidden = false;
     }
@@ -578,8 +578,9 @@ export function extractSpeechSectionsFromDOM(
     return hidden;
   };
 
-  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) => (node.textContent && node.textContent.length > 0 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
+  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) => node.nodeType === Node.TEXT_NODE || node.nodeName === "BR"
+      ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
   });
 
   // Stream every text node in tree order; skipped nodes still advance the
@@ -588,8 +589,9 @@ export function extractSpeechSectionsFromDOM(
   let flatOffset = 0;
   let current = walker.nextNode();
   while (current) {
-    const value = current.textContent ?? "";
-    const parent = current.parentElement;
+    const isBreak = current.nodeName === "BR";
+    const value = isBreak ? " " : current.textContent ?? "";
+    const parent = isBreak ? current as Element : current.parentElement;
     let skip = false;
     if (parent) {
       if (parent.closest(SKIP_SELECTOR)) skip = true;
@@ -597,7 +599,7 @@ export function extractSpeechSectionsFromDOM(
       else if (checkComputedStyle && isHidden(parent)) skip = true;
     }
     if (!skip) accepted.push({ value, flatStart: flatOffset, parent });
-    flatOffset += value.length;
+    if (!isBreak) flatOffset += value.length;
     current = walker.nextNode();
   }
 
@@ -708,6 +710,7 @@ export function buildDOMSectionInput(
   return {
     key: section.key,
     text: section.text,
+    plainText: true,
     anchorAt: (normOffset) => {
       if (wordTable.length === 0) return null;
       const i = findWordByNorm(normOffset);
@@ -741,6 +744,36 @@ export interface PdfSpeechPageLike {
   words: Array<{ offset: number; wordId: string }>;
 }
 
+/** Bind a mounted EPUB spine item to the same DOM offsets used for narration. */
+export function buildEpubSpeechSection(body: HTMLElement, spineIndex: number, href: string) {
+  const [section] = extractSpeechSectionsFromDOM(body, { key: `epub:${spineIndex}:${href}` });
+  const dom = buildDOMSectionInput(section, "epub");
+  const input: SpeechSectionInput = {
+    key: section.key,
+    text: section.text,
+    plainText: true,
+    anchorAt(offset) {
+      const flat = dom.anchorAt?.(offset);
+      return {
+        kind: "epub", spineIndex, sectionOffset: offset,
+        flatOffset: flat?.kind === "text" ? flat.startOffset : undefined,
+      };
+    },
+    offsetForAnchor: (anchor) =>
+      anchor.kind === "epub" && anchor.spineIndex === spineIndex ? anchor.sectionOffset : null,
+  };
+  return {
+    body,
+    input,
+    anchorAtFlat(flat: number): SourceAnchor | null {
+      const offset = dom.offsetForAnchor?.({ kind: "text", surface: "epub", startOffset: flat });
+      return offset == null ? null : { kind: "epub", spineIndex, sectionOffset: offset };
+    },
+  };
+}
+
+export type EpubSpeechSection = ReturnType<typeof buildEpubSpeechSection>;
+
 /**
  * Build a speech-index section for one canonical PDF page: the page's emitted
  * body text plus its offset→wordId table, mapping normalized speech offsets
@@ -749,13 +782,19 @@ export interface PdfSpeechPageLike {
  * index's own word stream.
  */
 export function buildPdfSpeechPageInput(page: PdfSpeechPageLike): SpeechSectionInput {
-  const normalized = normalizeSectionText(page.text);
+  const idsByRawOffset = new Map(page.words.map(({ offset, wordId }) => [offset, wordId]));
   const wordStarts: number[] = [];
-  const re = /\S+/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(normalized)) !== null) wordStarts.push(m.index);
+  const ids: Array<string | undefined> = [];
+  const offsetsById = new Map<string, number>();
+  let normOffset = 0;
+  for (const match of page.text.matchAll(/\S+/g)) {
+    const id = idsByRawOffset.get(match.index);
+    wordStarts.push(normOffset);
+    ids.push(id);
+    if (id) offsetsById.set(id, normOffset);
+    normOffset += match[0].length + 1;
+  }
 
-  const table = page.words;
   const findWord = (normOffset: number): number => {
     let lo = 0;
     let hi = wordStarts.length - 1;
@@ -770,21 +809,19 @@ export function buildPdfSpeechPageInput(page: PdfSpeechPageLike): SpeechSectionI
   return {
     key: `page:${page.pageNumber}`,
     text: page.text,
+    plainText: true,
     anchorAt: (normOffset) => {
       if (wordStarts.length === 0) return null;
       const i = findWord(normOffset);
-      const entry = table[i];
-      if (entry) {
-        return { kind: "pdf-word", wordId: entry.wordId };
+      const wordId = ids[i];
+      if (wordId) {
+        return { kind: "pdf-word", wordId };
       }
       return { kind: "page", pageNumber: page.pageNumber, pageOffset: normOffset };
     },
     offsetForAnchor: (anchor) => {
       if (anchor.kind === "pdf-word") {
-        const idx = table.findIndex((e) => e.wordId === anchor.wordId);
-        if (idx < 0) return null;
-        const wordIdx = Math.min(idx, wordStarts.length - 1);
-        return wordStarts[wordIdx] ?? null;
+        return offsetsById.get(anchor.wordId) ?? null;
       }
       if (anchor.kind === "page" && anchor.pageNumber === page.pageNumber) {
         // Resolve to the first word at/after the page offset.

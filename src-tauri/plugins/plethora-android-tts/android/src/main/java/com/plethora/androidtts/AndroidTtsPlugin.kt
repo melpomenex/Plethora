@@ -770,9 +770,7 @@ class AndroidTtsPlugin(private val activity: Activity) : Plugin(activity) {
         val sampleRate = engine.sampleRate().takeIf { it > 0 } ?: 24000
         for ((index, sentence) in sentences.withIndex()) {
             if (stopFlag.get() || speechRequest.get() != requestEpoch) break
-            // Emit sentence-position for highlighting just before playing.
-            emitSentencePosition(utteranceId, index, sentence)
-            emitPlaybackState(PlaybackState.PLAYING)
+            var firstSamples = true
 
             val ok = try {
                 engine.synthesize(sentence, sid, rate) { samples ->
@@ -782,6 +780,11 @@ class AndroidTtsPlugin(private val activity: Activity) : Plugin(activity) {
                     if (track == null || stopFlag.get()) return@synthesize false
                     if (paused.get()) blockUntilResumed()
                     if (stopFlag.get()) return@synthesize false
+                    if (firstSamples && samples.isNotEmpty()) {
+                        emitSentencePosition(utteranceId, index, sentence)
+                        emitPlaybackState(PlaybackState.PLAYING)
+                        firstSamples = false
+                    }
                     track.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
                     !stopFlag.get()
                 }

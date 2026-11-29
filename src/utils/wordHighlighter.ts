@@ -30,8 +30,6 @@ interface IndexedText {
   /** Every distinct Text node backing `chars`, for connectivity validation. */
   nodes: Text[];
   normalizedText: string;
-  /** Normalized-text start offset of each word, in order. */
-  wordNormStarts: number[];
 }
 
 export class WordHighlighter {
@@ -39,7 +37,7 @@ export class WordHighlighter {
   private enabled = false;
   private useChunkLevel = false;
   private styleElement: HTMLStyleElement | null = null;
-  private previousRanges: HighlightRange[] = [];
+  private marks: HTMLElement[] = [];
   private cachedIndexedText: IndexedText | null = null;
   private cachedSignature: string | null = null;
   private cachedCharOffset = new Map<string, number>();
@@ -94,7 +92,6 @@ export class WordHighlighter {
     }
 
     this.applyHighlights(ranges, HIGHLIGHT_CLASS);
-    this.previousRanges = ranges;
   }
 
   /**
@@ -108,69 +105,78 @@ export class WordHighlighter {
   highlightAnchoredWord(chunk: TTSChunk, wordIndex: number, approximate = false): boolean {
     if (!this.enabled || !this.container) return false;
     const word = chunk.words[wordIndex];
-    if (!word) return false;
     this.clear();
+    if (!word) return false;
 
-    if (word.anchor?.kind === "pdf-word") {
-      const el = this.container.querySelector(
-        `[data-w="${CSS.escape(word.anchor.wordId)}"]`
-      );
-      if (el) {
-        const textNode = this.firstTextNode(el);
-        if (textNode) {
-          const ranges = [{ node: textNode, startOffset: 0, endOffset: textNode.textContent?.length ?? 0 }];
-          this.applyHighlights(ranges, approximate ? APPROX_HIGHLIGHT_CLASS : HIGHLIGHT_CLASS);
-          this.previousRanges = ranges;
-          return true;
+    const className = approximate ? APPROX_HIGHLIGHT_CLASS : HIGHLIGHT_CLASS;
+    const anchor = word.anchor;
+    const flatOffset = anchor?.kind === "text" ? anchor.startOffset
+      : anchor?.kind === "epub" ? anchor.flatOffset : undefined;
+    if (flatOffset !== undefined) {
+      const ranges = this.rangesAtTextOffset(flatOffset, word.text);
+      if (ranges.length) {
+        this.applyHighlights(ranges, className);
+        return true;
+      }
+    }
+
+    if (anchor?.kind === "pdf-word") {
+      const el = this.container.querySelector(`[data-w="${CSS.escape(anchor.wordId)}"]`);
+      if (el && foldForMatch(el.textContent ?? "") === foldForMatch(word.text)) {
+        const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const ranges: HighlightRange[] = [];
+        while (walker.nextNode()) {
+          ranges.push({ node: walker.currentNode, startOffset: 0, endOffset: walker.currentNode.textContent!.length });
         }
+        this.applyHighlights(ranges, className);
+        return true;
       }
     }
 
     const indexed = this.getIndexedText();
-    // The word's section-normalized offset maps to an exact word ordinal in
-    // this container when the instance covers that section.
-    const ordinal = this.ordinalForSectionOffset(indexed, word.sectionOffset);
-    if (ordinal !== null) {
-      const normStart = indexed.wordNormStarts[ordinal];
-      const normEnd =
-        ordinal + 1 < indexed.wordNormStarts.length
-          ? indexed.wordNormStarts[ordinal + 1] - 1
-          : indexed.normalizedText.length;
-      const target = indexed.normalizedText.slice(normStart, normEnd);
-      if (foldForMatch(target) === foldForMatch(word.text)) {
-        const ranges = this.rangesForNormalizedSpan(indexed, normStart, normEnd);
-        if (ranges.length > 0) {
-          this.applyHighlights(ranges, approximate ? APPROX_HIGHLIGHT_CLASS : HIGHLIGHT_CLASS);
-          this.previousRanges = ranges;
-          return true;
-        }
-      }
+    const sectionWords = chunk.words.filter((entry) => entry.sectionKey === word.sectionKey);
+    const passage = sectionWords.length === chunk.words.length ? chunk.text : sectionWords.map((entry) => entry.text).join(" ");
+    const sectionStart = sectionWords[0].sectionOffset - sectionWords[0].normStart;
+    const first = sectionWords[0];
+    // A hand-built/sliced chunk may omit preceding words. The offsets still
+    // identify its position in this section.
+    const passageOffset = sectionWords.length === chunk.words.length ? sectionStart : first.sectionOffset;
+    const relativeWordOffset = word.sectionOffset - passageOffset;
+    let start = passageOffset;
+    if (!indexed.normalizedText.startsWith(passage, start)) {
+      // Fixed PDFs can include a header omitted from the spoken reading order.
+      // Relocate only when the entire passage is unique on this page.
+      start = indexed.normalizedText.indexOf(passage);
+      if (start < 0 || indexed.normalizedText.lastIndexOf(passage) !== start) return false;
     }
-
-    // Resolution failure → constrained chunk-level fallback (graceful).
-    // The container was already cleared at the top of this call, so apply
-    // directly — no second clear pass.
-    this.applyChunkHighlight(chunk.text);
+    const wordStart = start + relativeWordOffset;
+    if (flatOffset === undefined && indexed.normalizedText.slice(wordStart, wordStart + word.text.length) === word.text) {
+      this.applyHighlights(this.rangesForNormalizedSpan(indexed, wordStart, wordStart + word.text.length), className);
+      return true;
+    }
+    this.applyHighlights(this.rangesForNormalizedSpan(indexed, start, start + passage.length), CHUNK_HIGHLIGHT_CLASS);
     return false;
   }
 
-  private firstTextNode(el: Element): Text | null {
-    const walker = el.ownerDocument?.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
-    const node = walker?.nextNode() ?? null;
-    return (node as Text) ?? null;
-  }
-
-  private ordinalForSectionOffset(indexed: IndexedText, sectionOffset: number): number | null {
-    const starts = indexed.wordNormStarts;
-    if (starts.length === 0) return null;
-    let lo = 0;
-    let hi = starts.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (starts[mid] <= sectionOffset) lo = mid;
-      else hi = mid - 1;
+  /** DOM speech anchors count every UTF-16 code unit, including skipped chrome. */
+  private rangesAtTextOffset(start: number, word: string): HighlightRange[] {
+    const root = this.container!;
+    const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const ranges: HighlightRange[] = [];
+    const end = start + word.length;
+    let offset = 0;
+    let text = "";
+    while (offset < end && walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      const from = Math.max(0, start - offset);
+      const to = Math.min(node.length, end - offset);
+      if (from < to) {
+        ranges.push({ node, startOffset: from, endOffset: to });
+        text += node.data.slice(from, to);
+      }
+      offset += node.length;
     }
-    return lo;
+    return text === word ? ranges : [];
   }
 
   private rangesForNormalizedSpan(
@@ -207,20 +213,18 @@ export class WordHighlighter {
   private applyChunkHighlight(chunkText: string): void {
     const ranges = this.findTextRanges(chunkText, 0, chunkText.length);
     this.applyHighlights(ranges, CHUNK_HIGHLIGHT_CLASS);
-    this.previousRanges = ranges;
   }
 
   clear(): void {
     if (!this.container) return;
-    const doc = this.container.ownerDocument || document;
-    this.container.querySelectorAll(`.${HIGHLIGHT_CLASS}, .${CHUNK_HIGHLIGHT_CLASS}`).forEach((el) => {
+    for (const el of this.marks) {
       const parent = el.parentNode;
       if (parent) {
-        parent.replaceChild(doc.createTextNode(el.textContent || ""), el);
+        el.replaceWith(...Array.from(el.childNodes));
         parent.normalize();
       }
-    });
-    this.previousRanges = [];
+    }
+    this.marks = [];
     // Replacing spans with text nodes + normalize() destroys Text-node
     // identity; the cached index must never survive a clear.
     this.cachedIndexedText = null;
@@ -236,6 +240,7 @@ export class WordHighlighter {
     if (this.styleElement?.parentNode) {
       this.styleElement.parentNode.removeChild(this.styleElement);
     }
+    this.styleElement = null;
   }
 
   private getCharOffsetForWord(text: string, wordIndex: number): number {
@@ -279,6 +284,7 @@ export class WordHighlighter {
       // block elements. Skipping them glues adjacent blocks' text together
       // ("charlie"+"second" → "charliesecond") and breaks anchored offset
       // matching against the speech index, which preserves those spaces.
+      if (this.container?.hasAttribute("data-pdf-reflow-page") && node.parentElement?.closest('button, [aria-hidden="true"], [role="status"], [role="alert"]')) continue;
       if (node.textContent && node.textContent.length > 0) {
         textNodes.push(node);
       }
@@ -301,27 +307,7 @@ export class WordHighlighter {
 
     const targetStart = searchStart + normalizedStartChar;
     const targetEnd = searchStart + Math.min(normalizedEndChar, normalizedSearchText.length);
-    const matchingChars = indexedText.chars.filter(
-      (entry) => entry.normalizedIndex >= targetStart && entry.normalizedIndex < targetEnd
-    );
-    if (matchingChars.length === 0) return [];
-
-    const rangesByNode = new Map<Text, { startOffset: number; endOffset: number }>();
-    for (const entry of matchingChars) {
-      const existing = rangesByNode.get(entry.node);
-      if (!existing) {
-        rangesByNode.set(entry.node, { startOffset: entry.offset, endOffset: entry.offset + 1 });
-      } else {
-        existing.startOffset = Math.min(existing.startOffset, entry.offset);
-        existing.endOffset = Math.max(existing.endOffset, entry.offset + 1);
-      }
-    }
-
-    return Array.from(rangesByNode.entries()).map(([node, range]) => ({
-      node,
-      startOffset: range.startOffset,
-      endOffset: range.endOffset,
-    }));
+    return this.rangesForNormalizedSpan(indexedText, targetStart, targetEnd);
   }
 
   private findRelevantOffset(fullText: string, searchText: string): number {
@@ -352,9 +338,18 @@ export class WordHighlighter {
     const chars: IndexedTextChar[] = [];
     let normalizedText = "";
     let pendingSpace: IndexedTextChar | null = null;
-    const wordNormStarts: number[] = [];
 
+    const itemSelector = this.container?.classList.contains("textLayer") ? 'span[role="presentation"]'
+      : this.container?.hasAttribute("data-pdf-reflow-page") ? "[data-pdf-reflow-block]" : null;
+    let previousItem: Element | null = null;
     for (const node of textNodes) {
+      // PDF.js positions each text item independently. Its extracted speech
+      // text inserts a space between items even when the DOM contains none.
+      if (itemSelector) {
+        const item = node.parentElement?.closest(itemSelector) ?? node.parentElement;
+        if (previousItem && item !== previousItem && normalizedText && !normalizedText.endsWith(" ") && !pendingSpace) normalizedText += " ";
+        previousItem = item;
+      }
       const value = node.textContent || "";
       for (let offset = 0; offset < value.length; offset++) {
         const char = value[offset];
@@ -369,9 +364,6 @@ export class WordHighlighter {
           normalizedText += " ";
           pendingSpace = null;
         }
-        if (normalizedText.length === 0 || normalizedText.endsWith(" ")) {
-          wordNormStarts.push(normalizedText.length);
-        }
 
         chars.push({ node, offset, normalizedIndex: normalizedText.length });
         normalizedText += char;
@@ -379,7 +371,7 @@ export class WordHighlighter {
       }
     }
 
-    return { chars, nodes: textNodes, normalizedText: normalizedText.trim(), wordNormStarts };
+    return { chars, nodes: textNodes, normalizedText: normalizedText.trim() };
   }
 
   private applyHighlights(ranges: HighlightRange[], className: string): void {
@@ -387,7 +379,7 @@ export class WordHighlighter {
     for (const range of ranges) {
       try {
         const doc = range.node.ownerDocument || this.container?.ownerDocument || document;
-        const span = doc.createElement("span");
+        const span = doc.createElement(this.container?.classList.contains("textLayer") ? "mark" : "span");
         span.className = className;
         const textNode = range.node;
         const parent = textNode.parentNode;
@@ -406,6 +398,7 @@ export class WordHighlighter {
         if (after) fragment.appendChild(doc.createTextNode(after));
 
         parent.replaceChild(fragment, textNode);
+        this.marks.push(span);
         mutated = true;
       } catch (err) {
         console.warn("WordHighlighter: Failed to apply highlight", err);
@@ -429,17 +422,18 @@ export class WordHighlighter {
     // highlight is never conveyed solely by animation.
     this.styleElement.textContent = `
       .${HIGHLIGHT_CLASS} {
-        background-color: color-mix(in srgb, var(--primary, #3b82f6) 22%, transparent) !important;
-        color: var(--primary-foreground, inherit);
+        background-color: color-mix(in srgb, var(--color-primary, #3b82f6) 22%, transparent) !important;
+        color: inherit;
         border-radius: 2px !important;
-        box-shadow: inset 0 -2px 0 0 color-mix(in srgb, var(--primary, #3b82f6) 55%, transparent);
+        box-shadow: inset 0 -2px 0 0 color-mix(in srgb, var(--color-primary, #3b82f6) 55%, transparent);
       }
+      .textLayer mark.${HIGHLIGHT_CLASS}, .textLayer mark.${CHUNK_HIGHLIGHT_CLASS} { color: transparent; }
       .tts-word-highlight--approx {
-        background-color: color-mix(in srgb, var(--primary, #3b82f6) 12%, transparent) !important;
-        box-shadow: inset 0 -1px 0 0 color-mix(in srgb, var(--primary, #3b82f6) 30%, transparent);
+        background-color: color-mix(in srgb, var(--color-primary, #3b82f6) 12%, transparent) !important;
+        box-shadow: inset 0 -1px 0 0 color-mix(in srgb, var(--color-primary, #3b82f6) 30%, transparent);
       }
       .${CHUNK_HIGHLIGHT_CLASS} {
-        background-color: color-mix(in srgb, var(--primary, #3b82f6) 8%, transparent) !important;
+        background-color: color-mix(in srgb, var(--color-primary, #3b82f6) 8%, transparent) !important;
         border-radius: 2px !important;
         box-shadow: none;
       }
@@ -451,7 +445,7 @@ export class WordHighlighter {
       }
       @media (prefers-color-scheme: dark) {
         :root:not([data-display-mode="eink"]) .${HIGHLIGHT_CLASS} {
-          background-color: color-mix(in srgb, var(--primary, #60a5fa) 30%, transparent) !important;
+          background-color: color-mix(in srgb, var(--color-primary, #60a5fa) 30%, transparent) !important;
         }
       }
     `;

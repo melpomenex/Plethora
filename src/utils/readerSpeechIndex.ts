@@ -22,7 +22,7 @@ export const CHUNK_MAX = 700;
 const PAGE_MARKER_RE = /<page number="(\d+)"\s*\/?>/g;
 
 export type SourceAnchor =
-  | { kind: "epub"; spineIndex: number; sectionOffset: number }
+  | { kind: "epub"; spineIndex: number; sectionOffset: number; flatOffset?: number }
   | { kind: "pdf-word"; wordId: string }
   | { kind: "pdf-token"; tokenId: string }
   | { kind: "text"; surface: string; startOffset: number }
@@ -34,6 +34,8 @@ export interface SpeechWord {
   /** Char span of the word within its chunk's `text` (for engine boundary mapping). */
   normStart: number;
   normEnd: number;
+  /** Owning section when a synthesis chunk crosses a page or spine boundary. */
+  sectionKey?: string;
   /** Char offset of the word's start within its section's normalized text. */
   sectionOffset: number;
 }
@@ -43,6 +45,8 @@ export interface SpeechSectionInput {
   key: string;
   /** Extraction-cleaned text of the section (may contain `<page number/>` markers). */
   text: string;
+  /** The reader already rendered markup, so angle brackets are literal text. */
+  plainText?: boolean;
   /** Word → document anchor (lazy CFI resolution, page tables, text offsets). May be absent. */
   anchorAt?: (offset: number) => SourceAnchor | null;
   /** Anchor → offset in this section's normalized text, for anchors this section owns. */
@@ -72,8 +76,7 @@ interface SectionBuild {
   docStart: number;
   /** page number → offset of the page's first char within `text`. */
   pageOffsets: Map<number, number>;
-  /** First global word index belonging to this section (filled during packing). */
-  firstWordIndex: number;
+
 }
 
 interface WordEntry {
@@ -285,21 +288,23 @@ export class ReaderSpeechIndex {
     // 1. Normalize each section, strip markers, concatenate into doc text.
     let docText = "";
     for (const input of sections) {
-      const stripped = stripPageMarkers(input.text ?? "");
+      const stripped = input.plainText
+        ? { text: normalizeWhitespace(input.text), pageOffsets: new Map<number, number>() }
+        : stripPageMarkers(input.text ?? "");
       const sectionIdx = this.sections.length;
+      if (stripped.text && docText) docText += " ";
       const build: SectionBuild = {
         input,
         text: stripped.text,
         docStart: docText.length,
         pageOffsets: stripped.pageOffsets,
-        firstWordIndex: 0,
       };
       this.sections.push(build);
       this.sectionDocStarts.push(docText.length);
       for (const page of stripped.pageOffsets.keys()) {
         this.pageSections.set(page, sectionIdx);
       }
-      if (stripped.text) docText += (docText ? " " : "") + stripped.text;
+      docText += stripped.text;
     }
     this.totalChars = Math.max(1, docText.length);
 
@@ -331,16 +336,11 @@ export class ReaderSpeechIndex {
         anchor,
       });
     }
-    this.sectionWordStarts = this.sections.map(() => 0);
-    for (let w = 0; w < this.words.length; w++) {
-      const section = this.words[w].sectionIdx;
-      if (w === 0 || this.words[w - 1].sectionIdx !== section) {
-        this.sections[section].firstWordIndex = w;
-      }
+    let firstWord = 0;
+    for (let i = 0; i < this.sections.length; i++) {
+      this.sectionWordStarts.push(firstWord);
+      while (this.words[firstWord]?.sectionIdx === i) firstWord++;
     }
-    this.sections.forEach((s, i) => {
-      this.sectionWordStarts[i] = s.firstWordIndex;
-    });
 
     if (this.words.length === 0) return;
 
@@ -379,6 +379,7 @@ export class ReaderSpeechIndex {
         normStart: word.docStart - range.start,
         normEnd: word.docEnd - range.start,
         sectionOffset: word.sectionOffset,
+        sectionKey: this.sections[word.sectionIdx].input.key,
       }));
       const firstWord = this.wordsInRange(range.start, range.end)[0];
       const sectionIdx = firstWord ? firstWord.sectionIdx : this.sectionForDocOffset(range.start);

@@ -46,35 +46,28 @@ export interface SpokenWordFollowController {
   reCenter: () => void;
 }
 
+function resolveEnclosingIframe(win: Window): HTMLIFrameElement | null {
+  try {
+    const frameEl = win.frameElement;
+    if (frameEl instanceof HTMLIFrameElement) return frameEl;
+  } catch {
+    // Fall through to document scan.
+  }
+  try {
+    for (const frame of Array.from(document.querySelectorAll("iframe"))) {
+      // contentWindow is null for unmounted/removed frames; identity
+      // comparison never touches cross-origin internals.
+      if (frame.contentWindow === win) return frame;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function findScrollableContainer(el: HTMLElement): HTMLElement | null {
   let current: HTMLElement | null = el;
-  // Cross the iframe boundary first when the element lives inside one.
-  for (let depth = 0; current && depth < 6; depth += 1) {
-    const doc = current.ownerDocument;
-    const win = doc?.defaultView ?? null;
-    if (win && win !== window && !win.closed) {
-      let iframe: HTMLIFrameElement | null = null;
-      try {
-        for (const frame of Array.from(document.querySelectorAll("iframe"))) {
-          // contentWindow is null for unmounted/removed frames; identity
-          // comparison never touches cross-origin internals.
-          const frameWin = frame.contentWindow;
-          if (frameWin && frameWin === win) {
-            iframe = frame;
-            break;
-          }
-        }
-      } catch {
-        iframe = null;
-      }
-      if (!iframe) return null;
-      current = iframe;
-      continue;
-    }
-    break;
-  }
-
-  while (current) {
+  for (let depth = 0; current && depth < 32; depth += 1) {
     try {
       if (
         current.hasAttribute("data-document-scroll-container") ||
@@ -82,18 +75,59 @@ function findScrollableContainer(el: HTMLElement): HTMLElement | null {
       ) {
         return current;
       }
-      const style = current.ownerDocument?.defaultView?.getComputedStyle(current);
+      const doc = current.ownerDocument;
+      const win = doc?.defaultView ?? null;
+      const style = win?.getComputedStyle(current);
       const overflowY = style?.overflowY;
       if ((overflowY === "auto" || overflowY === "scroll") && current.scrollHeight > current.clientHeight) {
         return current;
+      }
+      if (current.parentElement) {
+        current = current.parentElement;
+        continue;
+      }
+      if (win && win !== window && !win.closed) {
+        const scrollingEl = doc?.scrollingElement as HTMLElement | null;
+        if (scrollingEl && scrollingEl.scrollHeight > scrollingEl.clientHeight) {
+          return scrollingEl;
+        }
+        const iframe = resolveEnclosingIframe(win);
+        if (!iframe) return null;
+        current = iframe.parentElement;
+        continue;
       }
     } catch {
       // Detached mid-traversal (unmounted frame/view): abort this cycle.
       return null;
     }
-    current = current.parentElement;
+    current = null;
   }
   return null;
+}
+
+/**
+ * Translate `el`'s viewport rect into `container.ownerDocument`'s viewport
+ * coordinates by adding enclosing iframe offsets (e.g. EPUB continuous scroll).
+ */
+function getElementRectInContainerViewport(el: HTMLElement, container: HTMLElement): DOMRect {
+  let rect = el.getBoundingClientRect();
+  const targetDoc = container.ownerDocument;
+  let doc = el.ownerDocument;
+  for (let depth = 0; doc && doc !== targetDoc && depth < 6; depth += 1) {
+    const win = doc.defaultView;
+    if (!win || win === window || win.closed) break;
+    const iframe = resolveEnclosingIframe(win);
+    if (!iframe) break;
+    const frameRect = iframe.getBoundingClientRect();
+    rect = new DOMRect(
+      rect.left + frameRect.left,
+      rect.top + frameRect.top,
+      rect.width,
+      rect.height,
+    );
+    doc = iframe.ownerDocument;
+  }
+  return rect;
 }
 
 export function useSpokenWordFollow(options: UseSpokenWordFollowOptions): SpokenWordFollowController {
@@ -143,7 +177,7 @@ export function useSpokenWordFollow(options: UseSpokenWordFollowOptions): Spoken
       if (container.clientHeight <= 0) return;
 
       const containerRect = container.getBoundingClientRect();
-      const spanRect = span.getBoundingClientRect();
+      const spanRect = getElementRectInContainerViewport(span, container);
       // Zero-dimension or non-finite geometry would produce NaN offsets.
       if (
         containerRect.height <= 0 ||

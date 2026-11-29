@@ -14,7 +14,7 @@ import {
   packWordStream,
   selectionContextToTTSAnchor,
 } from "../readerSpeechIndex";
-import { buildDOMSectionInput, extractSpeechSectionsFromDOM } from "../ttsTextExtraction";
+import { buildDOMSectionInput, buildPdfSpeechPageInput, extractSpeechSectionsFromDOM } from "../ttsTextExtraction";
 
 /** Reimplementation of the legacy ReaderTTSControls.buildChunks chunker. */
 function legacyBuildChunks(text: string, maxChunkSize = 700, target = 420): string[] {
@@ -154,6 +154,20 @@ describe("word/anchor round-trips", () => {
     expect(pos2).not.toBeNull();
     const w = index.chunks[pos2!.chunkIndex].words[pos2!.wordIndex];
     expect(["starts", "here.", "Second"]).toContain(w.text);
+  });
+
+  it("maps sparse PDF word IDs by their source offsets across sections", () => {
+    const page = buildPdfSpeechPageInput({
+      pageNumber: 2,
+      text: "An unanchored caption.\n\nI see.",
+      words: [{ offset: "An unanchored caption.\n\n".length, wordId: "p2:w9" }],
+    });
+    const index = new ReaderSpeechIndex([{ key: "intro", text: "One." }, page]);
+    const words = index.chunks.flatMap((chunk) => chunk.words).filter((word) => word.sectionKey === "page:2");
+    expect(words[0].anchor).toEqual({ kind: "page", pageNumber: 2, pageOffset: 0 });
+    expect(words.find((word) => word.text === "I")?.anchor).toEqual({ kind: "pdf-word", wordId: "p2:w9" });
+    const pos = index.locate({ kind: "pdf-word", wordId: "p2:w9" })!;
+    expect(index.chunks[pos.chunkIndex].words[pos.wordIndex].text).toBe("I");
   });
 
   it("locate returns null for unknown anchors", () => {

@@ -1,3 +1,4 @@
+import { buildEpubSpeechSection, type EpubSpeechSection } from "../../utils/ttsTextExtraction";
 import { useSessionCheckpoint } from "../../lib/learning-runtime/useSessionSurface";
 import { useResolvedThemeAppearance } from '../../themes/appearanceContext';
 import { paperReaderCss } from '../../themes/paperMaterialCss';
@@ -614,7 +615,7 @@ interface EPUBViewerProps {
    * (body.textContent, whitespace-trimmed) and `spineIndex`/`href` identify
    * the section so speech offsets resolve to EPUB anchors.
    */
-  onSpeechSectionsChange?: (sections: Array<{ spineIndex: number; href: string; text: string }>) => void;
+  onSpeechSectionsChange?: (sections: EpubSpeechSection[]) => void;
   /** Full-spine speech text for alignment features that need the whole book. */
   onAllSpeechSectionsChange?: (sections: Array<{ spineIndex: number; href: string; text: string }>) => void;
   /**
@@ -1166,7 +1167,7 @@ export function EPUBViewer({
         display: block !important;
         flex-shrink: 1 !important;
       }
-      ${themeRef.current?.material?.kind === 'paper' ? '' : `body *:not(.epub-persisted-highlight):not(.epub-search-highlight):not(.epub-search-highlight-active):not(.epub-sync-highlight):not([data-study-decoration]):not([data-study-decoration] *) {
+      ${themeRef.current?.material?.kind === 'paper' ? '' : `body *:not(.epub-persisted-highlight):not(.epub-search-highlight):not(.epub-search-highlight-active):not(.epub-sync-highlight):not(.tts-word-highlight):not(.tts-chunk-highlight):not(.audiobook-sync-word):not([data-study-decoration]):not([data-study-decoration] *) {
         color: ${textColor} !important;
         background-color: transparent !important;
       }` }
@@ -1281,7 +1282,7 @@ export function EPUBViewer({
         -moz-osx-font-smoothing: grayscale !important;
       }
       ${isTransparentTheme ? `
-      body *:not(.epub-persisted-highlight):not(.epub-search-highlight):not(.epub-search-highlight-active):not(.epub-sync-highlight) {
+      body *:not(.epub-persisted-highlight):not(.epub-search-highlight):not(.epub-search-highlight-active):not(.epub-sync-highlight):not(.tts-word-highlight):not(.tts-chunk-highlight):not(.audiobook-sync-word) {
         background-color: transparent !important;
         background-image: none !important;
       }
@@ -2472,19 +2473,16 @@ export function EPUBViewer({
                     onContextTextChangeRef.current?.(text);
                   }
                   // Section-structured variant for the anchored speech index:
-                  // one entry per mounted spine item, same extraction rules.
+                  // each mounted spine item owns its text and word offsets.
                   if (onSpeechSectionsChangeRef.current && mounted) {
-                    const sections = contents
-                      .map((content: any, i: number) => ({
-                        spineIndex:
-                          Number(content?.sectionIndex ?? content?.section?.index ?? i) || i,
-                        href: String(content?.section?.href ?? ""),
-                        text: String(sectionTexts[i] ?? ""),
-                      }))
-                      .filter((section: { text: string }) => section.text.length > 0);
-                    if (sections.length > 0) {
-                      onSpeechSectionsChangeRef.current?.(sections);
-                    }
+                    const sections = contents.flatMap((content, i) => {
+                      const body = content?.document?.body;
+                      if (!body) return [];
+                      const spineIndex = Number(body.dataset.epubSpineIndex ?? content.sectionIndex ?? i);
+                      const href = body.dataset.epubHref ?? content.section?.href ?? "";
+                      return [buildEpubSpeechSection(body, spineIndex, href)];
+                    });
+                    onSpeechSectionsChangeRef.current(sections.filter((section) => section.input.text));
                   }
                 }
               } catch (err) {

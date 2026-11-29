@@ -157,6 +157,8 @@ import { RSSQueueSettingsModal } from "../components/settings/RSSQueueSettings";
 import { createDocument, updateDocumentContent, updateDocumentPriority, dismissDocument, getDocument, extractDocumentText } from "../api/documents";
 import { trimToTokenWindow } from "../utils/tokenizer";
 import { fetchYouTubeTranscript } from "../api/youtube";
+import { buildDOMSectionInput, extractSpeechSectionsFromDOM } from "../utils/ttsTextExtraction";
+import type { SpeechSectionInput } from "../utils/readerSpeechIndex";
 import { ReaderTTSControls } from "../components/common/ReaderTTSControls";
 import { usePaneId, useIsActiveTab, useTabId } from "../components/common/Tabs/TabContent";
 import { useQueueTimeTracker, type QueueTimedTarget } from "../hooks/useQueueTimeTracker";
@@ -2414,6 +2416,19 @@ export function QueueScrollPage() {
 
   // Rendered item tracks the active item identity (R06)
   const renderedItem = scrollItems[currentIndex];
+  const rss = renderedItem?.rssItem;
+  const rssSource = showFullContent ? fullContentMap.get(rss?.id ?? "") || rss?.fullContent
+    : rss?.content || rss?.description;
+  const rssHtml = useMemo(() => sanitizeHtml(showFullContent ? cleanArticleHtml(rssSource || "") : rssSource || ""),
+    [rssSource, showFullContent]);
+  const [rssSpeechRoot, setRssSpeechRoot] = useState<HTMLDivElement | null>(null);
+  const [rssSpeechSections, setRssSpeechSections] = useState<SpeechSectionInput[]>([]);
+  useEffect(() => {
+    const sections = extractSpeechSectionsFromDOM(rssSpeechRoot)
+      .map((section) => buildDOMSectionInput(section, "rss"));
+    setRssSpeechSections(sections);
+  }, [rssSpeechRoot, rssHtml]);
+
   const queueItemConversationKey = useMemo(
     () => getQueueItemConversationKey(renderedItem ?? currentItem),
     [renderedItem, currentItem]
@@ -5473,14 +5488,9 @@ export function QueueScrollPage() {
                   </div>
                 ) : (renderedItem.rssItem?.content || renderedItem.rssItem?.description || (showFullContent && fullContentMap.get(renderedItem.rssItem.id))) ? (
                   <div
+                    ref={setRssSpeechRoot}
                     className="prose prose-lg max-w-none text-foreground reading-prose"
-                    dangerouslySetInnerHTML={{
-                      __html: sanitizeHtml(
-                        showFullContent
-                          ? cleanArticleHtml(fullContentMap.get(renderedItem.rssItem.id) || renderedItem.rssItem.fullContent || "")
-                          : (renderedItem.rssItem.content || renderedItem.rssItem.description || "")
-                      )
-                    }}
+                    dangerouslySetInnerHTML={{ __html: rssHtml }}
                   />
                 ) : (
                   <div className="text-center py-12 text-muted-foreground">
@@ -5557,11 +5567,9 @@ export function QueueScrollPage() {
 
           {renderedItem?.type === "rss" && (
             <ReaderTTSControls
-              text={stripHtmlToText(
-                showFullContent
-                  ? (fullContentMap.get(renderedItem.rssItem?.id || "") || renderedItem.rssItem?.fullContent || renderedItem.rssItem?.content || renderedItem.rssItem?.description || "")
-                  : (renderedItem.rssItem?.content || renderedItem.rssItem?.description || "")
-              )}
+              text={rssSpeechSections[0]?.text ?? ""}
+              sections={rssSpeechSections}
+              highlightContainer={rssSpeechRoot}
               onComplete={() => {
                 void handleRating(1);
               }}
