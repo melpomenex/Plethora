@@ -1,7 +1,7 @@
 //! Per-user optimization for the Arena's trainable competitors.
 //!
 //! - **M4 / Kernel**: fits the 35-double kernel parameter block to
-//!   the user's review log by gradient descent (forward-difference Adam) on
+//!   the user's review log by monotone coordinate descent on
 //!   binary log-loss, L2-regularized toward the shipped pretrained defaults,
 //!   with a held-out validation gate — fitted parameters are only accepted if
 //!   they beat the defaults on unseen items.
@@ -10,9 +10,9 @@
 //!   per-user FSRS weights.
 //!
 //! The prediction target for M4 is the kernel's retrievability proxy `A`
-//! (the expert mixture). `A` is not a calibrated probability — Expert 2 grows
-//! above 1 for overdue items — so predictions are clamped to [0.01, 0.99];
-//! the regularizer and validation gate keep the fit honest.
+//! (the expert mixture). `A` is not a calibrated probability — Expert 2 is
+//! bounded in `(0, 1]` for `t >= 0` while `A` is a proxy — so predictions are
+//! clamped to [0.01, 0.99]; the regularizer and validation gate keep the fit honest.
 
 use super::helpers::clamp;
 use super::kernel::{self, expert_mixture_with, init_new_item_with, review_kernel_with};
