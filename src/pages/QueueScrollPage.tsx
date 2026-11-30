@@ -974,6 +974,7 @@ export function QueueScrollPage() {
   const lastScrollTime = useRef(0);
   const scrollCooldown = 500; // ms between scroll actions
   const containerRef = useRef<HTMLDivElement>(null);
+  const [mobileExtractRatingFooter, setMobileExtractRatingFooter] = useState<HTMLDivElement | null>(null);
   const rssContentRef = useRef<HTMLDivElement>(null);
   // Tracks whether the current flashcard's answer is revealed, so the global
   // 1-4 rating keys follow the card's own "reveal before rating" rule.
@@ -4648,6 +4649,8 @@ export function QueueScrollPage() {
     // Track the last scrollable element we found during the move so the edge
     // check at touchend stays consistent even if target changed mid-gesture.
     let trackedScrollEl: HTMLElement | null = null;
+    let extractReadingScroll: HTMLElement | null = null;
+    let extractReadingStart = 0;
 
     const handleTouchStart = (e: TouchEvent) => {
       touchStartX = e.touches[0].clientX;
@@ -4657,6 +4660,10 @@ export function QueueScrollPage() {
       touchStartTime = Date.now();
       touchStartTarget = e.target;
       trackedScrollEl = null;
+      extractReadingScroll = e.target instanceof HTMLElement
+        ? e.target.closest<HTMLElement>("[data-extract-reading-scroll]")
+        : null;
+      extractReadingStart = extractReadingScroll?.scrollTop ?? 0;
       longPressTriggered = false;
       if (longPressTimeout) clearTimeout(longPressTimeout);
       if (isMobile && isEligibleOverlayTapTarget(touchStartTarget)) {
@@ -4739,6 +4746,13 @@ export function QueueScrollPage() {
       const minDragDistance = 90;
       const minFlickVelocity = 0.45;
       if (absDeltaY < minDragDistance && velocity < minFlickVelocity) return;
+
+      if (target.closest("[data-extract-rating-footer]")) return;
+      if (extractReadingScroll) {
+        const { scrollTop, scrollHeight, clientHeight } = extractReadingScroll;
+        if (scrollTop !== extractReadingStart) return;
+        if (deltaY < 0 ? scrollTop < scrollHeight - clientHeight - 1 : scrollTop > 1) return;
+      }
 
       // Determine document type so we can pick the right "at edge?" signal.
       let isScrollableDocument = false;
@@ -5141,6 +5155,17 @@ export function QueueScrollPage() {
       </div>
     );
   }
+
+  const extractPlaybackControls = renderedItem?.type === "extract" && renderedItem.extract && (
+    <ReaderTTSControls
+      text={stripHtmlToText(renderedItem.extract.content || "")}
+      documentId={renderedItem.extract.document_id}
+      onComplete={() => {
+        void handleRating(3);
+      }}
+      className={isMobile ? undefined : "absolute z-40 bottom-3 left-1/2 -translate-x-1/2"}
+    />
+  );
 
   return (
     <div
@@ -5554,6 +5579,9 @@ export function QueueScrollPage() {
               extract={renderedItem.extract}
               documentTitle={renderedItem.documentTitle}
               onRate={handleRating}
+              isRating={isRating}
+              mobileRatingFooterRef={setMobileExtractRatingFooter}
+              mobilePlaybackControls={isMobile ? extractPlaybackControls : undefined}
               onCreateCloze={(text, range) => setActiveExtractForCloze({ id: renderedItem.extract!.id, text, extractContent: renderedItem.extract!.content, range })}
               onCreateQA={() => setActiveExtractForQA(renderedItem.extract!.id)}
               onCreateFlashcard={(_selectedText) => setFlashcardStudioSeed({
@@ -5588,19 +5616,7 @@ export function QueueScrollPage() {
             />
           )}
 
-          {renderedItem?.type === "extract" && renderedItem.extract && (
-            <ReaderTTSControls
-              text={stripHtmlToText(renderedItem.extract.content || "")}
-              documentId={renderedItem.extract.document_id}
-              onComplete={() => {
-                void handleRating(3);
-              }}
-              className={cn(
-                "absolute z-40 bottom-3 left-3 right-3",
-                !isMobile && "left-1/2 right-auto -translate-x-1/2"
-              )}
-            />
-          )}
+          {!isMobile && extractPlaybackControls}
         </div>
         {!isMobile && isAssistantVisible && renderedItem && renderedItem.type !== "flashcard" && assistantPosition === "right" && (
           <>
@@ -6046,6 +6062,7 @@ export function QueueScrollPage() {
         showControls={showControls}
         showRatingControls={!isMobile || showRatingControls}
         isMobile={isMobile}
+        mobileRatingFooter={isMobile ? mobileExtractRatingFooter : null}
         ratingOrbsPosition={settings.scrollQueue.ratingOrbsPosition}
         onUpdateRatingOrbsPosition={(pos) => updateSettingsCategory('scrollQueue', { ratingOrbsPosition: pos })}
         isEpub={(() => {

@@ -1,9 +1,10 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, useLayoutEffect, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { clampMenuPosition } from "../../lib/contextMenus";
 import {
   ArrowCounterClockwise,
   ChatCircle,
+  CaretDown,
   CheckCircle,
   CircleNotch,
   Clock,
@@ -47,12 +48,19 @@ import { loadDocumentQaText } from "../../features/documentQa/sectionContextRequ
 import { GhostContextPeek } from "./GhostContextPeek";
 import { renderMarkdown } from "../../utils/markdown";
 import { useBreakoutOverlay } from "../viewer/BreakoutOverlayModal";
+import { useMobileShell } from "../../hooks/useMobileShell";
+import { ResponsiveDialogSheet } from "../adaptive/ResponsiveDialogSheet";
+import { Button } from "../md3/Button";
+import { bottomDockClearance, useBottomControlsGeometry } from "../mobile/BottomControlsGeometry";
 
 interface ExtractScrollItemProps {
     extract: Extract;
     documentTitle: string;
     parentContent?: string | null;
     onRate: (rating: number) => void;
+    isRating?: boolean;
+    mobileRatingFooterRef?: Ref<HTMLDivElement>;
+    mobilePlaybackControls?: ReactNode;
     onCreateCloze: (selectedText: string, range: [number, number]) => void;
     onCreateQA: () => void;
     onCreateFlashcard?: (selectedText: string) => void;
@@ -109,6 +117,9 @@ export function ExtractScrollItem({
     documentTitle,
     parentContent,
     onRate,
+    isRating,
+    mobileRatingFooterRef,
+    mobilePlaybackControls,
     onCreateCloze,
     onCreateQA,
     onCreateFlashcard,
@@ -116,6 +127,30 @@ export function ExtractScrollItem({
 }: ExtractScrollItemProps) {
     const { t } = useI18n();
     const toast = useToast();
+    const isMobile = useMobileShell();
+    const bottomControls = useBottomControlsGeometry();
+    const surfaceRef = useRef<HTMLDivElement>(null);
+    const [cardToolsOpen, setCardToolsOpen] = useState(false);
+    const [clozeSelection, setClozeSelection] = useState<ReturnType<typeof readClozeSelection>>(null);
+
+    // The shell may already inset its content for navigation or audio. Only
+    // reserve the part of that clearance that overlaps this review surface.
+    useLayoutEffect(() => {
+        const surface = surfaceRef.current;
+        if (!isMobile || !bottomControls || !surface) return;
+        const dockBottom = bottomControls.viewportTop + bottomControls.viewportHeight - bottomDockClearance(bottomControls);
+        const updateClearance = () => {
+            const overlap = Math.max(0, surface.getBoundingClientRect().bottom - dockBottom);
+            surface.style.setProperty("--extract-dock-clearance", `${overlap}px`);
+        };
+        updateClearance();
+        const observer = new ResizeObserver(updateClearance);
+        observer.observe(surface);
+        return () => {
+            observer.disconnect();
+            surface.style.removeProperty("--extract-dock-clearance");
+        };
+    }, [isMobile, bottomControls]);
     const densityMode = useUIStore((s) => s.densityMode);
     const storeParentContent = useDocumentStore(
         (s) => s.documents.find((d) => d.id === extract.document_id)?.content
@@ -589,18 +624,26 @@ export function ExtractScrollItem({
                 ? t("extractScrollItem.fullContent")
                 : null;
 
-    const handleCreateCloze = () => {
+    function readClozeSelection() {
         const textarea = contentRef.current;
-        if (!textarea) return;
+        if (!textarea) return null;
 
         const start = textarea.selectionStart ?? 0;
         const end = textarea.selectionEnd ?? 0;
-        if (start === end) return;
-
         const selectedText = textarea.value.slice(start, end).trim();
-        if (!selectedText) return;
+        if (!selectedText) return null;
+        const range: [number, number] = [start, end];
+        return { selectedText, range };
+    }
 
-        onCreateCloze(selectedText, [start, end]);
+    const handleCreateCloze = () => {
+        const selection = readClozeSelection();
+        if (selection) onCreateCloze(selection.selectedText, selection.range);
+    };
+
+    const toggleContextPeek = () => {
+        setIsPeekingContext(!isPeekingContext);
+        setIsContextPinned(!isPeekingContext);
     };
 
     const handleContextMenu = (e: React.MouseEvent) => {
@@ -654,16 +697,52 @@ export function ExtractScrollItem({
         return null;
     };
 
+    const ratings = (
+        <div className={isMobile ? "grid grid-cols-4 gap-1.5" : "flex items-center justify-center gap-4 mt-2"}>
+            {([
+                [1, WarningCircle, t("extractScrollItem.again"), "bg-red-500/90 hover:bg-red-500", "bg-error-container text-on-error-container"],
+                [2, Star, t("extractScrollItem.hard"), "bg-orange-500/90 hover:bg-orange-500", "bg-secondary-container text-on-secondary-container"],
+                [3, CheckCircle, t("extractScrollItem.good"), "bg-blue-500/90 hover:bg-blue-500", "bg-primary-container text-on-primary-container"],
+                [4, Sparkle, t("extractScrollItem.easy"), "bg-green-500/90 hover:bg-green-500", "bg-tertiary-container text-on-tertiary-container"],
+            ] as const).map(([rating, Icon, label, desktopColor, mobileColor]) => (
+                <button
+                    key={rating}
+                    type="button"
+                    onClick={() => onRate(rating)}
+                    disabled={isRating}
+                    className={cn(
+                        "flex items-center justify-center font-medium disabled:opacity-50",
+                        isMobile
+                            ? cn("md-state md-focus-ring min-h-[48px]! min-w-0 flex-col gap-0.5 rounded-lg px-1 py-1.5 text-xs leading-tight [overflow-wrap:anywhere]", mobileColor)
+                            : cn("flex-1 gap-2 rounded-xl py-4 text-white shadow-lg transition-colors", desktopColor)
+                    )}
+                >
+                    <Icon aria-hidden="true" className={isMobile ? "h-4 w-4 shrink-0" : "h-5 w-5"} />
+                    <span>{label}</span>
+                </button>
+            ))}
+        </div>
+    );
+
     return (
         <div
+            ref={surfaceRef}
             data-extract-scroll-surface="true"
             className={cn(
-                "h-full w-full flex flex-col items-center justify-center bg-gradient-to-b from-background to-muted/30 overflow-y-auto",
-                SESSION_CHROME_BOUNDS.SAFE_CONTENT_CLASS
+                "h-full w-full flex flex-col items-center bg-gradient-to-b from-background to-muted/30",
+                isMobile
+                    ? "min-h-0 overflow-hidden pb-[var(--extract-dock-clearance,0px)]"
+                    : cn("justify-center overflow-y-auto", SESSION_CHROME_BOUNDS.SAFE_CONTENT_CLASS)
             )}
         >
             {/* Extract Container */}
-            <div className="w-full max-w-4xl flex flex-col gap-6">
+            <div
+                data-extract-reading-scroll={isMobile || undefined}
+                className={cn(
+                    "w-full max-w-4xl flex flex-col",
+                    isMobile ? "min-h-0 flex-1 gap-3 overflow-y-auto px-3 pt-[68px] pb-3 [&>*]:shrink-0" : "gap-6"
+                )}
+            >
                 {/* Header: badges + document title (in-flow, occupies its own space above the content) */}
                 <div className="w-full flex items-center justify-between gap-4 flex-wrap">
                     <div className="flex items-center gap-2">
@@ -707,16 +786,36 @@ export function ExtractScrollItem({
                 </div>
 
                 {/* Actions Bar */}
+                {isMobile ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Button
+                            variant={isPeekingContext ? "tonal" : "text"}
+                            aria-pressed={isPeekingContext}
+                            onClick={toggleContextPeek}
+                            className="min-h-[48px]! whitespace-normal px-3"
+                        >
+                            <Eye aria-hidden="true" size={16} />
+                            {t("extractScrollItem.peekContext")}
+                        </Button>
+                        <Button
+                            variant="tonal"
+                            aria-haspopup="dialog"
+                            aria-expanded={cardToolsOpen}
+                            onClick={() => {
+                                setClozeSelection(readClozeSelection());
+                                setCardToolsOpen(true);
+                            }}
+                            className="min-h-[48px]! whitespace-normal px-3"
+                        >
+                            {t("extractScrollItem.createCard")}
+                            <CaretDown aria-hidden="true" size={16} />
+                        </Button>
+                    </div>
+                ) : (
                 <div className="flex items-center justify-end gap-3 flex-wrap">
                     <button
                         type="button"
-                        onClick={() => {
-                            setIsPeekingContext((prev) => {
-                                const next = !prev;
-                                setIsContextPinned(next);
-                                return next;
-                            });
-                        }}
+                        onClick={toggleContextPeek}
                         aria-pressed={isPeekingContext}
                         className="px-3 py-2 bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground rounded-lg font-medium text-xs flex items-center gap-1.5 border border-border/60 transition-colors"
                     >
@@ -750,6 +849,7 @@ export function ExtractScrollItem({
                         {t("extractScrollItem.createQa")}
                     </button>
                 </div>
+                )}
 
                 <GhostContextPeek
                     isPeeking={isPeekingContext}
@@ -854,7 +954,7 @@ export function ExtractScrollItem({
                                 onChange={(event) => setContent(event.target.value)}
                                 onKeyDown={handleTextareaKeyDown}
                                 placeholder={t("extractScrollItem.editContentPlaceholder")}
-                                className="w-full min-h-[260px] p-8 bg-transparent text-lg leading-relaxed text-foreground outline-none resize-none"
+                                className={cn("w-full min-h-[260px] bg-transparent text-lg leading-relaxed text-foreground outline-none resize-none", isMobile ? "p-5" : "p-8")}
                                 onContextMenu={handleContextMenu}
                             />
                             {attachedImages.length > 0 && (
@@ -953,7 +1053,7 @@ export function ExtractScrollItem({
                 </div>
 
                 {/* Lifecycle actions: Forget / Dismiss / Done */}
-                <div className="flex items-center justify-center gap-2 mt-3">
+                <div className="flex flex-wrap items-center justify-center gap-2 mt-3">
                     <button
                         onClick={() => {
                             void forgetExtract(extract.id).then(() => onRate(1));
@@ -990,43 +1090,67 @@ export function ExtractScrollItem({
                     </button>
                 </div>
 
-                {/* Rating Buttons */}
-                <div className="flex items-center justify-center gap-4 mt-2">
-                    <button
-                        onClick={() => onRate(1)}
-                        className="flex-1 py-4 bg-red-500/90 text-white rounded-xl font-medium hover:bg-red-500 transition-colors flex items-center justify-center gap-2 shadow-lg"
-                    >
-                        <WarningCircle className="w-5 h-5" />
-                        {t("extractScrollItem.again")}
-                    </button>
-                    <button
-                        onClick={() => onRate(2)}
-                        className="flex-1 py-4 bg-orange-500/90 text-white rounded-xl font-medium hover:bg-orange-500 transition-colors flex items-center justify-center gap-2 shadow-lg"
-                    >
-                        <Star className="w-5 h-5" />
-                        {t("extractScrollItem.hard")}
-                    </button>
-                    <button
-                        onClick={() => onRate(3)}
-                        className="flex-1 py-4 bg-blue-500/90 text-white rounded-xl font-medium hover:bg-blue-500 transition-colors flex items-center justify-center gap-2 shadow-lg"
-                    >
-                        <CheckCircle className="w-5 h-5" />
-                        {t("extractScrollItem.good")}
-                    </button>
-                    <button
-                        onClick={() => onRate(4)}
-                        className="flex-1 py-4 bg-green-500/90 text-white rounded-xl font-medium hover:bg-green-500 transition-colors flex items-center justify-center gap-2 shadow-lg"
-                    >
-                        <Sparkle className="w-5 h-5" />
-                        {t("extractScrollItem.easy")}
-                    </button>
-                </div>
-
-                {/* Keyboard hints */}
-                <div className="text-center text-xs text-muted-foreground">
-                    {t("extractScrollItem.keyboardHints")}
-                </div>
+                {!isMobile && (
+                    <>
+                        {ratings}
+                        <div className="text-center text-xs text-muted-foreground">
+                            {t("extractScrollItem.keyboardHints")}
+                        </div>
+                    </>
+                )}
             </div>
+
+            {isMobile && (
+                <>
+                    <div
+                        ref={mobileRatingFooterRef}
+                        data-extract-rating-footer
+                        className="w-full shrink-0 border-t border-outline-variant bg-surface-container px-3 py-2"
+                        inert={bottomControls?.blocked || undefined}
+                    >
+                        <div className="mx-auto flex max-w-4xl flex-col gap-2">
+                            {mobilePlaybackControls}
+                            {ratings}
+                        </div>
+                    </div>
+                    <ResponsiveDialogSheet
+                        open={cardToolsOpen}
+                        onClose={() => setCardToolsOpen(false)}
+                        title={t("extractScrollItem.createCard")}
+                        closeLabel={t("common.close")}
+                    >
+                        <div className="flex flex-col gap-1">
+                            {onCreateFlashcard && (
+                                <Button variant="text" className="min-h-[48px]! justify-start whitespace-normal text-start" onClick={() => {
+                                    setCardToolsOpen(false);
+                                    onCreateFlashcard(extract.content);
+                                }}>
+                                    <Sparkle aria-hidden="true" className="shrink-0" size={20} />
+                                    {t("extractScrollItem.createFlashcard")}
+                                </Button>
+                            )}
+                            <Button variant="text" className="min-h-[48px]! justify-start whitespace-normal text-start" disabled={!clozeSelection} onClick={() => {
+                                if (!clozeSelection) return;
+                                setCardToolsOpen(false);
+                                onCreateCloze(clozeSelection.selectedText, clozeSelection.range);
+                            }}>
+                                <Scissors aria-hidden="true" className="shrink-0" size={20} />
+                                {t("extracts.createClozeBtn")}
+                            </Button>
+                            {!clozeSelection && (
+                                <p className="px-6 text-sm text-on-surface-variant">{t("extractScrollItem.selectTextForCloze")}</p>
+                            )}
+                            <Button variant="text" className="min-h-[48px]! justify-start whitespace-normal text-start" onClick={() => {
+                                setCardToolsOpen(false);
+                                onCreateQA();
+                            }}>
+                                <ChatCircle aria-hidden="true" className="shrink-0" size={20} />
+                                {t("extracts.createQACard")}
+                            </Button>
+                        </div>
+                    </ResponsiveDialogSheet>
+                </>
+            )}
 
             {/* Right-click context menu */}
             {contextMenu && createPortal(

@@ -52,6 +52,7 @@ interface ScrollOverlayControlsProps {
   isEpub?: boolean;
   /** When true, use compact mobile top-bar navigation. */
   isMobile?: boolean;
+  mobileRatingFooter?: HTMLDivElement | null;
   ratingOrbsPosition?: "left" | "right" | "top" | "bottom";
   onUpdateRatingOrbsPosition?: (position: "left" | "right" | "top" | "bottom") => void;
   onExit: () => void;
@@ -185,6 +186,7 @@ export const ScrollOverlayControls = React.memo(function ScrollOverlayControls({
   helpText,
   isEpub: _isEpub = false,
   isMobile = false,
+  mobileRatingFooter,
   ratingOrbsPosition = "right",
   onUpdateRatingOrbsPosition,
   onExit,
@@ -225,7 +227,7 @@ export const ScrollOverlayControls = React.memo(function ScrollOverlayControls({
   const overlayRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLDivElement>(null);
-  useRatingDockBounds(overlayRef, headerRef, footerRef, bottomGeometry, showControls && showRatingControls);
+  useRatingDockBounds(overlayRef, headerRef, footerRef, bottomGeometry, showControls && showRatingControls, mobileRatingFooter);
   const isTouchDevice = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
   
   // Dragging and Snapping Logic for Rating Orbs
