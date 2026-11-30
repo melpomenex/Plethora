@@ -1,6 +1,11 @@
 import type { Theme } from "../types/theme";
+import { normalizeThemeSchema } from "./themeSchema";
+import { findEffect } from "../components/common/ambient/renderer/effects";
 
 const MAX_THUMBNAIL_BYTES = 32 * 1024;
+export const MAX_PACKAGE_BYTES = 4 * 1024 * 1024;
+export const MAX_PACKAGE_ASSET_BYTES = 2 * 1024 * 1024;
+export const MAX_PACKAGE_ASSETS = 8;
 let importedThemeIdCounter = 0;
 
 type ExportableTheme = Theme & {
@@ -130,4 +135,144 @@ function createImportSuffix(): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+export interface PortableThemeAsset {
+  id: string;
+  mime: "image/png" | "image/jpeg" | "image/webp" | "image/svg+xml";
+  dataUrl: string;
+  bytes: number;
+}
+
+export interface PortableThemePackageV2 {
+  schemaVersion: 2;
+  format: "plethora-theme-package";
+  theme: Theme;
+  assets: PortableThemeAsset[];
+}
+
+const SAFE_ASSET_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const UNSAFE_CSS_RE = /(@import\b|expression\s*\(|javascript:|vbscript:|behavior\s*:|-moz-binding|<script|<\/script)/i;
+const EXTERNAL_CSS_URL_RE = /url\(\s*['"]?\s*(?:https?:|file:|\/\/)/i;
+
+export function sanitizeCustomCss(css: unknown): string | undefined {
+  if (typeof css !== "string") return undefined;
+  const trimmed = css.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length > 32 * 1024) {
+    throw new Error("Custom CSS exceeds 32 KB safety limit");
+  }
+  if (UNSAFE_CSS_RE.test(trimmed) || EXTERNAL_CSS_URL_RE.test(trimmed)) {
+    throw new Error("Custom CSS contains disallowed directives or external URLs");
+  }
+  return trimmed;
+}
+
+export function sanitizeSvgContent(svgText: string): string {
+  if (
+    /<script\b/i.test(svgText) ||
+    /<foreignObject\b/i.test(svgText) ||
+    /\bon[a-z]+\s*=/i.test(svgText) ||
+    /(?:href|xlink:href)\s*=\s*['"]?\s*(?:https?:|javascript:|file:|\/\/)/i.test(svgText)
+  ) {
+    throw new Error("SVG asset contains disallowed scripts, event handlers, or external references");
+  }
+  return svgText;
+}
+
+export function validatePortableAsset(asset: unknown): PortableThemeAsset {
+  if (!isRecord(asset)) throw new Error("Invalid package asset entry");
+  const id = typeof asset.id === "string" ? asset.id.trim() : "";
+  if (!id || !SAFE_ASSET_ID_RE.test(id) || id.includes("..") || id.includes("/") || id.includes("\\")) {
+    throw new Error(`Invalid or unsafe asset identifier: ${id}`);
+  }
+  const dataUrl = typeof asset.dataUrl === "string" ? asset.dataUrl.trim() : "";
+  if (dataUrl.length > Math.ceil(MAX_PACKAGE_ASSET_BYTES * 1.4) + 128) {
+    throw new Error(`Asset ${id} exceeds maximum size limit`);
+  }
+  const match = /^data:(image\/(?:png|jpeg|webp|svg\+xml));base64,([A-Za-z0-9+/]+={0,2})$/i.exec(dataUrl);
+  if (!match) {
+    throw new Error(`Asset ${id} has unsupported or malformed data URL`);
+  }
+  const mime = match[1].toLowerCase() as PortableThemeAsset["mime"];
+  let decoded = "";
+  try {
+    decoded = atob(match[2]);
+  } catch {
+    throw new Error(`Asset ${id} contains invalid base64 payload`);
+  }
+  if (decoded.length === 0 || decoded.length > MAX_PACKAGE_ASSET_BYTES) {
+    throw new Error(`Asset ${id} decoded size is out of bounds`);
+  }
+  if (mime === "image/svg+xml") {
+    sanitizeSvgContent(decoded);
+  }
+  return { id, mime, dataUrl, bytes: decoded.length };
+}
+
+export function exportThemePackage(theme: Theme, assets: PortableThemeAsset[] = []): string {
+  const normalized = normalizeThemeSchema(theme);
+  const pkg: PortableThemePackageV2 = {
+    schemaVersion: 2,
+    format: "plethora-theme-package",
+    theme: {
+      ...normalized,
+      category: normalized.category ?? "custom",
+    },
+    assets: assets.slice(0, MAX_PACKAGE_ASSETS),
+  };
+  return JSON.stringify(pkg, null, 2);
+}
+
+export function importThemePackage(
+  rawJson: string,
+  existingThemes: Theme[]
+): { theme: Theme; assets: PortableThemeAsset[] } {
+  if (typeof rawJson !== "string" || rawJson.length > MAX_PACKAGE_BYTES) {
+    throw new Error("Theme package exceeds maximum 4 MB size limit");
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error("Invalid theme package JSON");
+  }
+  if (!isRecord(parsed)) throw new Error("Invalid theme package structure");
+
+  // Support both v2 package wrapper and legacy v1 Theme JSON
+  const isV2 = parsed.format === "plethora-theme-package" && parsed.schemaVersion === 2;
+  const rawTheme = isV2 ? parsed.theme : parsed;
+  const sanitizedTheme = sanitizeImportedTheme(rawTheme, existingThemes);
+
+  if (sanitizedTheme.customCSS !== undefined) {
+    sanitizedTheme.customCSS = sanitizeCustomCss(sanitizedTheme.customCSS);
+  }
+  if (sanitizedTheme.effects?.backgroundAnimation) {
+    const allowed = findEffect(sanitizedTheme.effects.backgroundAnimation);
+    if (!allowed) {
+      delete sanitizedTheme.effects.backgroundAnimation;
+    }
+  }
+  if (sanitizedTheme.effects?.staticPosterUrl && isExternalMediaReference(sanitizedTheme.effects.staticPosterUrl)) {
+    throw new Error("Remote poster URLs are not allowed in imported themes");
+  }
+  if (sanitizedTheme.effects?.backdropAssetUrl && isExternalMediaReference(sanitizedTheme.effects.backdropAssetUrl)) {
+    throw new Error("Remote backdrop URLs are not allowed in imported themes");
+  }
+
+  const assets: PortableThemeAsset[] = [];
+  if (isV2 && Array.isArray(parsed.assets)) {
+    if (parsed.assets.length > MAX_PACKAGE_ASSETS) {
+      throw new Error(`Theme package exceeds maximum ${MAX_PACKAGE_ASSETS} assets`);
+    }
+    for (const rawAsset of parsed.assets) {
+      assets.push(validatePortableAsset(rawAsset));
+    }
+  }
+
+  const normalized = normalizeThemeSchema({
+    ...sanitizedTheme,
+    category: "imported",
+  });
+  return { theme: normalized, assets };
 }

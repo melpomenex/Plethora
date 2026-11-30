@@ -11,6 +11,7 @@ import {
   ArrowsOutSimple,
   Check,
   DeviceMobile,
+  Heart,
   MagnifyingGlass,
   Sparkle,
   X,
@@ -215,6 +216,52 @@ function ThemeGalleryCard({
   );
 }
 
+type GalleryCollection =
+  | "all"
+  | "immersive"
+  | "animated"
+  | "productivity"
+  | "minimal"
+  | "dynamic"
+  | "adaptive"
+  | "custom"
+  | "imported"
+  | "favorites";
+
+const GALLERY_COLLECTIONS: { id: GalleryCollection; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "immersive", label: "Immersive" },
+  { id: "animated", label: "Animated" },
+  { id: "productivity", label: "Productivity" },
+  { id: "minimal", label: "Minimal" },
+  { id: "dynamic", label: "Dynamic" },
+  { id: "adaptive", label: "Adaptive" },
+  { id: "custom", label: "Custom" },
+  { id: "imported", label: "Imported" },
+  { id: "favorites", label: "Favorites" },
+];
+
+const FAVORITES_KEY = "plethora-theme-favorites-v1";
+const RECENT_KEY = "plethora-theme-recent-v1";
+
+function readStringList(key: string): string[] {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function matchesCollection(th: Theme, col: GalleryCollection, favorites: Set<string>): boolean {
+  if (col === "all") return true;
+  if (col === "favorites") return favorites.has(th.id);
+  if (col === "animated") return Boolean(th.effects?.backgroundAnimation || th.effects?.imageAnimation);
+  if (col === "minimal") return th.category === "minimal" || th.performance?.resourceIntensity === "minimal";
+  return th.category === col;
+}
+
 /**
  * Full screen gallery modal
  */
@@ -222,17 +269,51 @@ export function ThemeGallery({ onClose, onThemeSelect }: ThemeGalleryProps) {
   const { t } = useI18n();
   const { theme, themes, setTheme } = useTheme();
   const [search, setSearch] = useState("");
+  const [collection, setCollection] = useState<GalleryCollection>("all");
+  const [sortBy, setSortBy] = useState<"default" | "name" | "recent">("default");
+  const [favorites, setFavorites] = useState<string[]>(() => readStringList(FAVORITES_KEY));
+  const [recent, setRecent] = useState<string[]>(() => readStringList(RECENT_KEY));
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
+
+  const toggleFavorite = (id: string) => {
+    setFavorites((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      try {
+        localStorage.setItem(FAVORITES_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage quota
+      }
+      return next;
+    });
+  };
 
   const handleSelectTheme = (themeId: ThemeId) => {
     setTheme(themeId);
+    setRecent((prev) => {
+      const next = [themeId, ...prev.filter((x) => x !== themeId)].slice(0, 12);
+      try {
+        localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
     onThemeSelect?.(themeId);
   };
 
   const orderedThemes = useMemo(() => {
     const allThemeIds: ThemeId[] = registeredBuiltInThemes.map((builtinTheme) => builtinTheme.id);
     const builtinOrder = new Map(allThemeIds.map((id, index) => [id, index]));
+    const recentOrder = new Map(recent.map((id, index) => [id, index]));
     const themeSort = (a: Theme, b: Theme) => {
+      if (sortBy === "name") return a.name.localeCompare(b.name);
+      if (sortBy === "recent") {
+        const ar = recentOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+        const br = recentOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+        if (ar !== br) return ar - br;
+      }
       const aIndex = builtinOrder.get(a.id as ThemeId);
       const bIndex = builtinOrder.get(b.id as ThemeId);
       const aRank = aIndex ?? Number.MAX_SAFE_INTEGER;
@@ -240,8 +321,8 @@ export function ThemeGallery({ onClose, onThemeSelect }: ThemeGalleryProps) {
       if (aRank !== bRank) return aRank - bRank;
       return a.name.localeCompare(b.name);
     };
-    return [...themes].sort(themeSort);
-  }, [themes]);
+    return [...themes].filter((th) => matchesCollection(th, collection, favoriteSet)).sort(themeSort);
+  }, [themes, collection, favoriteSet, sortBy, recent]);
 
   const isSearching = search.trim().length > 0;
   const matchedThemes = useMemo(
@@ -315,6 +396,52 @@ export function ThemeGallery({ onClose, onThemeSelect }: ThemeGalleryProps) {
                 <X className="h-4 w-4" />
               </button>
             )}
+          </div>
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Theme collections">
+              {GALLERY_COLLECTIONS.map((col) => (
+                <button
+                  key={col.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={collection === col.id}
+                  onClick={() => setCollection(col.id)}
+                  className={cn(
+                    "px-2.5 py-1 rounded-full text-xs font-medium border transition-colors",
+                    collection === col.id
+                      ? "border-primary bg-primary/15 text-primary"
+                      : "border-border text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {col.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => toggleFavorite(theme.id)}
+                aria-label="Favorite active theme"
+                title="Favorite active theme"
+                className="p-1.5 rounded-lg border border-border hover:bg-muted"
+              >
+                <Heart
+                  className="w-3.5 h-3.5"
+                  weight={favoriteSet.has(theme.id) ? "fill" : "regular"}
+                  style={{ color: favoriteSet.has(theme.id) ? theme.colors.error : theme.colors.textSecondary }}
+                />
+              </button>
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as "default" | "name" | "recent")}
+                aria-label="Sort themes"
+                className="px-2 py-1 rounded-lg border border-border bg-background text-xs"
+              >
+                <option value="default">Sort: Featured</option>
+                <option value="name">Sort: Name</option>
+                <option value="recent">Sort: Recently Used</option>
+              </select>
+            </div>
           </div>
         </div>
       }

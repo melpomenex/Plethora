@@ -38,8 +38,8 @@ import { loadGoogleFont } from "../utils/fonts";
 import { migratedGetItem } from "../lib/brandMigration";
 import { invokeCommand } from "../lib/tauri";
 import {
+  importThemePackage,
   isAnimatedImageTheme as isAnimatedMediaTheme,
-  sanitizeImportedTheme,
   serializeThemeForExport,
 } from "../themes/themePortability";
 
@@ -158,8 +158,41 @@ function applyThemeToDOM(theme: Theme, fontFamilyOverride?: string | null): void
   // Apply typography - use font family override from settings if available
   const fontFamily = fontFamilyOverride || theme.typography.fontFamily;
   const fontFamilyCSS = getFontFamilyCSS(fontFamily);
+  const headingFontCSS = theme.typography.headingFontFamily
+    ? getFontFamilyCSS(theme.typography.headingFontFamily)
+    : fontFamilyCSS;
+  const readerFontCSS = theme.reader?.fontFamily
+    ? getFontFamilyCSS(theme.reader.fontFamily)
+    : theme.typography.readerFontFamily
+      ? getFontFamilyCSS(theme.typography.readerFontFamily)
+      : fontFamilyCSS;
   root.style.setProperty("--font-family", fontFamilyCSS);
   root.style.setProperty("--font-family-sans", fontFamilyCSS);
+  root.style.setProperty("--theme-heading-font", headingFontCSS);
+  root.style.setProperty("--theme-reader-font", readerFontCSS);
+
+  // Surface materials & geometry enhancements (v2 schema, safe defaults for v1)
+  const panelOpacity = theme.materials?.panelOpacity ?? 1;
+  const backdropBlur = theme.materials?.backdropBlur ?? 0;
+  root.style.setProperty("--theme-panel-opacity", String(panelOpacity));
+  root.style.setProperty("--theme-backdrop-blur", `${backdropBlur}px`);
+  root.style.setProperty("--theme-accent-glow", theme.materials?.accentGlow || "none");
+  root.style.setProperty("--theme-surface-texture", theme.materials?.texture || "none");
+  root.style.setProperty("--theme-border-style", theme.materials?.borderStyle || "solid");
+  root.style.setProperty(
+    "--theme-chart-monochrome",
+    theme.accessibility?.monochromeCharts ? "1" : "0"
+  );
+  if (theme.materials?.texture && theme.materials.texture !== "none") {
+    root.setAttribute("data-theme-texture", theme.materials.texture);
+  } else {
+    root.removeAttribute("data-theme-texture");
+  }
+  if (theme.accessibility?.monochromeCharts) {
+    root.setAttribute("data-theme-monochrome-charts", "true");
+  } else {
+    root.removeAttribute("data-theme-monochrome-charts");
+  }
   Object.entries(theme.typography.fontSize).forEach(([key, value]) => {
     root.style.setProperty(`--font-size-${key}`, value);
   });
@@ -690,11 +723,12 @@ export function ThemeProvider({ children, defaultTheme }: ThemeProviderProps) {
 
     let importedTheme: Theme;
     try {
-      importedTheme = sanitizeImportedTheme(JSON.parse(themeJson), themes);
+      const pkg = importThemePackage(themeJson, themes);
+      importedTheme = pkg.theme;
       importedTheme.material = normalizeThemeMaterial(importedTheme.material);
     } catch (error) {
       console.error("Failed to import theme:", error);
-      throw new Error("Invalid theme JSON");
+      throw error instanceof Error ? error : new Error("Invalid theme JSON");
     }
 
     const result = await commitImportedTheme(importedTheme);
