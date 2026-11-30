@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#14110E"/><stop offset="100%" stop-color="#241C16"/></linearGradient>
+    <radialGradient id="candle" cx="25%" cy="72%" r="48%"><stop offset="0%" stop-color="#C3A36B" stop-opacity="0.28"/><stop offset="100%" stop-color="#191612" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="1600" height="900" fill="url(#bg)"/>
+  <path d="M250 500 V240 A90 90 0 0 1 430 240 V500 Z M710 500 V240 A90 90 0 0 1 890 240 V500 Z M1170 500 V240 A90 90 0 0 1 1350 240 V500 Z" fill="#22252A" opacity="0.65"/>
+  <rect width="1600" height="900" fill="url(#candle)"/>
+</svg>

@@ -1,0 +1,71 @@
+{
+  "generatedBy": "scripts/generate-theme-assets.mjs",
+  "license": "MIT (Plethora original procedural SVG artwork)",
+  "assets": [
+    {
+      "file": "/theme-assets/immersive/dark-academia.svg",
+      "origin": "Original procedural SVG generated for Plethora",
+      "license": "MIT"
+    },
+    {
+      "file": "/theme-assets/immersive/neural-terminal.svg",
+      "origin": "Original procedural SVG generated for Plethora",
+      "license": "MIT"
+    },
+    {
+      "file": "/theme-assets/immersive/liquid-glass.svg",
+      "origin": "Original procedural SVG generated for Plethora",
+      "license": "MIT"
+    },
+    {
+      "file": "/theme-assets/immersive/zen-garden.svg",
+      "origin": "Original procedural SVG generated for Plethora",
+      "license": "MIT"
+    },
+    {
+      "file": "/theme-assets/immersive/infinite-architecture.svg",
+      "origin": "Original procedural SVG generated for Plethora",
+      "license": "MIT"
+    },
+    {
+      "file": "/theme-assets/immersive/event-horizon.svg",
+      "origin": "Original procedural SVG generated for Plethora",
+      "license": "MIT"
+    },
+    {
+      "file": "/theme-assets/immersive/retro-futurism.svg",
+      "origin": "Original procedural SVG generated for Plethora",
+      "license": "MIT"
+    },
+    {
+      "file": "/theme-assets/immersive/obsidian.svg",
+      "origin": "Original procedural SVG generated for Plethora",
+      "license": "MIT"
+    },
+    {
+      "file": "/theme-assets/immersive/vaporwave.svg",
+      "origin": "Original procedural SVG generated for Plethora",
+      "license": "MIT"
+    },
+    {
+      "file": "/theme-assets/immersive/abyss.svg",
+      "origin": "Original procedural SVG generated for Plethora",
+      "license": "MIT"
+    },
+    {
+      "file": "/theme-assets/immersive/art-nouveau.svg",
+      "origin": "Original procedural SVG generated for Plethora",
+      "license": "MIT"
+    },
+    {
+      "file": "/theme-assets/immersive/fractal-consciousness.svg",
+      "origin": "Original procedural SVG generated for Plethora",
+      "license": "MIT"
+    },
+    {
+      "file": "/theme-assets/immersive/living-forest.svg",
+      "origin": "Original procedural SVG generated for Plethora",
+      "license": "MIT"
+    }
+  ]
+}
