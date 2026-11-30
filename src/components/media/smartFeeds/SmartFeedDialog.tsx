@@ -841,6 +841,8 @@ export function SmartFeedDialog({
                     className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground"
                   >
                     <option value="">{t("smartFeeds.freshnessAllTime")}</option>
+                    <option value="1">{t("smartFeeds.freshnessOneDay")}</option>
+                    <option value="3">{t("smartFeeds.freshnessDays", { days: 3 })}</option>
                     <option value="7">{t("smartFeeds.freshnessDays", { days: 7 })}</option>
                     <option value="30">{t("smartFeeds.freshnessDays", { days: 30 })}</option>
                     <option value="90">{t("smartFeeds.freshnessDays", { days: 90 })}</option>
