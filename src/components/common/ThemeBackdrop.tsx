@@ -42,6 +42,8 @@ export function ThemeBackdrop() {
     (previewThemeId !== null && themes.find((t) => t.id === previewThemeId)) ||
     theme;
   const settings = useSettingsStore((s) => s.settings.interface);
+  const appearanceSettings = useSettingsStore((s) => s.settings.appearance);
+  const qualityPreset = appearanceSettings.themeQualityPreset ?? "auto";
   const presentation = usePresentation();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<BackdropController | null>(null);
@@ -173,7 +175,7 @@ export function ThemeBackdrop() {
   // Resolve the effect once per render for the guard checks below (cheap map
   // lookup with the legacy prefix fallback).
   const effect = animation ? findEffect(animation) : null;
-  const renderable = Boolean(effect && (effect.canvas2d || effect.webgl));
+  const renderable = Boolean(effect && (effect.canvas2d || effect.webgl || effect.layered));
   // Static-only guard: effects without a static frame (all Canvas2D effects
   // except the jellyfish family) render nothing when motion is disabled.
   const staticRenderable = staticOnly ? Boolean(effect?.supportsStatic) : true;
@@ -192,9 +194,10 @@ export function ThemeBackdrop() {
       environment: {
         mobile: isNativeMobile(),
         onBattery,
-        reducedMotion: prefersReducedMotion,
+        reducedMotion: prefersReducedMotion || Boolean(settings.reducedMotionForce),
         animationsEnabled,
         visible: isVisible,
+        qualityPreset,
       },
     };
 
@@ -249,9 +252,10 @@ export function ThemeBackdrop() {
       environment: {
         mobile: isNativeMobile(),
         onBattery,
-        reducedMotion: prefersReducedMotion,
+        reducedMotion: prefersReducedMotion || Boolean(settings.reducedMotionForce),
         animationsEnabled,
         visible: isVisible,
+        qualityPreset,
       },
     });
   }, [brightnessGain]);

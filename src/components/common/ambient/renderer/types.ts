@@ -8,6 +8,15 @@
 
 export type ThemeRendererBackend = "webgl2" | "canvas2d" | "static";
 
+export type ThemeQualityPreset =
+  | "off"
+  | "battery-saver"
+  | "low"
+  | "balanced"
+  | "high"
+  | "ultra"
+  | "auto";
+
 /** Environment facts the quality policy and renderers react to. */
 export interface RendererEnvironment {
   /** Native mobile (Android/iOS) — animations default off; quality is conservative. */
@@ -20,6 +29,10 @@ export interface RendererEnvironment {
   animationsEnabled: boolean;
   /** Document visible AND window focused AND not suspended. */
   visible: boolean;
+  /** Performance Governor quality preset. */
+  qualityPreset?: ThemeQualityPreset;
+  /** Optional explicit max FPS cap. */
+  maxFps?: number;
 }
 
 /** Inputs the React layer pushes into the renderer whenever they change. */

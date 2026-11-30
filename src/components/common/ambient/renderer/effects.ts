@@ -10,13 +10,17 @@
 import type { AnimFn, WebGLEffect } from "./types";
 import { LEGACY_EFFECTS } from "./canvas2d/legacyEffects";
 import { WEBGL_EFFECTS } from "./webgl2/glsl";
+import { LAYERED_SCENES } from "./layered";
+import type { LayeredSceneDefinition } from "./layered/layeredSceneTypes";
 
-export type RendererPreference = "auto" | "gpu" | "canvas";
+export type RendererPreference = "auto" | "gpu" | "canvas" | "layered";
 
 export interface EffectDefinition {
   id: string;
   /** Legacy Canvas2D implementation (also the fallback for webgl effects). */
   canvas2d?: AnimFn;
+  /** Composable multi-layer Canvas2D scene definition. */
+  layered?: LayeredSceneDefinition;
   /** WebGL2 fragment-shader implementation, when GPU rendering is a win. */
   webgl?: WebGLEffect;
   /**
@@ -62,6 +66,15 @@ function buildRegistry(): Record<string, EffectDefinition> {
         rendererPreference: "gpu",
       };
     }
+  }
+  for (const scene of Object.values(LAYERED_SCENES)) {
+    registry[scene.id] = {
+      id: scene.id,
+      layered: scene,
+      supportsStatic: true,
+      canvas2dStatic: true,
+      rendererPreference: "layered",
+    };
   }
   return registry;
 }

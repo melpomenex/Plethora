@@ -8,6 +8,7 @@ import type { RendererInputs, ThemeRenderer, ThemeRendererBackend } from "./type
 import { findEffect, prefersGpu } from "./effects";
 import { createDiagnosticsSink, isDiagnosticsEnabled, type DiagnosticsSink } from "./diagnostics";
 import { Canvas2DThemeRenderer } from "./canvas2d/Canvas2DThemeRenderer";
+import { LayeredSceneRenderer } from "./layered/LayeredSceneRenderer";
 import { WebGLThemeRenderer, WebGLContextUnavailableError } from "./webgl2/WebGLThemeRenderer";
 import { ShaderInitError } from "./webgl2/shaderUtils";
 
@@ -82,6 +83,14 @@ export function createBackdropRenderer(
   let fellBackAlready = false;
 
   const makeCanvas2d = (): ThemeRenderer | null => {
+    if (effect?.layered) {
+      return new LayeredSceneRenderer({
+        host,
+        scene: effect.layered,
+        inputs,
+        diagnostics,
+      });
+    }
     if (!effect?.canvas2d) return null;
     // Static rendering through Canvas2D is only defined for effects whose
     // AnimFn honors staticOnly (jellyfish family): any other legacy effect
