@@ -56,6 +56,7 @@ export interface AssistantTurnRequest {
   systemInstruction?: string;
   cloudFallback?: boolean;
   userQuestion: string;
+  replyQuote?: string;
   /** Attempt-scoped cancellation and ephemeral progress/answer preview events. */
   signal?: AbortSignal;
   onProgress?: (stage: "sources" | "model" | "tools" | "validation") => void;
@@ -140,6 +141,7 @@ export interface AssistantTurnRequest {
     rewrittenQuery: string;
     history: ReadonlyArray<ConversationHistoryTurn>;
     contextPassage?: string;
+    replyQuote?: string;
     contextBudgetTokens: number;
     k: number;
     signal?: AbortSignal;
@@ -203,6 +205,7 @@ export async function runAssistantTurn(
       sourceCoverage: target.coverage,
       explicitSourceContent: !isWholeDocument,
       selectionExcerpt: undefined,
+      replyQuote: undefined,
       sectionFocusLabel: target.locator, history: [], rollingSummary: undefined,
       memoryEnabled: false, memoryContent: undefined, userImages: undefined,
       libraryExecutor: undefined,
@@ -250,7 +253,7 @@ export async function runAssistantTurn(
     strictLocalOnly: request.strictLocalOnly,
     cloudFallback: request.cloudFallback,
     model: request.model,
-    attachingSourceContent: hasSourceContent || request.scope !== "chat",
+    attachingSourceContent: hasSourceContent || Boolean(request.replyQuote) || request.scope !== "chat",
     // Destination truth: resolve locality from the configured endpoint so a
     // remote custom Ollama/custom endpoint never inherits on-device labels.
     baseUrl: request.baseUrl,
@@ -415,6 +418,7 @@ export async function runAssistantTurn(
       rewrittenQuery,
       history: request.history ?? [],
       contextPassage: request.selectionExcerpt,
+      replyQuote: request.replyQuote,
       contextBudgetTokens,
       k,
       signal: request.signal,
@@ -499,6 +503,7 @@ export async function runAssistantTurn(
       rewrittenQuery,
       history: request.history ?? [],
       contextPassage: request.selectionExcerpt,
+      replyQuote: request.replyQuote,
       contextBudgetTokens,
       k,
       signal: request.signal,

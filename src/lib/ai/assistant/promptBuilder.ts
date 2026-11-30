@@ -38,6 +38,7 @@ export interface ComposablePromptInput {
   scope: AssistantScope;
   systemInstruction?: string;
   userQuestion: string;
+  replyQuote?: string;
   sourceType?: "document" | "video" | "web" | "general";
   sourceTitle?: string;
   sourceId?: string;
@@ -150,6 +151,13 @@ export function rewriteFollowUpQueryWithHistory(
 
   if (!contextTerms) return trimmed;
   return `${trimmed} (Context: ${contextTerms})`.slice(0, 600);
+}
+
+export function formatAssistantReplyQuote(quote: string): string {
+  return [
+    'Answer the question about this excerpt from a previous Assistant reply. References such as "this" refer to the excerpt.',
+    wrapUntrustedBlock("assistant-reply", quote),
+  ].join("\n");
 }
 
 export function assembleAssistantPrompt(
@@ -309,7 +317,8 @@ export function assembleAssistantPrompt(
   const focusCue = input.sectionFocusLabel
     ? `[Focusing on Section: ${input.sectionFocusLabel}]\n\n`
     : "";
-  const userTextPrompt = `${focusCue}${input.userQuestion.trim()}`;
+  const quotedReply = input.replyQuote ? `${formatAssistantReplyQuote(input.replyQuote)}\n\n` : "";
+  const userTextPrompt = `${focusCue}${quotedReply}${input.userQuestion.trim()}`;
 
   // Construct final messages list
   const messages: LLMMessage[] = [

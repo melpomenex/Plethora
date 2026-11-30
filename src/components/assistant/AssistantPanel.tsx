@@ -948,6 +948,37 @@ export function AssistantPanel({
   // two, so the first non-empty selection pins a snapshot that follow-ups
   // reuse until cleared or a new selection reseeds it.
   const [pinnedSelection, setPinnedSelection] = useState<SelectionAskSnapshot | null>(null);
+  const [pinnedReply, setPinnedReply] = useState<{ messageId: string; snapshot: SelectionAskSnapshot } | null>(null);
+  const replyQuote = composerMode === "chat" && pinnedReply && messages.some(message => message.id === pinnedReply.messageId)
+    ? pinnedReply.snapshot
+    : null;
+  const composerQuote = replyQuote ?? pinnedSelection;
+
+  useEffect(() => {
+    setPinnedReply(null);
+  }, [sessionKey, explicitConversationId, context?.conversationId, mobilePresentation?.viewIdentity, ownerProfileId]);
+
+  const pinReplySelection = useCallback(() => {
+    if (composerMode !== "chat") return false;
+    const selection = window.getSelection();
+    if (selection?.rangeCount !== 1 || selection.isCollapsed) return false;
+    const { startContainer, endContainer } = selection.getRangeAt(0);
+    const start = startContainer instanceof Element ? startContainer : startContainer.parentElement;
+    const answer = start?.closest("[data-assistant-answer='true']");
+    const messageId = answer?.closest<HTMLElement>("[data-assistant-reply-id]")?.dataset.assistantReplyId;
+    if (!messageId || !answer?.contains(endContainer) || !panelRef.current?.contains(answer)) return false;
+    const snapshot = createSelectionAskSnapshot(selection.toString());
+    if (!snapshot) return false;
+    setPinnedReply(previous => previous?.messageId === messageId && previous.snapshot.excerpt === snapshot.excerpt
+      ? previous
+      : { messageId, snapshot });
+    return true;
+  }, [composerMode]);
+
+  useEffect(() => {
+    document.addEventListener("selectionchange", pinReplySelection);
+    return () => document.removeEventListener("selectionchange", pinReplySelection);
+  }, [pinReplySelection]);
 
   useEffect(() => {
     if (context?.type !== "document") return;
@@ -961,6 +992,7 @@ export function AssistantPanel({
         : undefined,
     });
     if (!next) return;
+    setPinnedReply(null);
     setPinnedSelection((prev) => (shouldReseedSelectionSnapshot(prev, next) ? next : prev));
   }, [context?.type, context?.selection, context?.documentId, context?.metadata?.title, context?.position?.pageNumber]);
 
@@ -969,6 +1001,7 @@ export function AssistantPanel({
     const onSelectionAsk = (e: Event) => {
       const detail = (e as CustomEvent<SelectionAskEventDetail>).detail;
       if (!detail?.snapshot) return;
+      setPinnedReply(null);
       setPinnedSelection((prev) =>
         shouldReseedSelectionSnapshot(prev, detail.snapshot) ? detail.snapshot : prev,
       );
@@ -1786,6 +1819,7 @@ export function AssistantPanel({
     images?: AttachedImage[];
     conversationHistoryOverride?: Message[];
     sourceContentOverride?: string;
+    replyQuote?: string;
     capturedDocumentContext?: CapturedDocumentContext;
     skipMemoryExtraction?: boolean;
     skipLocalCommands?: boolean;
@@ -1971,6 +2005,7 @@ When you ask me to create flashcards or extracts, I'll use tool calls like:
 
         if (userInput === "/clear") {
           if (isCurrentRequest(conversationKeyAtStart)) {
+            setPinnedReply(null);
             setMessages([]);
           }
           return;
@@ -2011,6 +2046,7 @@ When you ask me to create flashcards or extracts, I'll use tool calls like:
         currentProvider: effectiveProvider,
         currentModel: initialModel,
         sourceContentOverride: action?.target.content ?? request.sourceContentOverride,
+        replyQuote: request.replyQuote,
         action,
         turnProvenance,
         signal: controller.signal,
@@ -2193,6 +2229,7 @@ When you ask me to create flashcards or extracts, I'll use tool calls like:
 
     await submitAssistantRequest({
       requestContent: userInput,
+      replyQuote: replyQuote?.excerpt,
       images,
       restoreInputOnError: userInput,
     });
@@ -2728,6 +2765,7 @@ When you ask me to create flashcards or extracts, I'll use tool calls like:
   const callLLM = async (
     prompt: string,
     contextData: Record<string, unknown> & {
+      replyQuote?: string;
       signal?: AbortSignal;
       onProgress?: (stage: "sources" | "model" | "tools" | "validation") => void;
       onPreview?: (text: string) => void;
@@ -2905,7 +2943,7 @@ When you ask me to create flashcards or extracts, I'll use tool calls like:
       // highlight is gone the resolver no longer contains the selection, so
       // re-inject the pinned excerpt first to keep follow-ups grounded.
       const pinnedApplies = Boolean(
-        pinnedSelection?.excerpt && !sourceContentOverride && !action && promptSectionNodes.length === 0 &&
+        pinnedSelection?.excerpt && !contextData.replyQuote && !sourceContentOverride && !action && promptSectionNodes.length === 0 &&
         !resolvedContext.pdfPagesRequested &&
         !hasExplicitSelectionContext &&
         llmContext?.type === "document" &&
@@ -3018,7 +3056,7 @@ When you ask me to create flashcards or extracts, I'll use tool calls like:
           signal: contextData.signal as AbortSignal,
           onProgress: contextData.onProgress,
           onPreview: contextData.onPreview,
-          scope: turnScope, userQuestion: appleFmUserPrompt, sourceType: llmContext?.type,
+          scope: turnScope, userQuestion: appleFmUserPrompt, replyQuote: contextData.replyQuote, sourceType: llmContext?.type,
           sourceId: toolExecutionContextRef.current.sourceEnvelope?.documentId ?? llmContext?.documentId, sourceEnvelope: toolExecutionContextRef.current.sourceEnvelope, sourceTitle: action?.target.title ?? llmContext?.metadata?.title ?? assistantDocumentTitle,
           sourceContent: contextContent, sourceCoverage: sourceCoverageForRequest,
           pdfPageEvidence: resolvedContext.pdfPageEvidence,
@@ -3083,13 +3121,13 @@ When you ask me to create flashcards or extracts, I'll use tool calls like:
         signal: contextData.signal as AbortSignal,
         onProgress: contextData.onProgress,
         onPreview: contextData.onPreview,
-        scope: turnScope, userQuestion: resolvedUserPrompt, history: (contextData.conversationHistory as Message[]).map((m) => ({
+        scope: turnScope, userQuestion: resolvedUserPrompt, replyQuote: contextData.replyQuote, history: (contextData.conversationHistory as Message[]).map((m) => ({
           ...m, content: m.role === "assistant" ? getAssistantAnswer(m.content) : m.content,
           images: m.images?.map((image) => image.dataUrl),
         })),
         sourceType: llmContext?.type ?? "general", sourceId: toolExecutionContextRef.current.sourceEnvelope?.documentId ?? llmContext?.documentId, sourceEnvelope: toolExecutionContextRef.current.sourceEnvelope,
         sourceTitle: action?.target.title ?? llmContext?.metadata?.title ?? assistantDocumentTitle, sourceUrl: llmContext?.url,
-        sourceContent: contextContent, selectionExcerpt: action ? undefined : pinnedSelection?.excerpt ?? llmContext?.selection,
+        sourceContent: contextContent, selectionExcerpt: action || contextData.replyQuote ? undefined : pinnedSelection?.excerpt ?? llmContext?.selection,
         sourceCoverage: sourceCoverageForRequest,
         pdfPageEvidence: resolvedContext.pdfPageEvidence,
         explicitSourceContent: Boolean(
@@ -3111,7 +3149,7 @@ When you ask me to create flashcards or extracts, I'll use tool calls like:
         tools: turnTools, isTwentyRules, twentyRulesPrompt: buildTwentyRulesSystemPrompt(),
         systemInstruction: [provider.systemPrompt, toolInstruction].filter(Boolean).join("\n\n"),
         userImages: imagesStripped ? undefined : currentUserImages?.map((image) => image.dataUrl),
-        libraryExecutor: async ({ rewrittenQuery, history, contextPassage, contextBudgetTokens, k, signal, onProgress, onAnswerPreview }) => {
+        libraryExecutor: async ({ query, rewrittenQuery, history, contextPassage, replyQuote, contextBudgetTokens, k, signal, onProgress, onAnswerPreview }) => {
           const [{ askLibrary }, { resolveEmbeddingConfigForRag }, guards] = await Promise.all([
             import("../../lib/ai/tasks/definitions/libraryTask"), import("./ragConfig"),
             import("../../lib/ai/assistant/retrievalGuards"),
@@ -3133,10 +3171,11 @@ When you ask me to create flashcards or extracts, I'll use tool calls like:
           }
           const filters = guards.resolveRetrievalFilters(scope, frozen);
           return askLibrary({
-            query: rewrittenQuery,
+            query: replyQuote ? query : rewrittenQuery,
             provider: new PinnedCloudProvider(provider),
             history,
             contextPassage,
+            replyQuote,
             contextBudgetTokens,
             k,
             config,
@@ -4018,6 +4057,7 @@ Do NOT output flashcards as plain JSON arrays, markdown, or anything other than 
       setScope("chat");
       notifyPodcastConversationChanged(sessionKey);
     }
+    setPinnedReply(null);
     setMessages([]);
     const siblingKey = getSiblingDocumentVideoKey(context, sessionKey);
     if (siblingKey) {
@@ -4085,6 +4125,7 @@ Do NOT output flashcards as plain JSON arrays, markdown, or anything other than 
     agentAbortRef.current = null;
     setAgentProgress(null);
     setIsLoading(false);
+    setPinnedReply(null);
     setPinnedSelection(null);
     setSelectedSectionNodes([]);
     clearAttachedImages();
@@ -4138,7 +4179,9 @@ Do NOT output flashcards as plain JSON arrays, markdown, or anything other than 
             label: translateRecentFeature("i18nAudit.ui.ask-about-selection.0ac93cf3"),
             icon: <ChatCircleText className="w-4 h-4" />,
             onClick: () => {
-              setInput((prev) => (prev ? `${prev}\n\n> ${selectionText}\n` : `> ${selectionText}\n`));
+              if (!pinReplySelection()) {
+                setInput((prev) => (prev ? `${prev}\n\n> ${selectionText}\n` : `> ${selectionText}\n`));
+              }
               textareaRef.current?.focus();
             },
           },
@@ -4265,7 +4308,7 @@ Do NOT output flashcards as plain JSON arrays, markdown, or anything other than 
 
       assistantContextMenu.showMenu(position, items);
     },
-    [assistantContextMenu, context, messages]
+    [assistantContextMenu, context, messages, pinReplySelection]
   );
 
   useEffect(() => {
@@ -4796,6 +4839,7 @@ Do NOT output flashcards as plain JSON arrays, markdown, or anything other than 
             <div
               key={message.id}
               data-assistant-message-id={message.id}
+              data-assistant-reply-id={message.role === "assistant" ? message.id : undefined}
               className={`flex flex-col w-full min-w-0 group ${message.role === "user" ? "items-end" : "items-start"
                 }`}
               onContextMenu={(e) => handleContextMenu(e, message)}
@@ -5118,8 +5162,7 @@ Do NOT output flashcards as plain JSON arrays, markdown, or anything other than 
             </div>
           )}
 
-          {/* Pinned selection context (selection-aware-assistant) */}
-          {pinnedSelection && !(isMobilePresentation && isComposerMenuOpen) && (
+          {composerQuote && !(isMobilePresentation && isComposerMenuOpen) && (
             <div
               data-testid="selection-context-chip"
               className="flex items-start gap-2 rounded-lg border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs"
@@ -5127,17 +5170,19 @@ Do NOT output flashcards as plain JSON arrays, markdown, or anything other than 
               <Quotes className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium text-foreground">
-                  {pinnedSelection.documentTitle ?? t("i18nAudit.ui.selected-text.a75ca28e")}
-                  {pinnedSelection.locator ? ` • ${pinnedSelection.locator}` : ""}
+                  {replyQuote
+                    ? t("i18nAudit.ui.assistant.26065da4")
+                    : composerQuote.documentTitle ?? t("i18nAudit.ui.selected-text.a75ca28e")}
+                  {composerQuote.locator ? ` • ${composerQuote.locator}` : ""}
                 </div>
                 <div className="line-clamp-2 text-muted-foreground">
-                  {pinnedSelection.excerpt.replace(/\s+/g, " ").slice(0, 160)}
-                  {pinnedSelection.excerpt.length > 160 ? "…" : ""}
+                  {composerQuote.excerpt.replace(/\s+/g, " ").slice(0, 160)}
+                  {composerQuote.excerpt.length > 160 ? "…" : ""}
                 </div>
               </div>
               <button
                 data-testid="selection-context-clear"
-                onClick={clearPinnedSelection}
+                onClick={replyQuote ? () => setPinnedReply(null) : clearPinnedSelection}
                 className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                 title={translateRecentFeature("i18nAudit.ui.clear-selection-context.ad8b83e6")}
                 aria-label={translateRecentFeature("i18nAudit.ui.clear-selection-context.ad8b83e6")}

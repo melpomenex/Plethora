@@ -38,7 +38,7 @@ test("clearing the Assistant selection removes Create Extract and allows a new s
   }
 });
 
-test("right-clicking selected Assistant text leaves its menu open beside the reader", async ({ page }) => {
+test("highlighting an Assistant reply pins its quote and keeps the selection menu usable", async ({ page }) => {
   await page.goto("/src/visual/entries/assistant-controls-harness.html?scroll&reader-selection");
   const reader = page.getByRole("region", { name: "Document content" });
   await expect(reader).toBeVisible();
@@ -58,6 +58,9 @@ test("right-clicking selected Assistant text leaves its menu open beside the rea
   await page.mouse.up();
   const selectedText = await page.evaluate(() => window.getSelection()?.toString().trim());
   expect(selectedText).toBe("Message 22.");
+  const selectionChip = page.getByTestId("selection-context-chip");
+  await expect(selectionChip).toContainText("Assistant");
+  await expect(selectionChip).toContainText(selectedText);
   const scrollTop = await conversation.evaluate((element) => element.scrollTop);
 
   await page.mouse.click((points.left + points.right) / 2, points.y, { button: "right" });
@@ -72,10 +75,12 @@ test("right-clicking selected Assistant text leaves its menu open beside the rea
 
   expect(await conversation.evaluate((element) => element.scrollTop)).toBe(scrollTop);
   expect(await page.evaluate(() => window.getSelection()?.toString().trim())).toBe(selectedText);
-  await expect(page.getByTestId("selection-context-chip")).toHaveCount(0);
+  await expect(selectionChip).toContainText(selectedText);
   await expect(reader.locator("[data-extract-button]")).toHaveCount(0);
 
   await menu.getByRole("menuitem", { name: "Ask about Selection" }).click();
-  await expect(page.getByRole("textbox")).toHaveValue(`> ${selectedText}\n`);
+  await expect(page.getByRole("textbox")).toBeFocused();
+  await expect(page.getByRole("textbox")).toHaveValue("");
+  await expect(selectionChip).toContainText(selectedText);
   await expect(menu).toHaveCount(0);
 });

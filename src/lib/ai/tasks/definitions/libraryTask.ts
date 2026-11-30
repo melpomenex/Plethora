@@ -1,6 +1,6 @@
 import { getDocument } from "../../../../api/documents";
 import { resolveRequestPolicy } from "../../../../api/llm/policy";
-import { rewriteFollowUpQueryWithHistory, summarizeEvictedTurns, type ConversationHistoryTurn } from "../../assistant/promptBuilder";
+import { formatAssistantReplyQuote, rewriteFollowUpQueryWithHistory, summarizeEvictedTurns, type ConversationHistoryTurn } from "../../assistant/promptBuilder";
 /**
  * `AskLibraryTask` — whole-library grounded Q&A (design D15 / ai-library-rag
  * spec, tasks 4.9/4.10).
@@ -103,6 +103,7 @@ export interface AskLibraryInput {
    * map, so fabricated refs to it are dropped by validation).
    */
   contextPassage?: string;
+  replyQuote?: string;
 }
 
 export const askLibraryTask: AITaskDefinition<AskLibraryInput, LibraryAnswer> = {
@@ -110,7 +111,7 @@ export const askLibraryTask: AITaskDefinition<AskLibraryInput, LibraryAnswer> = 
   taskType: "prompt",
   modelClass: "full",
   systemInstruction: `${UNTRUSTED_CONTAINMENT_CLAUSE}\n${ASK_LIBRARY_CORE_INSTRUCTION}`,
-  buildInput: ({ query, sources, contextPassage, history }) => ({
+  buildInput: ({ query, sources, contextPassage, replyQuote, history }) => ({
     text: [
       "Answer the question at the end using only these numbered library chunks:",
       "",
@@ -130,6 +131,7 @@ export const askLibraryTask: AITaskDefinition<AskLibraryInput, LibraryAnswer> = 
       "",
       ...(history?.length ? ["Prior conversation for reference resolution only. Ground all factual claims in this turn sources:",
         `<untrusted_conversation_summary>\n${summarizeEvictedTurns(history).replace(/<\/untrusted_conversation_summary/gi, "&lt;/untrusted_conversation_summary")}\n</untrusted_conversation_summary>`] : []),
+      ...(replyQuote ? [formatAssistantReplyQuote(replyQuote), ""] : []),
       "Question:",
       query,
     ].join("\n"),
@@ -274,6 +276,7 @@ export interface AskLibraryOptions {
   config?: EmbeddingConfig;
   /** Extra untrusted context (e.g. the selection that prompted the ask). */
   contextPassage?: string;
+  replyQuote?: string;
   /**
    * Which evidence scope the zero-chunk honest answer speaks for. Defaults to
    * "library" for back-compat; Document scope must not claim the library lacks
@@ -351,7 +354,7 @@ async function prepareLibraryBudget(options: AskLibraryOptions, composition: Rag
     provider: "ondevice", providerContextTokens: capabilities?.contextTokens ?? 4096,
     providerMaxOutput: ASK_LIBRARY_MAX_OUTPUT_TOKENS,
   });
-  const inputBase = { query: options.query, sources: [], contextPassage: options.contextPassage, history: options.history };
+  const inputBase = { query: options.query, sources: [], contextPassage: options.contextPassage, replyQuote: options.replyQuote, history: options.history };
   const fixedTokens = estimateTokens(askLibraryTask.buildInput(inputBase).text) +
     estimateTokens(structuredSystemInstruction(askLibraryTask.systemInstruction, askLibraryTask.schema?.json)) +
     CORRECTION_OVERHEAD_TOKENS + 32;
@@ -375,7 +378,10 @@ export async function askLibrary(options: AskLibraryOptions): Promise<AskLibrary
     );
   }
 
-  const query = rewriteFollowUpQueryWithHistory(options.query, options.history);
+  const referenceTurns: readonly ConversationHistoryTurn[] | undefined = options.replyQuote
+    ? [{ role: "assistant", content: options.replyQuote }]
+    : options.history;
+  const query = rewriteFollowUpQueryWithHistory(options.query, referenceTurns);
   const retrieve = options.retrieve ?? retrieveFromLibrary;
   const retrieval = options.retriever
     ? {
@@ -521,7 +527,7 @@ export async function askLibrary(options: AskLibraryOptions): Promise<AskLibrary
     if (!provider) throw new AIError("ModelUnavailable", "No AI provider is available for this question.", { code: "model_unavailable", taskId: ASK_LIBRARY_TASK_ID });
     run = await runTask(
       askLibraryTask,
-      { query: options.query, sources, contextPassage: options.contextPassage, history: options.history },
+      { query: options.query, sources, contextPassage: options.contextPassage, replyQuote: options.replyQuote, history: options.history },
       {
         signal: options.signal,
         streaming: Boolean(options.onAnswerPreview),

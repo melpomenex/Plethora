@@ -56,6 +56,30 @@ describe("themes query through the production generation pipeline", () => {
 });
 
 describe("validated Library answer previews", () => {
+  it("uses a highlighted Assistant reply to resolve a follow-up and keeps citations grounded in library chunks", async () => {
+    const replyQuote = "Active recall";
+    const provider = new FakeAIProvider({ responses: [{
+      requestId: "library-reply-quote",
+      text: JSON.stringify({
+        answer: "It means retrieving an answer from memory [1].",
+        evidenceLevel: "supported",
+        sourceRefs: [{ refId: "recall", quote: CHUNK_B }, { refId: "assistant-reply", quote: replyQuote }],
+      }),
+    }] });
+    const retrieve = vi.fn(async () => ({ results: [chunk("recall", CHUNK_B)], mode: "semantic" as const, candidatesScanned: 1 }));
+    const result = await askLibrary({
+      query: "What does this mean?",
+      replyQuote,
+      history: [{ role: "assistant", content: "We also talked about spaced repetition." }],
+      provider,
+      retrieve,
+    });
+
+    expect(retrieve.mock.calls[0]).toEqual(["What does this mean? (Context: Active recall)", expect.anything()]);
+    expect(provider.requests[0].text).toContain('<untrusted_source id="assistant-reply">\nActive recall\n</untrusted_source>');
+    expect(result.sources.map((source) => source.chunkId)).toEqual(["recall"]);
+  });
+
   it("streams only the decoded answer field and returns citations only after validation", async () => {
     const answer = 'A careful answer with an escaped quote: "review" [1].';
     const provider = new FakeAIProvider({ responses: [{

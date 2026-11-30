@@ -20,11 +20,13 @@ interface AssistantResponseContentProps {
 }
 
 function ResponseBody({
+  isAnswer,
   onTimestampClick,
   content,
   markdown,
   className,
 }: {
+  isAnswer?: boolean;
   content: string;
   onTimestampClick?: (seconds: number) => void;
   markdown: boolean;
@@ -63,12 +65,12 @@ function ResponseBody({
 
   if (!content) return null;
   return innerHtml ? (
-    <div className={`${className} ${markdown ? "" : "whitespace-pre-wrap"}`} onClick={(event) => {
+    <div data-assistant-answer={isAnswer} className={`${className} ${markdown ? "" : "whitespace-pre-wrap"}`} onClick={(event) => {
       const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-seconds]");
       if (button) onTimestampClick?.(Number(button.dataset.seconds));
     }} dangerouslySetInnerHTML={innerHtml} />
   ) : (
-    <div className={`${className} whitespace-pre-wrap`}>{content}</div>
+    <div data-assistant-answer={isAnswer} className={`${className} whitespace-pre-wrap`}>{content}</div>
   );
 }
 
@@ -118,7 +120,7 @@ export function AssistantResponseContent({
           </div>
         </details>
       )}
-      <ResponseBody onTimestampClick={onTimestampClick} content={answer} markdown={markdown} className={bodyClassName} />
+      <ResponseBody isAnswer onTimestampClick={onTimestampClick} content={answer} markdown={markdown} className={bodyClassName} />
     </>
   );
 }
