@@ -15,6 +15,7 @@ export type ScrollFeedScope =
   | { kind: "folder"; folderId: string; label: string }
   | { kind: "category"; category: string; label: string }
   | { kind: "feeds"; feedIds: string[]; label: string }
+  | { kind: "smartFeed"; smartFeedId: string; label: string }
   | { kind: "readingList"; readingListId: string; label: string };
 
 export const ALL_FEEDS_SCOPE: ScrollFeedScope = { kind: "all" };

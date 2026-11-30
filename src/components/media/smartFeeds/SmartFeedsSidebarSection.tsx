@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowsClockwise, Check, PencilSimple, Plus, Sparkle, Trash, X } from "@phosphor-icons/react";
+import { ArrowsClockwise, Check, PencilSimple, Plus, Scroll, Sparkle, Trash, X } from "@phosphor-icons/react";
 import type { SmartFeedProgress, SmartFeedWithStats } from "../../../api/rss-smart-feeds";
 import { useI18n } from "../../../lib/i18n";
 import { cn } from "../../../utils";
@@ -9,6 +9,9 @@ interface SmartFeedsSidebarSectionProps {
   smartFeeds: SmartFeedWithStats[];
   activeSmartFeedId?: string | null;
   progressByFeedId: Record<string, SmartFeedProgress>;
+  onScroll: (feed: SmartFeedWithStats) => void;
+  onContextMenu: (feed: SmartFeedWithStats, event: React.MouseEvent) => void;
+  onMenuKeyDown: (feed: SmartFeedWithStats, event: React.KeyboardEvent) => void;
   onSelect: (feed: SmartFeedWithStats) => void;
   onCreate: () => void;
   onEdit: (feed: SmartFeedWithStats) => void;
@@ -21,6 +24,9 @@ export function SmartFeedsSidebarSection({
   activeSmartFeedId,
   progressByFeedId,
   onSelect,
+  onScroll,
+  onContextMenu,
+  onMenuKeyDown,
   onCreate,
   onEdit,
   onRefresh,
@@ -73,6 +79,7 @@ export function SmartFeedsSidebarSection({
             return (
               <li
                 key={sf.id}
+                onContextMenu={(event) => onContextMenu(sf, event)}
                 className={cn(
                   "group flex items-center gap-1 px-3 py-1.5 transition-colors",
                   isActive ? "bg-primary/10" : "hover:bg-muted/50",
@@ -81,6 +88,7 @@ export function SmartFeedsSidebarSection({
                 <button
                   type="button"
                   onClick={() => onSelect(sf)}
+                  onKeyDown={(event) => onMenuKeyDown(sf, event)}
                   className="flex-1 flex items-center gap-2 text-left min-w-0"
                   aria-current={isActive ? "page" : undefined}
                   aria-label={
@@ -122,6 +130,15 @@ export function SmartFeedsSidebarSection({
                       </span>
                     )
                   )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onScroll(sf)}
+                  className="p-1 text-primary hover:bg-muted rounded transition-colors"
+                  title={t("rssReader.scrollMode")}
+                  aria-label={`${t("rssReader.scrollMode")} ${sf.name}`}
+                >
+                  <Scroll className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
                 <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                   <button

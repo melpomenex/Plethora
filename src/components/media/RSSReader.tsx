@@ -2117,6 +2117,17 @@ export function RSSReader() {
   // target (never the selected one).
   const articleMenu = useSurfaceMenu("rss-article-menu");
   const feedMenu = useSurfaceMenu("rss-feed-menu");
+  const smartFeedMenu = useSurfaceMenu("rss-smart-feed-menu");
+  const launchSmartFeedScroll = (sf: SmartFeedWithStats) => {
+    setScrollScope({ kind: "smartFeed", smartFeedId: sf.id, label: sf.name });
+    setScrollMode(true);
+  };
+  const smartFeedMenuItems = (sf: SmartFeedWithStats): ContextMenuItem[] => [{
+    id: "scroll-mode",
+    label: t("rssReader.scrollMode"),
+    icon: <Scroll className="h-4 w-4 text-muted-foreground" />,
+    onClick: () => launchSmartFeedScroll(sf),
+  }];
 
   const buildArticleMenuItems = (feed: Feed, item: FeedItem): ContextMenuItem[] => {
     const byId: Record<string, ContextMenuItem> = {
@@ -3147,6 +3158,9 @@ export function RSSReader() {
                 activeSmartFeedId={activeSmartFeedId}
                 progressByFeedId={smartFeedProgressById}
                 onSelect={(sf) => handleSelectSmartFeedById(sf.id)}
+                onScroll={launchSmartFeedScroll}
+                onContextMenu={(sf, event) => smartFeedMenu.openEvent(event, smartFeedMenuItems(sf))}
+                onMenuKeyDown={(sf, event) => smartFeedMenu.handleRowKeyDown(event, () => smartFeedMenuItems(sf))}
                 onCreate={() => {
                   setEditingSmartFeed(null);
                   setSmartFeedDialogOpen(true);
@@ -4445,6 +4459,13 @@ export function RSSReader() {
         visible={articleMenu.visible}
         position={articleMenu.position}
         onClose={articleMenu.closeToTrigger}
+      />
+      <ContextMenu
+        menuId="rss-smart-feed-menu"
+        items={smartFeedMenu.items}
+        visible={smartFeedMenu.visible}
+        position={smartFeedMenu.position}
+        onClose={smartFeedMenu.closeToTrigger}
       />
       <ContextMenu
         menuId="rss-feed-menu"

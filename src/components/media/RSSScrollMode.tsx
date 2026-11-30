@@ -58,6 +58,7 @@ import {
   getArticleFullContent,
   fetchArticleFullContent,
 } from "../../api/rss";
+import { loadSmartFeedScrollItems } from "./smartFeeds/loadSmartFeedScrollItems";
 import { getFoldersAuto } from "../../api/rss-folders";
 import { getReadingListsAuto } from "../../api/rss-reading-lists";
 import { type ScrollFeedScope, ALL_FEEDS_SCOPE } from "../../api/rss-scroll-scope";
@@ -206,6 +207,7 @@ function calculateEngagementScore(item: RSSScrollItem): number {
  */
 async function resolveScopeFeedIds(scope: ScrollFeedScope, allSubscribed: Feed[]): Promise<string[]> {
   switch (scope.kind) {
+    case "smartFeed":
     case "all":
       return allSubscribed.map((f) => f.id);
     case "folder": {
@@ -450,14 +452,16 @@ export function RSSScrollMode({
       // Stale ids (a feed that was unsubscribed) are dropped silently here,
       // since we only keep feeds that exist in the subscribed set.
       let scopedFeeds: Feed[] = allSubscribed;
-      if (scope.kind !== "all") {
+      if (scope.kind !== "all" && scope.kind !== "smartFeed") {
         const allowedIds = await resolveScopeFeedIds(scope, allSubscribed);
         const allowed = new Set(allowedIds);
         scopedFeeds = allSubscribed.filter((f) => allowed.has(f.id));
       }
 
       let allItems: RSSScrollItem[] = [];
-      scopedFeeds.forEach((feed) => {
+      if (scope.kind === "smartFeed") {
+        allItems = await loadSmartFeedScrollItems(scope.smartFeedId, allSubscribed);
+      } else scopedFeeds.forEach((feed) => {
         feed.items.forEach((item, idx) => {
           allItems.push({
             feed,
@@ -466,6 +470,8 @@ export function RSSScrollMode({
           });
         });
       });
+
+      if (cancelled) return;
 
       // If initialFeedId is specified, prioritize items from that feed
       if (initialFeedId) {
@@ -1362,11 +1368,16 @@ export function RSSScrollMode({
             // Reload feeds to restore items
             const loadedFeeds = await getSubscribedFeedsAuto();
             let allItems: RSSScrollItem[] = [];
-            loadedFeeds.forEach((feed) => {
-              feed.items.forEach((item, idx) => {
-                allItems.push({ feed, item, index: idx });
+            if (scope.kind === "smartFeed") {
+              allItems = await loadSmartFeedScrollItems(scope.smartFeedId, loadedFeeds);
+            } else {
+              const allowed = new Set(await resolveScopeFeedIds(scope, loadedFeeds));
+              loadedFeeds.filter((feed) => allowed.has(feed.id)).forEach((feed) => {
+                feed.items.forEach((item, idx) => {
+                  allItems.push({ feed, item, index: idx });
+                });
               });
-            });
+            }
             allItems.sort((a, b) => calculateEngagementScore(b) - calculateEngagementScore(a));
             const interleaved = interleaveFeedItems(allItems);
             setScrollItems(interleaved);
@@ -1384,7 +1395,7 @@ export function RSSScrollMode({
       setIsMarkingAllRead(false);
       setShowMarkAllConfirm(false);
     }
-  }, [visibleScrollItems, readItems, toast]);
+  }, [visibleScrollItems, readItems, toast, scope]);
 
   // Enhanced favorite toggle with animation
   const handleToggleFavoriteAnimated = useCallback(
