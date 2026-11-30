@@ -314,6 +314,10 @@ interface AppearanceSettings {
   fontSize: number;
   fontFamily: string;
   visualFeedbackEnabled?: boolean;
+  themeQualityPreset?: "off" | "battery-saver" | "low" | "balanced" | "high" | "ultra" | "auto";
+  themeBackdropBlurEnabled?: boolean;
+  soundscapeEnabled?: boolean;
+  soundscapeVolume?: number;
   themeCustomizations?: {
     primaryColor?: string;
     fontFamily?: string;
@@ -1274,6 +1278,10 @@ export const defaultSettings: Settings = {
     theme: "system",
     fontSize: 14,
     fontFamily: "system-ui",
+    themeQualityPreset: "auto",
+    themeBackdropBlurEnabled: true,
+    soundscapeEnabled: false,
+    soundscapeVolume: 0.25,
   },
   interface: {
     showSidebar: true,

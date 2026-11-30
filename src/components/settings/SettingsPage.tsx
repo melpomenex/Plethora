@@ -1446,6 +1446,61 @@ function AppearanceSettings({ onChange }: { onChange: () => void }) {
     <>
       <SettingsSection title={t("settings.theme")} description={t("settings.themeDesc")} searchId="appearance.theme">
         <ThemePicker />
+        <SettingsRow
+          label="Animation Quality Governor"
+          description="Control frame rate, render scale, and battery impact for animated themes."
+          searchId="appearance.performanceGovernor"
+        >
+          <select
+            value={settings.appearance.themeQualityPreset ?? "auto"}
+            aria-label="Animation Quality Governor"
+            onChange={(e) => {
+              updateSettingsCategory("appearance", {
+                themeQualityPreset: e.target.value as typeof settings.appearance.themeQualityPreset,
+              });
+              onChange();
+            }}
+            className="px-3 py-2 rounded-md border border-border bg-background text-foreground text-sm"
+          >
+            <option value="auto">Automatic</option>
+            <option value="off">Off (Static only)</option>
+            <option value="battery-saver">Battery Saver</option>
+            <option value="low">Low (15 FPS)</option>
+            <option value="balanced">Balanced (30 FPS)</option>
+            <option value="high">High (60 FPS)</option>
+            <option value="ultra">Ultra</option>
+          </select>
+        </SettingsRow>
+        <SettingsRow
+          label="Theme Backdrop Blur"
+          description="Enable translucent glass blur where supported; disable for crisp opaque surfaces or lower GPU use."
+          searchId="appearance.backdropBlur"
+        >
+          <Switch
+            checked={settings.appearance.themeBackdropBlurEnabled ?? true}
+            aria-label="Theme Backdrop Blur"
+            touchTarget
+            onCheckedChange={(checked) => {
+              updateSettingsCategory("appearance", { themeBackdropBlurEnabled: checked });
+              onChange();
+            }}
+          />
+        </SettingsRow>
+        <SettingsRow
+          label="Ambient Theme Soundscapes"
+          description="Optional local soundscapes (off by default; automatically ducks during TTS and media playback)."
+          searchId="appearance.ambientSoundscape"
+        >
+          <Switch
+            checked={settings.appearance.soundscapeEnabled ?? false}
+            aria-label="Ambient Theme Soundscapes"
+            touchTarget
+            onCheckedChange={(checked) => {
+              updateSettingsCategory("appearance", { soundscapeEnabled: checked });
+              onChange();
+            }}
+          />
+        </SettingsRow>
       </SettingsSection>
 
       <SettingsSection title="Display Mode & E-Ink" description="Monochrome profiles and reader hardware optimizations" searchId="appearance.eink">

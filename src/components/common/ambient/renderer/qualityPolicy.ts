@@ -38,12 +38,31 @@ export function resolveQuality(
   backend: "webgl2" | "canvas2d",
 ): QualityTier {
   if (!env.animationsEnabled || env.reducedMotion) return STATIC_TIER;
-  if (backend === "webgl2") {
-    if (env.mobile) return env.onBattery ? MOBILE_BATTERY_GL : MOBILE_AC_GL;
-    return env.onBattery ? DESKTOP_BATTERY_GL : DESKTOP_AC_GL;
+
+  const preset = env.qualityPreset ?? "auto";
+  let tier: QualityTier;
+  if (preset === "off" || preset === "battery-saver") {
+    return STATIC_TIER;
+  } else if (preset === "low") {
+    tier = { fps: 15, renderScale: 0.5, densityScale: 0.4, stepCooldownMs: 3000 };
+  } else if (preset === "balanced") {
+    tier = { fps: 30, renderScale: 0.75, densityScale: 0.75, stepCooldownMs: 2000 };
+  } else if (preset === "high") {
+    tier = { fps: 60, renderScale: 1.0, densityScale: 1.0, stepCooldownMs: 2000 };
+  } else if (preset === "ultra") {
+    tier = { fps: 60, renderScale: 1.0, densityScale: 1.25, stepCooldownMs: 2000 };
+  } else if (backend === "webgl2") {
+    if (env.mobile) tier = env.onBattery ? MOBILE_BATTERY_GL : MOBILE_AC_GL;
+    else tier = env.onBattery ? DESKTOP_BATTERY_GL : DESKTOP_AC_GL;
+  } else {
+    if (env.mobile) tier = env.onBattery ? CANVAS2D_MOBILE_BATTERY : CANVAS2D_MOBILE;
+    else tier = env.onBattery ? CANVAS2D_BATTERY : CANVAS2D_AC;
   }
-  if (env.mobile) return env.onBattery ? CANVAS2D_MOBILE_BATTERY : CANVAS2D_MOBILE;
-  return env.onBattery ? CANVAS2D_BATTERY : CANVAS2D_AC;
+
+  if (typeof env.maxFps === "number" && env.maxFps > 0 && tier.fps > env.maxFps) {
+    return { ...tier, fps: env.maxFps };
+  }
+  return tier;
 }
 
 /* ------------------------------------------------------------------ */
