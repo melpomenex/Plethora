@@ -1,5 +1,9 @@
 import { legalPadTheme } from './legalPad';
 export { legalPadTheme } from './legalPad';
+import { IMMERSIVE_THEMES } from './collections/immersive';
+import { PRODUCTIVITY_THEMES } from './collections/productivity';
+import { DYNAMIC_THEMES } from './collections/dynamic';
+export { IMMERSIVE_THEMES, PRODUCTIVITY_THEMES, DYNAMIC_THEMES };
 /**
  * Built-in Themes
  * Migrated from Incrementum-CPP QSS themes
@@ -4739,8 +4743,8 @@ export const alpineSnowTheme: Theme = {
   `,
 };
 
-// Export all built-in themes
-export const builtInThemes: Theme[] = [
+// Export all built-in themes (deduplicated by id, preferring newer v2 collections over legacy stubs)
+const rawBuiltInThemes: Theme[] = [
   legalPadTheme,
   ...legacyIndexThemes,
   modernDarkTheme,
@@ -4781,7 +4785,6 @@ export const builtInThemes: Theme[] = [
   espressoRoastTheme,
   nordicSlateTheme,
   cozyWindowpaneTheme,
-  liquidGlassTheme,
   amberLiquidGlassTheme,
   roseLiquidGlassTheme,
   obsidianNoirTheme,
@@ -4798,4 +4801,13 @@ export const builtInThemes: Theme[] = [
   seafoamBreezeTheme,
   roseQuartzTheme,
   alpineSnowTheme,
+  ...IMMERSIVE_THEMES,
+  ...PRODUCTIVITY_THEMES,
+  ...DYNAMIC_THEMES,
 ];
+
+const builtInById = new Map<string, Theme>();
+for (const theme of rawBuiltInThemes) {
+  builtInById.set(theme.id, theme);
+}
+export const builtInThemes: Theme[] = Array.from(builtInById.values());
