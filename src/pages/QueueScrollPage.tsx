@@ -2820,6 +2820,11 @@ export function QueueScrollPage() {
   }, [addTab, paneId, toast, t]);
 
   const [selection, setSelection] = useState("");
+  const readerClearSelectionRef = useRef<() => void>(null);
+  const clearAssistantSelection = useCallback(() => {
+    readerClearSelectionRef.current?.();
+    setSelection("");
+  }, []);
   const [scrollState, setScrollState] = useState<{ pageNumber?: number; scrollPercent?: number }>({});
   const [debouncedScrollPercent, setDebouncedScrollPercent] = useState<number | undefined>(undefined);
 
@@ -5168,6 +5173,7 @@ export function QueueScrollPage() {
               <AssistantPanel
                 conversationKey={queueItemConversationKey}
                 conversationId={queueItemConversationKey}
+                onClearSelection={clearAssistantSelection}
                 context={liveVideoContext ? { ...assistantContext, type: "video" as const, documentId: (renderedItem ?? currentItem)?.documentId,
                   content: liveVideoContext.transcript, status: liveVideoContext.transcript?.trim() ? "ready" : liveVideoContext.transcriptStatus === "loading" ? "loading" : "unavailable",
                   transcriptStatus: liveVideoContext.transcriptStatus ?? (liveVideoContext.transcript?.trim() ? "ready-full" : undefined),
@@ -5214,6 +5220,7 @@ export function QueueScrollPage() {
                 embedded={true}
                 hideRatingOrbs={true}
                 onVideoContextChange={setLiveVideoContext}
+                clearSelectionRef={readerClearSelectionRef}
                 onSelectionChange={setSelection}
                 onScrollPositionChange={setScrollState}
                 contextPageWindow={2}
@@ -5265,6 +5272,7 @@ export function QueueScrollPage() {
                 embedded={true}
                 hideRatingOrbs={true}
                 onVideoContextChange={setLiveVideoContext}
+                clearSelectionRef={readerClearSelectionRef}
                 onSelectionChange={setSelection}
                 onScrollPositionChange={setScrollState}
                 onPdfContextTextChange={(text, window) => {
@@ -5600,6 +5608,7 @@ export function QueueScrollPage() {
               <AssistantPanel
                 conversationKey={queueItemConversationKey}
                 conversationId={queueItemConversationKey}
+                onClearSelection={clearAssistantSelection}
                 context={liveVideoContext ? { ...assistantContext, type: "video" as const, documentId: (renderedItem ?? currentItem)?.documentId,
                   content: liveVideoContext.transcript, status: liveVideoContext.transcript?.trim() ? "ready" : liveVideoContext.transcriptStatus === "loading" ? "loading" : "unavailable",
                   transcriptStatus: liveVideoContext.transcriptStatus ?? (liveVideoContext.transcript?.trim() ? "ready-full" : undefined),

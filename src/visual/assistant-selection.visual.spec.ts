@@ -1,6 +1,42 @@
 import { expect, test } from "@playwright/test";
 
-test.use({ viewport: { width: 1280, height: 800 } });
+test.use({
+  viewport: { width: 1280, height: 800 },
+  launchOptions: { executablePath: process.env.PLETHORA_TEST_CHROMIUM },
+});
+
+test("clearing the Assistant selection removes Create Extract and allows a new selection", async ({ page }) => {
+  await page.goto("/src/visual/entries/assistant-controls-harness.html?reader-selection&reader-epub");
+  const reader = page.getByRole("region", { name: "Document content" });
+  const passage = reader.frameLocator('iframe[srcdoc*="/one.xhtml"]').getByText("quorum", { exact: true });
+  const extractButton = page.locator("[data-extract-button]");
+  const selectionChip = page.getByTestId("selection-context-chip");
+  const clearSelection = page.getByTestId("selection-context-clear");
+  await expect(passage).toBeVisible({ timeout: 15000 });
+
+  for (const activation of ["click", "Enter"]) {
+    const { x, y, width, height } = (await passage.boundingBox())!;
+    await page.mouse.move(x, y + height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + width, y + height / 2, { steps: 8 });
+    await page.mouse.up();
+    await expect(extractButton).toBeVisible();
+    await expect(selectionChip).toContainText("quorum");
+
+    if (activation === "click") {
+      await clearSelection.click();
+    } else {
+      // The reader retains its extract action when the native highlight collapses.
+      await passage.evaluate((element) => element.ownerDocument.getSelection()?.removeAllRanges());
+      await expect(extractButton).toBeVisible();
+      await clearSelection.press(activation);
+    }
+
+    await expect(selectionChip).toHaveCount(0);
+    await expect(extractButton).toHaveCount(0);
+    await expect.poll(() => passage.evaluate((element) => element.ownerDocument.getSelection()?.toString())).toBe("");
+  }
+});
 
 test("right-clicking selected Assistant text leaves its menu open beside the reader", async ({ page }) => {
   await page.goto("/src/visual/entries/assistant-controls-harness.html?scroll&reader-selection");

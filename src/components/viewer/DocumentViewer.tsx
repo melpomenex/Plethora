@@ -19,7 +19,7 @@ import { pdfAnnotationFromExtract, type PdfAnnotation } from "../../lib/pdf/anno
 import { miningPayloadToFlashcardProvenance } from "../../lib/languageMining/provenance";
 import { emitUserInteraction, emitInteractionFeedback } from "../../lib/feedback/orchestrator";
 import { playDocumentRatedSound } from "../../utils/soundService";
-import { useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo, lazy, Suspense, type CSSProperties } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useState, useRef, useCallback, useMemo, lazy, Suspense, type CSSProperties, type Ref } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowClockwise,
@@ -551,6 +551,7 @@ interface DocumentViewerProps {
    * (eg Scroll Mode) and should not render its own top chrome.
    */
   embedded?: boolean;
+  clearSelectionRef?: Ref<() => void>;
   onSelectionChange?: (selection: string) => void;
   onScrollPositionChange?: (state: { pageNumber: number; scrollPercent: number }) => void;
   initialViewMode?: ViewMode;
@@ -654,6 +655,7 @@ function ReaderPriorityChip({
 export function DocumentViewer({
   documentId,
   embedded = false,
+  clearSelectionRef,
   onSelectionChange,
   onScrollPositionChange,
   initialViewMode,
@@ -1064,10 +1066,6 @@ export function DocumentViewer({
   const [epubAdvanceSignal, setEpubAdvanceSignal] = useState(0);
 
   const [epubIframeWindow, setEpubIframeWindow] = useState<Window | null>(null);
-  // Mirror epubIframeWindow into a ref so imperative handlers (e.g.
-  // clearTextSelection) can always read the latest value without re-subscribing.
-  const epubIframeWindowRef = useRef<Window | null>(null);
-  epubIframeWindowRef.current = epubIframeWindow;
 
   // Infer fileType from filePath if it's missing (legacy data or import issue)
   const inferFileType = (doc?: typeof currentDocument): DocumentType => {
@@ -1619,12 +1617,13 @@ export function DocumentViewer({
   const [dictionaryResult, setDictionaryResult] = useState<DictionaryResult | null>(null);
   const [isDictionaryLoading, setIsDictionaryLoading] = useState(false);
   const [contextMenuState, setContextMenuState] = useState<(ReaderContextMenuPayload & { visible: boolean }) | null>(null);
-  const lastSelectionRef = useRef("");
+  const [lastSelection, setLastSelection] = useState("");
+  const pdfClearSelectionRef = useRef<() => void>(null);
 
   // Guard that suppresses selection re-population for a short window after an
   // extract is created. On mobile (esp. EPUB/OCR-HTML), creating an extract
   // applies a highlight whose DOM mutation re-fires the viewer's selection
-  // callback and resurrects `selectedText`/`lastSelectionRef` — which keeps the
+  // callback and resurrects `selectedText`/`lastSelection` — which keeps the
   // floating "Create Extract" button on screen (tapping it again makes a
   // duplicate). While this is set, `updateSelection` ignores incoming non-empty
   // selections so the button stays dismissed after creation.
@@ -1833,11 +1832,11 @@ export function DocumentViewer({
     }),
     onReady: (sel) => {
       // Parity with the legacy stability effect: settled touch selections
-      // drive the extract flows (selectedText/lastSelectionRef) on non-PDF
+      // drive the extract flows (selectedText/lastSelection) on non-PDF
       // surfaces, plus whatever anchor context the bridge captured.
       if (docTypeRef.current !== "pdf") {
         setSelectedText(sel.text);
-        lastSelectionRef.current = sel.text;
+        setLastSelection(sel.text);
         if (sel.selectionContext) setSelectionContext(sel.selectionContext as SelectionContext);
       }
     },
@@ -1884,7 +1883,7 @@ export function DocumentViewer({
     docType === "other" ||
     (docType === "pdf" && pdfViewMode === "ocr-html");
   const activeExtractSelection = isEpubOrTextDoc
-    ? (selectedText || lastSelectionRef.current)
+    ? (selectedText || lastSelection)
     : selectedText;
 
   // V2 touch UI is gated to mobile shells; desktop keeps its context menu.
@@ -2152,7 +2151,7 @@ export function DocumentViewer({
     if (docType === "pdf" && pdfViewMode !== "ocr-html") {
       if (hasText && isPdfSelectionContext(context) && isValidPdfSelection(text, context)) {
         setSelectedText(text);
-        lastSelectionRef.current = text;
+        setLastSelection(text);
         setSelectionContext(context ?? null);
         if (selectionV2) {
           // V2: the validated PDF commit feeds the controller. On touch the
@@ -2176,7 +2175,7 @@ export function DocumentViewer({
 
     if (hasText) {
       setSelectedText(text);
-      lastSelectionRef.current = text;
+      setLastSelection(text);
       if (context) {
         setSelectionContext(context);
         if (selectionV2) selectionControllerRef.current.setLiveSelectionContext(context);
@@ -2190,14 +2189,13 @@ export function DocumentViewer({
       if (context === null || context === undefined) {
         setSelectionContext(null);
       }
-      // Don't clear lastSelectionRef on empty selection - preserve it for the toolbar button
-      // The floating action button is controlled by selectedText state, so it will hide appropriately
+      // Preserve the last selection for extract actions when the native range collapses.
     }
   }, [MAX_SELECTION_CHARS, docType, pdfViewMode, selectionV2]);
 
   const clearTextSelection = useCallback(() => {
     setSelectedText("");
-    lastSelectionRef.current = "";
+    setLastSelection("");
     setSelectionContext(null);
     setInitialHighlightColor(undefined);
     setContextMenuState(null);
@@ -2209,18 +2207,19 @@ export function DocumentViewer({
     if (isMobileTouch) return;
     // Clear the browser's text selection
     window.getSelection()?.removeAllRanges();
-    // Also clear selection inside the HTML/Markdown iframe if present
-    try {
-      iframeRef.current?.contentWindow?.getSelection()?.removeAllRanges();
-    } catch { /* cross-origin guard */ }
-    // Also clear selection inside the EPUB iframe. iframeRef only points at the
-    // HTML/Markdown iframes, not the EPUB one, so without this the EPUB selection
-    // survives and its selectionchange callback re-populates selectedText — which
-    // keeps the floating extract button visible after extracting.
-    try {
-      epubIframeWindowRef.current?.getSelection()?.removeAllRanges();
-    } catch { /* cross-origin guard */ }
+    // A continuous EPUB can have several mounted chapters, each with its own selection.
+    const readerFrames = containerRef.current?.querySelectorAll<HTMLIFrameElement>("[data-document-content='true'] iframe");
+    readerFrames?.forEach((iframe) => {
+      try {
+        iframe.contentWindow?.getSelection()?.removeAllRanges();
+      } catch { /* cross-origin guard */ }
+    });
   }, [isMobileTouch]);
+
+  useImperativeHandle(clearSelectionRef, () => () => {
+    pdfClearSelectionRef.current?.();
+    clearTextSelection();
+  }, [clearTextSelection]);
 
   // Dismiss the selection UI after creating an extract. Clears the current
   // selection AND arms a short-lived guard (see suppressSelectionUntilRef) so
@@ -3090,7 +3089,7 @@ export function DocumentViewer({
       const text = resolveSelectionText();
       if (!text) return notifyEmpty();
       setSelectedText(text);
-      lastSelectionRef.current = text;
+      setLastSelection(text);
       setIsExtractDialogOpen(true);
     };
 
@@ -3227,7 +3226,7 @@ export function DocumentViewer({
       createInstantExtract,
       openExtractDialog: (text: string) => {
         setSelectedText(text);
-        lastSelectionRef.current = text;
+        setLastSelection(text);
         setIsExtractDialogOpen(true);
       },
       openFlashcardStudio: (params) => {
@@ -3362,7 +3361,7 @@ export function DocumentViewer({
         onClick: () => {
           recordSelectionActionInvocation("extractDialog");
           setSelectedText(selectedText);
-          lastSelectionRef.current = selectedText;
+          setLastSelection(selectedText);
           setSelectionContext(effectiveContext ?? null);
           setIsExtractDialogOpen(true);
         },
@@ -4897,7 +4896,7 @@ export function DocumentViewer({
         if (docType !== "pdf") {
           // For non-PDF content, mobile selection directly drives extract text.
           setSelectedText(text);
-          lastSelectionRef.current = text;
+          setLastSelection(text);
         }
         // No auto-hide: the actions sheet is modal and dismissed explicitly.
       } catch {
@@ -5594,10 +5593,10 @@ export function DocumentViewer({
     }
 
     const parentSelection = window.getSelection()?.toString().trim();
-    const selectionText = iframeSelection || selectedText.trim() || parentSelection || lastSelectionRef.current;
+    const selectionText = iframeSelection || selectedText.trim() || parentSelection || lastSelection;
     if (selectionText) {
       setSelectedText(selectionText);
-      lastSelectionRef.current = selectionText;
+      setLastSelection(selectionText);
     }
     setIsExtractDialogOpen(true);
   };
@@ -7157,7 +7156,7 @@ export function DocumentViewer({
       const text = selection.toString().trim();
       if (text) {
         setSelectedText(text);
-        lastSelectionRef.current = text;
+        setLastSelection(text);
       }
     } catch { /* cross-origin guard */ }
   }, [viewMode]);
@@ -7216,7 +7215,7 @@ export function DocumentViewer({
         const mouseEvent = e as unknown as MouseEvent;
         const iframeRect = iframe.getBoundingClientRect();
         setSelectedText(text);
-        lastSelectionRef.current = text;
+        setLastSelection(text);
         // Desktop right-click must carry the same anchor data as EPUB: build
         // the real TextSelectionContext here instead of dropping provenance.
         const context = buildIframeTextSelectionContext({ win, doc, documentId, surface: "html" });
@@ -8575,6 +8574,7 @@ export function DocumentViewer({
           ) : (
           <PDFViewer
             documentId={currentDocument.id}
+            clearSelectionRef={pdfClearSelectionRef}
             doc={currentDocument}
             fileData={fileData}
             fileUrl={pdfUrl}
@@ -8658,7 +8658,7 @@ export function DocumentViewer({
                 return;
               }
               setSelectedText(text);
-              lastSelectionRef.current = text;
+              setLastSelection(text);
               setSelectionContext(context);
               setInitialHighlightColor(toExtractDialogColor(color));
               setEditExtractFromToast(null);
@@ -9978,7 +9978,7 @@ export function DocumentViewer({
         selectedText={
           activeExtractSelection?.trim() ||
           window.getSelection()?.toString().trim() ||
-          lastSelectionRef.current ||
+          lastSelection ||
           ""
         }
         onClose={() => setIsSocraticMarginOpen(false)}

@@ -15,6 +15,7 @@ import type { ThemeId } from "../types/theme";
 
 const params = new URLSearchParams(location.search);
 const readerFixture = params.has("reader-selection");
+const epubFixture = params.has("reader-epub");
 const mobile = params.has("mobile");
 const keyboard = params.has("keyboard");
 const pickerFixture = params.has("picker");
@@ -50,8 +51,8 @@ if (readerFixture) {
   const readerDocument: Document = {
     id: context.documentId,
     title: context.metadata.title,
-    filePath: "reader-fixture.txt",
-    fileType: "other",
+    filePath: epubFixture ? "reader-fixture.epub" : "reader-fixture.txt",
+    fileType: epubFixture ? "epub" : "other",
     content: context.content,
     tags: [],
     dateAdded: "2026-01-01",
@@ -64,6 +65,21 @@ if (readerFixture) {
     isArchived: false,
     isFavorite: false,
   };
+  if (epubFixture) {
+    const { makeBook } = await import("./fixtures/study-reading-sources");
+    const bookUrl = URL.createObjectURL(new Blob([Uint8Array.from(await makeBook())], { type: "application/epub+zip" }));
+    Object.defineProperty(window, "__TAURI_INTERNALS__", {
+      configurable: true,
+      value: {
+        invoke: async (command: string) => {
+          if (command === "get_epub_stream_url") return bookUrl;
+          if (command === "get_document") return readerDocument;
+          if (command === "find_session_by_document_id" || command === "get_document_position") return null;
+          return [];
+        },
+      },
+    });
+  }
   useDocumentStore.setState({ documents: [readerDocument] });
 }
 document.documentElement.style.fontSize = params.has("zoom") ? "200%" : "100%";
@@ -107,6 +123,7 @@ function Harness() {
   const [open, setOpen] = useState(true);
   const [partial, setPartial] = useState(params.has("partial"));
   const [readerSelection, setReaderSelection] = useState("");
+  const readerClearSelectionRef = useRef<() => void>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const sheetRef = useDialogFocus(mobile && open, () => setOpen(false), closeRef, { priority: 60, global: true, containFocus: !partial });
   const viewportHeight = "var(--harness-viewport-height, 100dvh)";
@@ -114,7 +131,7 @@ function Harness() {
   if (!open) return <p>Assistant closed</p>;
   return <div style={{ minHeight: viewportHeight }} className="flex flex-col bg-background text-foreground">
     {Reader && <div className="fixed inset-y-0 left-0 w-1/2">
-      <Reader documentId={context.documentId} onSelectionChange={setReaderSelection} embedded />
+      <Reader documentId={context.documentId} clearSelectionRef={readerClearSelectionRef} onSelectionChange={setReaderSelection} embedded />
     </div>}
     {pickerFixture && <div data-harness-reader className="fixed inset-y-0 w-1/2 overflow-auto" style={{ [position === "right" ? "left" : "right"]: 0 }}>
       {Array.from({ length: 40 }, (_, index) => <p key={index} className="p-4">{context.content}</p>)}
@@ -132,6 +149,7 @@ function Harness() {
         className="min-h-0 overflow-hidden"
       >
         <AssistantPanel context={Reader ? { ...context, selection: readerSelection } : context}
+          onClearSelection={() => readerClearSelectionRef.current?.()}
           position={position} fillContainer appendContextMessages={false}
           conversationKey="controls-fixture"
           mobilePresentation={mobile ? { visible: true, actionsSuppressed: keyboard, sheet: {

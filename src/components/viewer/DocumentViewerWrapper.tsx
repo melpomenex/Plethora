@@ -3,7 +3,7 @@ import type { VideoViewerContext } from "../../lib/ai/assistant/scopes";
 /**
  * Wrapper component that adds Assistant panel to DocumentViewer
  */
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { ArrowLeft } from "@phosphor-icons/react";
 import { DocumentViewer as BaseDocumentViewer } from "./DocumentViewer";
 import { AssistantPanel, type AssistantContext, type AssistantPosition, READER_MIN_WIDTH } from "../assistant/AssistantPanel";
@@ -84,6 +84,7 @@ interface DocumentViewerWithAssistantProps {
   listenToEdition?: boolean;
   /** When true, the viewer is embedded inside another surface (e.g. Queue Scroll). */
   embedded?: boolean;
+  clearSelectionRef?: Ref<() => void>;
   onSelectionChange?: (selection: string) => void;
   onScrollPositionChange?: (state: { pageNumber?: number; scrollPercent?: number }) => void;
   onPdfContextTextChange?: (text: string, window?: PdfTextWindow) => void;
@@ -140,6 +141,7 @@ export function DocumentViewer({
   guidedPresentationMode,
   listenToEdition,
   embedded,
+  clearSelectionRef,
   onSelectionChange: onSelectionChangeProp,
   onScrollPositionChange: onScrollPositionChangeProp,
   onPdfContextTextChange: onPdfContextTextChangeProp,
@@ -165,6 +167,13 @@ export function DocumentViewer({
   useReadingSessionTracker({ documentId, isActive: isActiveTab });
 
   const [selection, setSelection] = useState("");
+  const readerClearSelectionRef = useRef<() => void>(null);
+  const clearSelection = useCallback(() => {
+    readerClearSelectionRef.current?.();
+    setSelection("");
+  }, []);
+  useImperativeHandle(clearSelectionRef, () => clearSelection, [clearSelection]);
+
   const handleSelectionChange = useCallback((value: string) => {
     setSelection(value);
     onSelectionChangeProp?.(value);
@@ -824,6 +833,7 @@ export function DocumentViewer({
   const assistantPanel = (
     <AssistantPanel
       context={assistantContext}
+      onClearSelection={clearSelection}
       className="flex-shrink-0"
       position={assistantPosition}
       onPositionChange={handlePositionChange}
@@ -859,6 +869,7 @@ export function DocumentViewer({
       <BaseDocumentViewer
         documentId={documentId}
         embedded={embedded}
+        clearSelectionRef={readerClearSelectionRef}
         onSelectionChange={handleSelectionChange}
         onScrollPositionChange={(state) => {
           setScrollState(state);

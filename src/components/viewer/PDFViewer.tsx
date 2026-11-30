@@ -5,7 +5,7 @@ import { shouldDismissViewerSelectionForMouseEvent } from "./documentSelectionBo
 import { ReaderNavigationOwner, observeReaderInput, announceReaderNavigation } from "../../lib/readerNavigation";
 import { canElementScrollHorizontally, createHorizontalWheelPageTurner } from "../../lib/horizontalWheelNavigation";
 import { pdfDestinationPoint, pdfDestinationScale, pdfReflowDestinationBlock } from "./pdfTocDestination";
-import { useEffect, useId, useRef, useState, useCallback, useMemo, useReducer, type CSSProperties } from "react";
+import { useEffect, useId, useImperativeHandle, useRef, useState, useCallback, useMemo, useReducer, type CSSProperties, type Ref } from "react";
 import * as pdfjsLib from "pdfjs-dist";
 // URL of the compiled bootstrap worker chunk (src/workers/pdfjs.worker.ts).
 // Vite's worker cache emits ONE chunk for this file shared by both this
@@ -432,6 +432,7 @@ export type PdfViewerNavigationRequest = { id: number; pageNumber: number };
 
 interface PDFViewerProps {
   documentId: string;
+  clearSelectionRef?: Ref<() => void>;
   /** Full document, for offering a download when the local file is missing
    *  (e.g. a synced PDF whose bytes haven't transferred yet). Optional. */
   doc?: Document;
@@ -538,6 +539,7 @@ const PDF_NAV_STABILITY_DEBUG_KEY = "plethora.debug.pdfNavigationStability";
 
 export function PDFViewer({
   documentId,
+  clearSelectionRef,
   doc,
   fileData,
   fileUrl,
@@ -975,6 +977,12 @@ export function PDFViewer({
       onSelectionChange?.("", null);
     },
     [onSelectionChange],
+  );
+
+  useImperativeHandle(
+    clearSelectionRef,
+    () => () => clearPersistedSelection("action-complete", false),
+    [clearPersistedSelection],
   );
 
   // Hide the floating popup without clearing the persisted overlay (scroll,

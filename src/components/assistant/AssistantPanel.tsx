@@ -355,6 +355,7 @@ export type AssistantPosition = "left" | "right";
 
 interface AssistantPanelProps {
   context?: AssistantContext;
+  onClearSelection?: () => void;
   onToolCall?: (tool: string, params: Record<string, unknown>) => Promise<unknown>;
   className?: string;
   onInputHoverChange?: (isHovered: boolean) => void;
@@ -673,6 +674,7 @@ const isCaretOnLastLine = (textarea: HTMLTextAreaElement) => {
 
 export function AssistantPanel({
   context,
+  onClearSelection,
   onToolCall: _onToolCall,
   className = "",
   onInputHoverChange,
@@ -982,7 +984,8 @@ export function AssistantPanel({
 
   const clearPinnedSelection = useCallback(() => {
     setPinnedSelection(null);
-  }, []);
+    onClearSelection?.();
+  }, [onClearSelection]);
 
   // The user's live text selection in the source document is offered as the
   // first `#` mention entry when one exists (spec: "asking about a certain
