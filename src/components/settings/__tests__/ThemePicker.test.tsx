@@ -8,6 +8,7 @@ import { describe, expect, it, beforeEach } from "vitest";
 import { useState } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ThemeProvider } from "../../../contexts/ThemeContext";
+import { builtInThemes } from "../../../themes/builtin";
 import { ThemePicker } from "../ThemePicker";
 import { milkyMatchaTheme } from "../../../themes/fallback";
 
@@ -54,8 +55,8 @@ describe("ThemePicker", () => {
     // lazily loads.
     expect(await screen.findByText("Dracula")).toBeInTheDocument();
     expect(screen.getByText("Midnight")).toBeInTheDocument();
-    // The panel reports the full count (176 built-in + any custom themes).
-    expect(screen.getAllByText("178 themes").length).toBeGreaterThan(0);
+    // The panel reports the full count of loaded themes.
+    expect(screen.getAllByText(new RegExp(`\\b${builtInThemes.length + 1} themes\\b`)).length).toBeGreaterThan(0);
   });
 
   it("filters the list by search text", async () => {
