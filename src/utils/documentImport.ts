@@ -7,6 +7,7 @@ import { Document } from '../types/document';
 import { fetchUrlContent, readDocumentFile } from '../api/documents';
 import { isTauri } from '../lib/tauri';
 import { arxivHtmlAssetBase, parseArxivInput } from './articleImport/arxivResolver';
+import { isDecorativeOrChromeImage, preserveCssPixelDimensions } from './articleImport/imageNormalizer';
 
 /**
  * CORS proxies for browser mode
@@ -186,6 +187,31 @@ export function processHtmlContent(rawHtml: string, baseUrl: string, title: stri
   const doc = parser.parseFromString(rawHtml, 'text/html');
   const baseHref = resolveHtmlReaderBaseUrl(baseUrl);
 
+  // Preserve explicit pixel dimensions from inline styles before `[style]` is
+  // stripped, and drop decorative / CSS-sized inline SVGs that would otherwise
+  // expand to full column width and render as solid black shapes.
+  doc.querySelectorAll('svg').forEach((svg) => {
+    const role = svg.getAttribute('role')?.trim().toLowerCase();
+    if (
+      svg.getAttribute('aria-hidden') === 'true' ||
+      role === 'presentation' ||
+      role === 'none' ||
+      svg.closest('button, [role="button"], nav')
+    ) {
+      svg.remove();
+      return;
+    }
+    preserveCssPixelDimensions(svg);
+    if (!svg.hasAttribute('width') && !svg.hasAttribute('height')) {
+      svg.remove();
+    }
+  });
+  if (preserveImages) {
+    doc.querySelectorAll('img').forEach((image) => {
+      preserveCssPixelDimensions(image);
+    });
+  }
+
   // Publisher stylesheets and inline colors fight the reader theme in srcdoc iframes.
   doc.querySelectorAll('style, link[rel="stylesheet"]').forEach((el) => el.remove());
   doc.querySelectorAll('[style]').forEach((el) => el.removeAttribute('style'));
@@ -242,11 +268,19 @@ export function processHtmlContent(rawHtml: string, baseUrl: string, title: stri
         return;
       }
 
+      let resolvedSrc = candidate;
       try {
-        image.setAttribute('src', new URL(candidate, baseHref).toString());
+        resolvedSrc = new URL(candidate, baseHref).toString();
       } catch {
-        image.setAttribute('src', candidate);
+        resolvedSrc = candidate;
       }
+
+      if (isDecorativeOrChromeImage(image, resolvedSrc)) {
+        image.remove();
+        return;
+      }
+
+      image.setAttribute('src', resolvedSrc);
 
       // Captured srcset values often retain lazy placeholders or candidates
       // that WebKit cannot resolve after the page is detached from its origin.
@@ -283,7 +317,7 @@ export function processHtmlContent(rawHtml: string, baseUrl: string, title: stri
       overflow-x: hidden !important;
     }
 
-    img {
+    img, svg {
       max-width: 100% !important;
       height: auto !important;
     }

@@ -114,6 +114,63 @@ function declaredTiny(img: HTMLImageElement): boolean {
   return false;
 }
 
+const DECORATIVE_ROLES = new Set(['presentation', 'none']);
+const SVG_ICON_URL_PATTERN =
+  /\b(?:icon|icons|logo|favicon|badge|avatar|spinner|arrow|chevron|caret|close|menu|search|share|expand|fullscreen|corner|bracket|frame|divider|separator)\b/i;
+const SMALL_ICON_CLASS_PATTERN = /\b(?:w|h|size)-(?:[1-9]|1[0-2])\b|\bicon\b/i;
+
+/**
+ * Copy explicit pixel width/height from inline `style` onto HTML attributes
+ * when missing, so stripping `[style]` later does not cause icons to blow up.
+ */
+export function preserveCssPixelDimensions(el: Element): void {
+  const style = el.getAttribute('style');
+  if (!style) return;
+  for (const prop of ['width', 'height'] as const) {
+    if (el.hasAttribute(prop)) continue;
+    const match = style.match(new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*(\\d+(?:\\.\\d+)?)px`, 'i'));
+    if (match) {
+      const rounded = Math.round(parseFloat(match[1]));
+      if (rounded > 0) {
+        el.setAttribute(prop, String(rounded));
+      }
+    }
+  }
+}
+
+/**
+ * True when an `<img>` is explicitly decorative or UI chrome (e.g. an SVG icon
+ * inside a button, `aria-hidden="true"`, or an unsized decorative SVG icon
+ * whose CSS sizing will be stripped by sanitization).
+ */
+export function isDecorativeOrChromeImage(img: HTMLImageElement, resolvedUrl: string): boolean {
+  if (img.getAttribute('aria-hidden') === 'true') return true;
+  const role = img.getAttribute('role')?.trim().toLowerCase();
+  if (role && DECORATIVE_ROLES.has(role)) return true;
+  if (img.closest('button, [role="button"], nav')) return true;
+
+  const hasExplicitDimensions = img.hasAttribute('width') || img.hasAttribute('height');
+  const alt = img.getAttribute('alt')?.trim() ?? '';
+  const inFigure = img.closest('figure') !== null;
+
+  if (!hasExplicitDimensions && !inFigure && !alt) {
+    const className = img.getAttribute('class') ?? '';
+    if (SMALL_ICON_CLASS_PATTERN.test(className)) return true;
+    try {
+      const pathname = new URL(resolvedUrl).pathname;
+      if (/\.svg$/i.test(pathname) && SVG_ICON_URL_PATTERN.test(pathname)) {
+        return true;
+      }
+    } catch {
+      if (/\.svg(?:$|\?)/i.test(resolvedUrl) && SVG_ICON_URL_PATTERN.test(resolvedUrl)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 /**
  * Normalize every image in `container` (the winning candidate's body).
  * `<picture>` elements collapse to their best `<source>`/`<img>` URL on the
@@ -165,7 +222,13 @@ export function normalizeImages(
 
   // Second pass: drop rejects, stamp conventions on survivors.
   for (const [img, url] of resolved) {
-    if (!url || declaredTiny(img) || (counts.get(url) ?? 0) >= REPEATED_IMAGE_MIN) {
+    preserveCssPixelDimensions(img);
+    if (
+      !url ||
+      declaredTiny(img) ||
+      isDecorativeOrChromeImage(img, url) ||
+      (counts.get(url) ?? 0) >= REPEATED_IMAGE_MIN
+    ) {
       img.remove();
       report.droppedImages += 1;
       continue;
