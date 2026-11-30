@@ -106,6 +106,7 @@ export function resolveThemeAppearance(
           )
         )
       : [];
+  const readerOverrides = theme.reader;
   const readerTokens = resolveReaderThemeTokens(
     monochrome
       ? {
@@ -119,7 +120,12 @@ export function resolveThemeAppearance(
           accent: "#000000",
           focus: "#000000",
         }
-      : {},
+      : {
+          ...(readerOverrides?.background ? { background: readerOverrides.background, surface: readerOverrides.background } : {}),
+          ...(readerOverrides?.text ? { foreground: readerOverrides.text } : {}),
+          ...(readerOverrides?.mutedText ? { mutedForeground: readerOverrides.mutedText } : {}),
+          ...(readerOverrides?.annotationAccent ? { accent: readerOverrides.annotationAccent } : {}),
+        },
     theme,
     monochrome ? [] : bounds
   );

@@ -67,8 +67,88 @@ export interface ThemeColors {
   scrim?: string;
 }
 
+export type ThemeCategory =
+  | 'immersive'
+  | 'productivity'
+  | 'dynamic'
+  | 'adaptive'
+  | 'minimal'
+  | 'custom'
+  | 'imported';
+
+export type ThemeSurfaceTexture =
+  | 'none'
+  | 'parchment'
+  | 'marble'
+  | 'paper'
+  | 'scanline'
+  | 'grid'
+  | 'botanical'
+  | 'brushed-metal'
+  | 'glass';
+
+export type ThemeBorderStyle = 'solid' | 'ornate' | 'technical' | 'glow' | 'minimal';
+
+export interface ThemeMaterials {
+  texture?: ThemeSurfaceTexture;
+  /** Panel opacity in [0.35, 1.0]. */
+  panelOpacity?: number;
+  /** Backdrop blur radius in px [0, 32]. */
+  backdropBlur?: number;
+  borderStyle?: ThemeBorderStyle;
+  /** CSS box-shadow / border glow color or rule. */
+  accentGlow?: string;
+}
+
+export interface ThemeReaderOverrides {
+  background?: string;
+  text?: string;
+  mutedText?: string;
+  fontFamily?: string;
+  selectionBackground?: string;
+  annotationAccent?: string;
+}
+
+export interface ThemeSoundscape {
+  id: string;
+  defaultVolume?: number;
+}
+
+export type DynamicModifierKind =
+  | 'circadian'
+  | 'seasons'
+  | 'living-forest'
+  | 'ambient-weather'
+  | 'adaptive-reader'
+  | 'adaptive-media'
+  | 'knowledge-universe'
+  | 'flow-state'
+  | 'deep-focus'
+  | 'ambient-audio';
+
+export interface ThemeDynamicModifierConfig {
+  kind: DynamicModifierKind;
+  enabled: boolean;
+  intensity?: number;
+  options?: Record<string, unknown>;
+}
+
+export interface ThemePerformanceHints {
+  resourceIntensity?: 'minimal' | 'low' | 'moderate' | 'high';
+  supportsStaticFallback?: boolean;
+  recommendedFps?: number;
+}
+
+export interface ThemeAccessibilityInfo {
+  wcagTarget?: 'AA' | 'AAA';
+  monochromeCharts?: boolean;
+  reducedMotionSafe?: boolean;
+}
+
 export interface ThemeTypography {
   fontFamily: string;
+  headingFontFamily?: string;
+  readerFontFamily?: string;
   fontSize: {
     xs: string;
     sm: string;
@@ -156,26 +236,42 @@ export interface ThemeEffects {
   backgroundAnimation?: string;
   /** Palette key for shared ambient renderers (e.g. jellyfish family). */
   ambientPaletteId?: string;
+  /** Optional static artwork asset URL (relative to public/ or bundled). */
+  backdropAssetUrl?: string;
+  /** Optional static fallback poster URL for reduced motion / low power. */
+  staticPosterUrl?: string;
   /** Custom user-uploaded image backdrop configuration. */
   backgroundImage?: ThemeBackgroundImage;
   /** Optional locally stored animated-image rendition. */
   imageAnimation?: ThemeImageAnimation;
+  /** Subtle parallax strength [0, 1]. */
+  parallaxStrength?: number;
 }
 
 export interface Theme {
+  schemaVersion?: number;
   id: string;
   name: string;
   variant: ThemeVariant;
+  category?: ThemeCategory;
+  tags?: string[];
   description?: string;
   author?: string;
   version?: string;
+  license?: string;
   colors: ThemeColors;
   typography: ThemeTypography;
   spacing: ThemeSpacing;
   radius: ThemeRadius;
   shadows: ThemeShadows;
+  materials?: ThemeMaterials;
+  reader?: ThemeReaderOverrides;
   effects?: ThemeEffects;
   material?: PaperMaterial;
+  dynamicModifiers?: ThemeDynamicModifierConfig[];
+  soundscape?: ThemeSoundscape;
+  performance?: ThemePerformanceHints;
+  accessibility?: ThemeAccessibilityInfo;
   customCSS?: string;
 }
 
@@ -281,6 +377,42 @@ export const BUILTIN_THEMES = {
   BIOLUMINESCENT_FLOW: 'bioluminescent-flow',
   DEEP_SEA_NEON: 'deep-sea-neon',
   ABYSSAL_DREAM: 'abyssal-dream',
+  // Immersive Collection (12)
+  DARK_ACADEMIA: 'dark-academia',
+  NEURAL_TERMINAL: 'neural-terminal',
+  ZEN_GARDEN: 'zen-garden',
+  INFINITE_ARCHITECTURE: 'infinite-architecture',
+  EVENT_HORIZON: 'event-horizon',
+  RETRO_FUTURISM: 'retro-futurism',
+  OBSIDIAN: 'obsidian',
+  VAPORWAVE: 'vaporwave',
+  ABYSS: 'abyss',
+  ART_NOUVEAU: 'art-nouveau',
+  FRACTAL_CONSCIOUSNESS: 'fractal-consciousness',
+  // Productivity Collection (7 + variants)
+  E_INK: 'e-ink',
+  E_INK_SEPIA: 'e-ink-sepia',
+  MANUSCRIPT: 'manuscript',
+  MANUSCRIPT_LIGHT: 'manuscript-light',
+  OLED_MIDNIGHT: 'oled-midnight',
+  NORDIC: 'nordic',
+  NORDIC_LIGHT: 'nordic-light',
+  BLUEPRINT: 'blueprint',
+  ROSE_PINE: 'rose-pine',
+  ROSE_PINE_DAWN: 'rose-pine-dawn',
+  SOLARIZED_DARK: 'solarized-dark',
+  SOLARIZED_LIGHT: 'solarized-light',
+  // Dynamic & Adaptive Collection (10)
+  CIRCADIAN: 'circadian',
+  SEASONS: 'seasons',
+  LIVING_FOREST: 'living-forest',
+  AMBIENT_WEATHER: 'ambient-weather',
+  ADAPTIVE_READER: 'adaptive-reader',
+  ADAPTIVE_MEDIA: 'adaptive-media',
+  KNOWLEDGE_UNIVERSE: 'knowledge-universe',
+  FLOW_STATE: 'flow-state',
+  DEEP_FOCUS: 'deep-focus',
+  AMBIENT_AUDIO: 'ambient-audio',
 } as const;
 
 export type BuiltInThemeId = typeof BUILTIN_THEMES[keyof typeof BUILTIN_THEMES];
