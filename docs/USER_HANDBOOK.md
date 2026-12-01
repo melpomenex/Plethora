@@ -70,7 +70,9 @@ On the **Dashboard**, **Start learning** ranks a session locally and opens the f
 
 A timed review block counts ratings you commit. At the boundary, an in-flight rating can finish and an unanswered card stays due. The next incremental block can contain reading, extracts, or media from the queue, as available. Reading and playback resume through the source's saved position. Start podcast or audiobook playback from the session's own player to count intentional background listening.
 
-The session clock counts visible reading and review until the inactivity threshold, or active session-owned playback. Pauses, breaks, idle time and recovery gaps are excluded. Use the compact session controls on other tabs to pause, return, or inspect upcoming work. If the app closes, the Dashboard offers to resume the saved session.
+The session clock counts visible reading and review until the inactivity threshold, or active session-owned playback. Pauses, breaks, idle time, and system sleep gaps are excluded. Active learning time is also tracked across standalone learning surfaces—including document readers, video, podcast, and audiobook players (with 2× video playback coverage and background audio support), Focus Timer, and extract or flashcard creation—and attributed to unified learning events without double-counting reviews performed inside a guided session. Use the compact session controls on other tabs to pause, return, or inspect upcoming work.
+
+Every guided session is checkpointed locally to SQLite as it runs, preserving the session's configuration snapshot (preset, profile, and timing policy) as it existed when the session started. If the app closes unexpectedly, the Dashboard detects the interrupted session and offers to resume it without double-counting previously recorded activity. When a session ends, the completion summary displays total active learning time, break duration, completed activity counts, cards reviewed, and per-activity outcomes (such as *Material completed*, *Activity time reached*, *Session time reached*, *Ended by learner*, or *Skipped*), along with **View session details** and **View analytics** actions. Dismissing the summary never deletes the session from your history.
 
 Find default duration, inactivity and per-profile timing under **Settings → Learning → Guided learning sessions**. Use **Why am I seeing this?** on the Dashboard to inspect the local recommendation. Learning goals and AI providers are optional.
 
@@ -1174,48 +1176,51 @@ After finishing a reading assignment, click **Finish Reading → Check Understan
 
 ### Dashboard Overview
 
-The Analytics dashboard provides comprehensive insights:
+The **Analytics** tab unifies guided learning sessions, spaced-repetition reviews, incremental reading, media playback, Focus Timer sessions, and Study Plans into a single local-first analytics workspace. Use the top filter bar to switch between seven sections—**Overview**, **Learning Sessions**, **Memory & Reviews**, **Reading & Media**, **Study Plans**, and **Habits & Goals**, plus **Learning Insights**—and slice any view by date preset (**Today**, **Yesterday**, **Last 7 days**, **Last 30 days**, **Last 90 days**, **This year**, **All time**, or **Custom**).
 
 **Today's Horizon & Study Plans Bridge:**
 - **Top-Down Milestones**: Shows active Study Plans, upcoming curriculum topics, and pending Assessments with a 1-click **Resume Milestone** launcher.
 - **Bottom-Up Organic Discovery**: Shows due FSRS reviews and high-priority extracts with a 1-click **Launch Queue Session** launcher.
 - **Inject Weak Concepts into Queue**: On any Knowledge Gap Card, click **Inject Weak Concepts into Queue** to spawn a high-urgency (`Priority 8`) extract and linked flashcard from the underlying source passage.
 
-**Key Metrics:**
+**Key Metrics & Metric Provenance:**
+- **Active Learning Time**: Monotonic, overlap-merged active study duration across guided sessions and standalone surfaces (excluding idle time, breaks, and sleep gaps)
 - **Cards Due Today**: Number awaiting review
 - **Total Cards**: All cards in system
-- **Retention Rate**: Percentage remembered
+- **Recall / Retention Rate**: Percentage remembered (when no graded reviews exist in the selected range, Plethora displays *Unavailable* rather than fabricating `0%`)
 - **Study Streak**: Consecutive days of activity
 - **Cards Learned**: Total cards created
 
-### Activity Charts
+### Learning Sessions & History
 
-**30-Day Activity:**
-- Bar chart showing reviews per day
-- Color-coded by rating (Again/Hard/Good/Easy)
-- Identify patterns in your study habits
+The **Learning Sessions** section stores a permanent, searchable history of your guided learning sessions:
 
-**Learning Curve:**
-- Line chart showing total cards over time
-- Track growth of your knowledge base
+- **Session List & Filtering**: Filter historical sessions by date range, preset, lifecycle state (completed, ended early, interrupted, or exited), or search query.
+- **Session Detail Drill-Down**: Click any session (or choose **View session details** from a session completion summary) to inspect planned vs. active, paused, and break durations, the frozen preset and timing policy snapshot, per-activity completion reasons and progress, direct links to underlying documents or decks, and a comparison against your historical sessions.
 
-### Statistics
+### Activity Charts & Reading / Media
+
+**Overview & Activity Charts:**
+- **30-Day Activity & Review Heatmap**: Bar chart and calendar heatmap showing daily reviews and active learning time, color-coded by rating (Again/Hard/Good/Easy)
+- **Learning Curve**: Line chart showing total cards and knowledge base growth over time
+- **Reading & Media**: Aggregates active time and completion progress across documents, extracts, video players, podcasts, audiobooks, and Focus Timer sessions
+- **Study Plans**: Tracks curriculum milestone completion, assessment scores, and guided reading progress
+
+### Memory & Reviews Statistics
 
 **Review Stats:**
-- Total reviews completed
-- Average rating distribution
-- Reviews per day/week/month
+- Total reviews completed and rating distribution (Again / Hard / Good / Easy)
+- Reviews per day, week, or month
+- Deduplicated accounting: reviews completed inside a guided session count toward both that session's summary and your overall review history without double-counting
 
 **Card Stats:**
-- Total cards by category
-- Cards by type (Flashcard, Cloze, etc.)
-- New vs. mature cards
+- Total cards by category and type (Flashcard, Cloze, Q&A, Image Occlusion)
+- New vs. mature cards, Knowledge Health, and the **Leech Dashboard**
 
-**Algorithm Metrics (FSRS/SM-18):**
-- Average stability
-- Average difficulty
-- Predicted retention
-- Memory performance
+**Scheduler-Aware Algorithm Metrics (FSRS / SM-20):**
+- Average stability and difficulty
+- Predicted retrievability and forgetting curve
+- **Forecast Simulator**: Project upcoming review workload
 
 ### Category Breakdown
 
@@ -1226,32 +1231,32 @@ View performance by subject area:
 - Activity level per category
 - Identify strong/weak areas
 
-### Goals & Streaks
+### Habits, Goals & Streaks
 
-**Setting Goals:**
-1. Click **Analytics** → **Goals**
-2. Set daily/weekly targets:
-   - Cards to review
-   - Cards to create
-   - Study time
-3. Track progress visual indicators
+**Setting Versioned Goals:**
+1. Open **Analytics** → **Habits & Goals**
+2. Set daily/weekly targets for cards to review, active study minutes, or sessions completed
+3. Historical goal attainment respects the target version active on each past date, so changing a goal today does not rewrite past adherence
+4. Track progress indicators and consistency streaks
 
 **Study Streaks:**
-- Consecutive days with activity
-- Current streak displayed on dashboard
-- Maintain streaks for motivation
+- Consecutive days with qualifying learning activity
+- Current and longest streaks displayed on the dashboard
 
-### Export Statistics
+### Personalized Learning Insights
 
-Export your data for analysis:
+The **Learning Insights** section generates offline, deterministic observations from your local learning history without sending data to external servers:
 
-1. Click **Analytics** → **Export**
-2. Choose format:
-   - **CSV**: Spreadsheet compatible
-   - **JSON**: For custom analysis
-   - **PDF**: Printable report
-3. Select date range
-4. Include metrics (reviews, cards, retention)
+- **Six Toggleable Categories**: Filter insights across **Progress**, **Memory**, **Habits**, **Balance**, **Study Plans**, and **Goals**.
+- **Sample-Size & Validity Gating**: Insights display confidence levels and sample counts (`n=...`) and are automatically suppressed when history is too small (for example, fewer than 5 guided sessions or 20 graded reviews) to avoid misleading conclusions.
+- **Dismissal & Preferences**: Dismiss individual insights or toggle entire categories off at any time. (Optional sleep and circadian correlations remain isolated in the separate Health Vault under **Sleep Tracking & Learning Insights**.)
+
+### Data Ownership, Export & Privacy
+
+All learning analytics run locally and offline. From **Analytics** → **Overview** (**Data Ownership, Export & Privacy**) or **Analytics** → **Export**, you can:
+
+1. **Export JSON** or **Export CSV**: Download a complete analytics bundle for the active date range and filters (or export printable **PDF** summary reports).
+2. **Clear session history**: Delete stored guided session and active-time interval records without affecting your spaced-repetition `review_results` or scheduler state.
 
 ---
 

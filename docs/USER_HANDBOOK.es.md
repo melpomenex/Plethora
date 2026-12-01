@@ -10,7 +10,7 @@
 
 Plethora es una poderosa aplicación de aprendizaje que combina dos técnicas probadas:
 
-**Lectura incremental**: procese grandes cantidades de información en fragmentos pequeños y manejables a lo largo del tiempo. En lugar de leer artículos de cabo a rabo, extrae puntos clave y gradualmente desarrolla la comprensión.
+**Lectura incremental**: procese grandes cantidades de información en fragmentos pequeños y manejables a lo largo del tiempo. En lugar de leer artículos de principio a fin, extrae puntos clave y desarrolla gradualmente la comprensión.
 
 **Repetición espaciada**: revise el material a intervalos científicamente optimizados para maximizar la retención. FSRS-7 predice cuándo está a punto de olvidar y programa revisiones justo a tiempo.
 
@@ -40,15 +40,19 @@ Cuando inicie Plethora por primera vez, verá el **Panel** (**Hoy**) organizado 
 
 ### Espacio de trabajo actual y sesiones de aprendizaje personalizadas
 
-En la parte superior del **Panel**, el héroe **Comenzar a aprender** crea una sesión personalizada y clasificada localmente sin requerir objetivos, revisiones debidas ni configuración de IA:
+En el **Panel**, **Comenzar a aprender** clasifica una sesión localmente y abre la primera actividad. Utilice **Personalizar sesión** para elegir Equilibrado, Exploración libre, Retención de memoria, Preparación para exámenes, Estudio profundo o Personalizado. El presupuesto de la sesión cubre toda la sesión. Cada actividad tiene su propia asignación, que puedes ajustar desde **Opciones de sesión**. Si una actividad termina antes, el plan restante puede utilizar el tiempo liberado.
 
-- **Perfiles de enfoque**: elija entre **Equilibrado** (combinación de revisiones, objetivos y lecturas), **Exploración libre** (seguir la curiosidad sin presión), **Retención de la memoria** (priorizar las tarjetas de repetición espaciadas), **Preparación para exámenes** (centrarse en los plazos y las lagunas de conocimiento) o **Estudio profundo** (bloques de enfoque más largos e ininterrumpidos).
-- **Presupuestos de tiempo**: elija `5m`, `15m`, `30m`, `60m`, `120m` o `Ilimitado` a través de **Personalizar sesión** (y ajuste el presupuesto a mitad de sesión desde la barra del corredor).
-- **Active Session Runner**: una vez iniciada, la barra **Active session** rastrea tu paso actual y tu progreso:
-  - Haga clic en el botón de acción principal (**Iniciar revisión**, **Abrir lectura**, **Abrir plan de estudio** o **Examinar biblioteca**) para ir directamente a esa actividad (por ejemplo, abrir directamente la sesión de revisión de tarjetas didácticas activas).
-  - Haga clic en **¿Por qué veo esto?** para inspeccionar los factores de clasificación locales deterministas detrás de la recomendación.
-  - Utilice **Completar**, **Omitir** o **Posponer** para administrar los pasos, o **Pausar**, **Finalizar** y **Salir** para controlar la sesión (las sesiones en pausa se pueden reanudar con **Continuar la sesión anterior**).
-- **Objetivos de aprendizaje**: cree objetivos ligeros de **exploración** (solo un título) o objetivos de **plazo** (fecha objetivo, presupuesto de minutos diarios y diagnóstico opcional), pausarlos o reanudarlos y **evolucionar a planes de estudio estructurados** cuando esté listo.
+- **Flexible** mantiene los tiempos sugeridos como aviso. Free Exploration utiliza Flexible de forma predeterminada y comienza en su cola de prioridad.
+- **Guiado** muestra el tiempo restante. En el límite de una actividad, puede continuar, extender, pausar o pasar a la siguiente actividad.
+- **Estricto** guarda el progreso y avanza en el límite de la actividad. Cuando se agota el presupuesto general, Strict guarda la actividad actual y muestra el resumen de la sesión.
+
+Un bloque de revisión cronometrado cuenta las calificaciones que usted confirma. En el límite, una calificación en vuelo puede finalizar y una tarjeta sin respuesta queda pendiente. El siguiente bloque incremental puede contener lecturas, extractos o medios de la cola, según estén disponibles. La lectura y la reproducción se reanudan a través de la posición guardada de la fuente. Inicie la reproducción de podcasts o audiolibros desde el propio reproductor de la sesión para contar la escucha intencional en segundo plano.
+
+El reloj de la sesión cuenta las lecturas y revisiones visibles hasta el umbral de inactividad o la reproducción activa de la sesión. Se excluyen las pausas, los descansos, los tiempos de inactividad y los intervalos de suspensión del sistema. El tiempo de aprendizaje activo también se rastrea a través de superficies de aprendizaje independientes, incluidos lectores de documentos, reproductores de video, podcasts y audiolibros (con cobertura de reproducción de video doble y soporte de audio de fondo), temporizador de enfoque y creación de extractos o tarjetas didácticas, y se atribuye a eventos de aprendizaje unificados sin revisiones de doble conteo realizadas dentro de una sesión guiada. Utilice los controles de sesión compactos en otras pestañas para pausar, regresar o inspeccionar el trabajo próximo.
+
+Cada sesión guiada se controla localmente en SQLite mientras se ejecuta, preservando la instantánea de configuración de la sesión (preestablecido, perfil y política de sincronización) tal como existía cuando se inició la sesión. Si la aplicación se cierra inesperadamente, el Panel detecta la sesión interrumpida y ofrece reanudarla sin contar dos veces la actividad registrada previamente. Cuando finaliza una sesión, el resumen de finalización muestra el tiempo total de aprendizaje activo, la duración del descanso, el recuento de actividades completadas, las tarjetas revisadas y los resultados por actividad (como *Material completado*, *Tiempo de actividad alcanzado*, *Tiempo de sesión alcanzado*, *Finalizado por el alumno* o *Omitido*), junto con las acciones **Ver detalles de la sesión** y **Ver análisis**. Descartar el resumen nunca elimina la sesión de su historial.
+
+Encuentre la duración predeterminada, la inactividad y el tiempo por perfil en **Configuración → Aprendizaje → Sesiones de aprendizaje guiadas**. Utilice **¿Por qué veo esto?** en el Panel para inspeccionar la recomendación local. Los objetivos de aprendizaje y los proveedores de IA son opcionales.
 
 ### Configuración inicial
 
@@ -356,10 +360,10 @@ FSRS-7 es el programador de **tarjetas didácticas**: se entrena en preguntas y 
 
 **Dos vías de programación, no una.** Esta es la mayor fuente de confusión:
 
-- **Tarjetas didácticas** → FSRS-7 (programador de producción en la configuración de aprendizaje) → escribe en el historial de revisión que entrena el optimizador FSRS.
+- **Flashcards** → FSRS-7 (production scheduler in Learning settings) → writes to the review history that trains the FSRS optimizer.
 - **Documentos** → un **FSRS-7** modificado (el programador *Engaging*, que se usa en todos los lugares donde se califica un documento en la aplicación; un programador *incremental* de intervalo fijo se usa solo como respaldo para API/MCP) → se realiza un seguimiento por separado y **no alimenta el programador de tarjetas flash en absoluto.**
 
-Calificar un documento utiliza los **mismos cuatro botones** que una tarjeta didáctica (Nuevamente / Difícil / Bueno / Fácil), pero la calificación va a una instancia FSRS **separada** que no entrena los algoritmos de su tarjeta didáctica. El intervalo que produce depende de qué programador maneja la calificación:
+Calificar un documento utiliza los **mismos cuatro botones** que una tarjeta didáctica (Nuevamente / Difícil / Bueno / Fácil), pero la calificación va a una instancia FSRS **separada** que no entrena los algoritmos de su tarjeta didáctica. The interval it produces depends on which scheduler handles the rating:
 
 - **Involucrar a FSRS-7 (el que usa la aplicación).** Cuando califica un documento de la cola o del visor de documentos, Plethora ejecuta FSRS-7 con un objetivo de retención de 0,9 y luego aplica un multiplicador de *participación* limitado (0,25×–2,0×) para novedad, variedad y casualidad. Los intervalos se calculan mediante FSRS y, por lo tanto, son **variables**: crecen con la estabilidad de doble seguimiento del documento como si fuera una tarjeta, no con los valores fijos que aparecen a continuación. En el contenido de formato largo que solo lee parcialmente, un límite que tiene en cuenta la duración reduce el intervalo Bueno/Fácil a 1 a 4 días según la cantidad del documento que realmente cubrió.
 - **Programador de lectura incremental (el respaldo).** La ruta de clasificación API/MCP simple utiliza un programador separado que no es FSRS con intervalos cortos, **fijos** y un límite estricto de 30 días:
@@ -371,15 +375,15 @@ Calificar un documento utiliza los **mismos cuatro botones** que una tarjeta did
 | **Bueno** | ~3 días | días–semanas |
 | **Fácil** | ~7 días | semanas |
 
-En el programador alternativo, las calificaciones consecutivas Bueno/Fácil agregan una pequeña bonificación y las calificaciones consecutivas Nuevo/Difícil agregan una pequeña penalización, y los intervalos tienen un límite aproximado de **30 días** para que el material permanezca en rotación. (La ruta Engaging FSRS-7 que llega desde la cola no tiene un límite fijo de 30 días; su único límite es el que tiene en cuenta la duración anterior).
+En el programador alternativo, las calificaciones consecutivas Bueno/Fácil agregan una pequeña bonificación y las calificaciones consecutivas Nuevo/Difícil agregan una pequeña penalización, y los intervalos tienen un límite aproximado de **30 días** para que el material permanezca en rotación. (The Engaging FSRS-7 path you hit from the queue has no flat 30-day ceiling — its only cap is the duration-aware one above.)
 
 **La interacción afecta tanto al orden como al espaciado.** La capa de interacción hace dos cosas: da forma a *qué* documento aparece a continuación (inyección de novedad, equilibrio de variedad, casualidad) y escala el intervalo FSRS-7 dentro de su banda de 0,25×–2,0×. Se superpone a las matemáticas FSRS-7; no lo reemplaza.
 
-**Conclusión práctica.** Las revisiones de documentos se ejecutan a través de su **propia** instancia FSRS-7 y se rastrean por separado; **no** entrenan el optimizador FSRS de tarjetas flash, que solo aprende de las revisiones de tarjetas flash. Si desea pesos FSRS personalizados, necesita tarjetas didácticas revisadas con espaciado de escala de días.
+**Conclusión práctica.** Las revisiones de documentos se ejecutan a través de su **propia** instancia FSRS-7 y se rastrean por separado; **no** entrenan el optimizador FSRS de tarjetas flash, que solo aprende de las revisiones de tarjetas flash. If you want personalized FSRS weights, you need flashcards reviewed at day-scale spacing.
 
 ### Sistema de calificación
 
-Durante las revisiones, califique cada artículo según su retiro:
+During reviews, rate each item based on your recall:
 
 | Calificación | Etiqueta | Descripción | Intervalo típico |
 |--------|-------|-------------|------------------|
@@ -389,7 +393,7 @@ Durante las revisiones, califique cada artículo según su retiro:
 | **4** | Fácil | La recuperación fue fácil | 10-14 días |
 
 **Intervalos de vista previa:**
-Antes de calificar, Plethora le muestra exactamente cuándo aparecerá cada tarjeta a continuación para las cuatro opciones de calificación. ¡Utiliza esto para optimizar tu agenda!
+Before rating, Plethora shows you exactly when each card will appear next for all four rating options. ¡Utiliza esto para optimizar tu agenda!
 
 ### Tipos de tarjetas
 
@@ -425,7 +429,7 @@ Ocultar partes de una imagen (diagramas, tablas)
 
 **Autoría manual:** Pase el cursor sobre una imagen en cualquier documento y haga clic en **Crear tarjeta de oclusión de imagen** para abrir el editor de oclusión. Dibuje una región arrastrándola por la imagen, luego muévala arrastrándola dentro de la región, cambie su tamaño mediante los controladores de las esquinas, vuelva a etiquetarla en el panel de región o elimínela (botón o tecla Eliminar). Debe tener al menos una región para guardar; de lo contrario, se rechazará el guardado.
 
-**Las propuestas de IA son corregibles:** Cuando la IA propone regiones de oclusión, el editor abre precargadas con ellas. Ajuste, agregue o elimine regiones antes de guardar; Si el modelo devuelve regiones inutilizables, se fijan a la imagen y se abre el editor para que puedas dibujarlas manualmente; una tarjeta sin regiones utilizables nunca se guarda en silencio.
+**Las propuestas de IA se pueden corregir:** Cuando la IA propone regiones de oclusión, el editor abre las opciones precargadas. Ajuste, agregue o elimine regiones antes de guardar; Si el modelo devuelve regiones inutilizables, se fijan a la imagen y se abre el editor para que puedas dibujarlas manualmente; una tarjeta sin regiones utilizables nunca se guarda en silencio.
 
 ### Creando tarjetas
 
@@ -549,7 +553,7 @@ Seleccione varias tarjetas usando las casillas de verificación, luego use la ba
 **Sesiones de Repaso Mixtas (Tarjetas + Documentos):**
 - Las sesiones de revisión pueden incluir **elementos de aprendizaje** y **documentos** que deben leerse.
 - Cuando aparece un documento, puedes abrirlo directamente desde la tarjeta de sesión.
-- La calificación de un documento programa su próxima fecha de lectura a través del programador **Engaging FSRS-7** (un FSRS-7 modificado, con intervalos cortos y fáciles de rotar), cuyo seguimiento se realiza por separado del programador de tarjetas didácticas. Consulte [Programa de lectura de documentos](#programa-de-lectura-de-documentos-lectura-incremental).
+- La calificación de un documento programa su próxima fecha de lectura a través del programador **Engaging FSRS-7** (un FSRS-7 modificado, con intervalos cortos y fáciles de rotar), cuyo seguimiento se realiza por separado del programador de tarjetas didácticas. Consulte [Programa de lectura de documentos] (#programa-de-lectura-de-documentos-lectura-incremental).
 
 **Interfaz de calificación:**
 Después de revelar la respuesta, aparecen cuatro botones de calificación:
@@ -704,7 +708,7 @@ Este es el modelo de cola de prioridad y es la razón por la que los números se
 
 Establezca prioridad 0-100 en cualquier elemento:
 
-- **90-100**: por encima de casi todo lo demás: las pocas cosas que deseas primero
+- **90-100**: Por encima de casi todo lo demás: las pocas cosas que deseas primero
 - **70-80**: Parte superior de la colección
 - **50-60**: mitad del paquete (el valor predeterminado para material nuevo)
 - **20-40**: parte inferior; léelo eventualmente
@@ -742,7 +746,7 @@ Comprender cómo la cola ordena los elementos y por qué cambian las posiciones 
 2. **Aleatorización de selección ponderada**:
    - El motor de revisión aplica un algoritmo sutil de disminución ponderada (`aleatoriedad = 0,3` por defecto) al extraer elementos del backend. Esto mantiene los elementos con prioridades similares cerca de la parte superior al tiempo que introduce una ligera variedad para evitar la fatiga en la cola.
 
-3. **Sincronización de estado**:
+3. **Sincronización de estados**:
    - La realización de acciones de modificación de la cola (como archivar un documento, editar la prioridad en masa o modificar etiquetas) activa una actualización en segundo plano al regresar a la vista de la cola para mantener la lista alineada con el estado de la base de datos backend.
    - Los cambios de vista pasiva o los cambios de pestañas mantienen el orden local estable sin provocar reorganizaciones inesperadas.
 
@@ -751,7 +755,7 @@ Comprender cómo la cola ordena los elementos y por qué cambian las posiciones 
 
 La revisión neuronal es un modo exploratorio opcional inspirado en el concepto *Learn: Go neural*. En lugar de trabajar en su cola de prioridades en orden, crea una nueva secuencia de revisión **difundiendo la activación** desde un único punto de partida (el elemento que está leyendo actualmente) y mostrando todo lo relacionado con él. Es el modo al que recurrir cuando quieres seguir un hilo a través de tu colección en lugar de esforzarte en lo que corresponde.
 
-**Cómo usarlo.** Mientras lees en modo de desplazamiento, haz clic en **Ir neuronal** en la barra superior. La sesión cambia a una cola de activación de difusión iniciada en el documento, tarjeta o extracto actual; la pastilla de posición se vuelve violeta y dice "Revisión neuronal · N restante". Haga clic en **Salir** para regresar exactamente al lugar donde se encontraba en su lectura: la revisión neuronal nunca altera su cola de prioridades o programación. Cuando la cola se agota, se recarga automáticamente desde el elemento que acaba de terminar.
+**Cómo usarlo.** Mientras lees en modo de desplazamiento, haz clic en **Ir neuronal** en la barra superior. La sesión cambia a una cola de activación de difusión sembrada en el documento, tarjeta o extracto actual; la pastilla de posición se vuelve violeta y dice "Revisión neuronal · N restante". Haga clic en **Salir** para regresar exactamente al lugar donde se encontraba en su lectura: la revisión neuronal nunca altera su cola de prioridades o programación. Cuando la cola se agota, se recarga automáticamente desde el elemento que acaba de terminar.
 
 **Las tarjetas didácticas y los extractos aún requieren una calificación para avanzar**, al igual que en el modo de desplazamiento normal, por lo que una sesión neuronal aún contribuye a la programación. Los documentos avanzan libremente.
 
@@ -819,7 +823,7 @@ Cada término se normaliza al intervalo unitario $[0, 1]$ antes de aplicar su po
 
 1. **Urgencia de la memoria ($R_{\text{srs}}$)** es $0.8T + 0.2P$, donde $T$ es la urgencia temporal y $P$ es la señal de prioridad adaptativa. Desktop DAQE utiliza la prioridad del elemento en la biblioteca cuando está disponible y puede recurrir a su control deslizante guardado o clasificación heredada. Manual estricto utiliza el valor guardado de 0 a 100 para la presentación.
    - **Rotación de lectura** (documentos y extractos) utiliza la fecha de vencimiento. Los artículos nuevos comienzan con urgencia neutral. Los artículos futuros tienen urgencia temporal cero.
-   - **Recall** (fichas) también considera la recuperabilidad estimada del programador. Para una tarjeta vencida, la urgencia temporal tiene el mayor riesgo de recuperación y preparación vencida.
+   - **Recordar** (fichas) también considera la recuperabilidad estimada del programador. Para una tarjeta vencida, la urgencia temporal tiene el mayor riesgo de recuperación y preparación vencida.
    - La preparación vencida crece suavemente con el paso de los días. Catorce días es la constante de tiempo de la curva. No hay límite el día 14.
 2. **Relevancia del objetivo ($M_{\text{relevancia}}$)**:
    Mide la alineación temática con su **Objetivo de la sesión** activo (por ejemplo, *"Fundamentos de la computación cuántica y pruebas de entrelazamiento"*). Evaluado en tres niveles:
@@ -969,7 +973,7 @@ El **gráfico de dependencia** de la derecha visualiza las relaciones: flechas
 punto desde el requisito previo hasta la etiqueta dependiente.  Las dependencias circulares son
 detectado y rechazado en el momento de guardar.
 
-> **Nota**: Las etiquetas se sincronizan automáticamente desde sus elementos existentes.
+> **Nota**: Las etiquetas se sincronizan automáticamente desde tus elementos existentes.
 > Si no aparece una etiqueta, etiquete algunos elementos primero y luego vuelva a abrir Etiqueta
 > Gestión: TAS los detectará y registrará.
 
@@ -1137,7 +1141,7 @@ Después de terminar una tarea de lectura, haga clic en **Finalizar lectura → 
 - **Opción múltiple de forma predeterminada**: presenta una pregunta de opción múltiple de 4 opciones (`A`–`D`) basada en el pasaje que acaba de leer (generada por IA cuando se configura un proveedor, con un respaldo determinista fuera de línea/seguro para la privacidad).
 - **Ángulos de preguntas flexibles**: cambie entre *Explicar con sus propias palabras*, *Aplicar a un nuevo ejemplo*, *Distinguir ideas relacionadas*, *Rastrear el argumento*, *Detectar un concepto erróneo* y *Síntesis basada en fuentes*, o haga clic en **Nueva pregunta**.
 - **Modo escrito opcional**: haga clic en **Escribir mi propia respuesta** en cualquier momento si prefiere escribir una explicación en formato libre.
-- **Comentarios inmediatos y siguiente tarea**: verificar su respuesta resalta la opción correcta, explica el razonamiento y proporciona un botón **Siguiente: \<Tema\>** para avanzar directamente a la siguiente tarea de lectura. Las comprobaciones formativas nunca alteran las calificaciones de sus exámenes formales ni los intervalos de las tarjetas didácticas de FSRS.
+- **Comentarios inmediatos y siguiente tarea**: verificar su respuesta resalta la opción correcta, explica el razonamiento y proporciona un botón **Siguiente: \<Tema\>** para avanzar directamente a la siguiente tarea de lectura. Las comprobaciones formativas nunca modifican las calificaciones de sus exámenes formales ni los intervalos de las tarjetas didácticas de FSRS.
 
 ### Elegibilidad de evaluación y remediación dirigida
 
@@ -1150,48 +1154,51 @@ Después de terminar una tarea de lectura, haga clic en **Finalizar lectura → 
 
 ### Descripción general del panel
 
-El panel de Analytics proporciona información completa:
+La pestaña **Análisis** unifica sesiones de aprendizaje guiado, revisiones de repetición espaciada, lectura incremental, reproducción multimedia, sesiones de Focus Timer y planes de estudio en un único espacio de trabajo de análisis local. Utilice la barra de filtro superior para cambiar entre siete secciones: **Resumen**, **Sesiones de aprendizaje**, **Memoria y reseñas**, **Lectura y medios**, **Planes de estudio** y **Hábitos y objetivos**, además de **Información de aprendizaje**, y divida cualquier vista por fecha preestablecida (**Hoy**, **Ayer**, **Últimos 7 días**, **Últimos 30 días**, **Últimos 90 días**, **Este año**, **Todo el tiempo** o **Personalizado**).
 
 **Puente Horizonte y Planes de Estudio de hoy:**
 - **Hitos de arriba hacia abajo**: muestra planes de estudio activos, próximos temas del plan de estudios y evaluaciones pendientes con un iniciador de **Reanudar hitos** con 1 clic.
 - **Descubrimiento orgánico ascendente**: muestra revisiones pendientes de FSRS y extractos de alta prioridad con un iniciador de **Iniciar sesión de cola** de 1 clic.
 - **Inyectar conceptos débiles en la cola**: en cualquier tarjeta de brecha de conocimiento, haga clic en **Inyectar conceptos débiles en la cola** para generar un extracto de alta urgencia (`Prioridad 8`) y una tarjeta didáctica vinculada del pasaje fuente subyacente.
 
-**Métricas clave:**
+**Métricas clave y procedencia de las métricas:**
+- **Tiempo de aprendizaje activo**: duración del estudio activo monotónico, superpuesto y fusionado en sesiones guiadas y superficies independientes (excluidos el tiempo de inactividad, los descansos y los intervalos de sueño)
 - **Tarjetas vencidas hoy**: número en espera de revisión
 - **Total de tarjetas**: todas las tarjetas del sistema
-- **Tasa de retención**: Porcentaje recordado
+- **Tasa de recuperación/retención**: porcentaje recordado (cuando no existen reseñas calificadas en el rango seleccionado, Plethora muestra *No disponible* en lugar de fabricar "0%`)
 - **Racha de estudios**: días consecutivos de actividad
 - **Tarjetas aprendidas**: Total de tarjetas creadas
 
-### Gráficos de actividades
+### Sesiones de aprendizaje e historia
 
-**Actividad de 30 días:**
-- Gráfico de barras que muestra reseñas por día.
-- Codificado por colores por clasificación (Otra vez/Difícil/Bueno/Fácil)
-- Identificar patrones en tus hábitos de estudio.
+La sección **Sesiones de aprendizaje** almacena un historial permanente y con capacidad de búsqueda de sus sesiones de aprendizaje guiado:
 
-**Curva de aprendizaje:**
-- Gráfico de líneas que muestra el total de tarjetas a lo largo del tiempo.
-- Realice un seguimiento del crecimiento de su base de conocimientos
+- **Lista de sesiones y filtrado**: filtre sesiones históricas por rango de fechas, valor preestablecido, estado del ciclo de vida (completado, finalizado anticipadamente, interrumpido o salido) o consulta de búsqueda.
+- **Desglose de detalles de la sesión**: haga clic en cualquier sesión (o elija **Ver detalles de la sesión** en un resumen de finalización de la sesión) para inspeccionar las duraciones planificadas versus activas, pausadas y de pausa, el ajuste preestablecido congelado y la instantánea de la política de tiempo, los motivos y el progreso de finalización de cada actividad, enlaces directos a documentos o presentaciones subyacentes y una comparación con sus sesiones históricas.
 
-### Estadísticas
+### Gráficos de actividades y lectura/medios
+
+**Resumen y gráficos de actividad:**
+- **Mapa de calor de revisión y actividad de 30 días**: gráfico de barras y mapa de calor de calendario que muestra revisiones diarias y tiempo de aprendizaje activo, codificados por colores según calificación (Otra vez/Difícil/Bueno/Fácil)
+- **Curva de aprendizaje**: gráfico de líneas que muestra el total de tarjetas y el crecimiento de la base de conocimientos a lo largo del tiempo.
+- **Lectura y medios**: agrega tiempo activo y progreso de finalización en documentos, extractos, reproductores de video, podcasts, audiolibros y sesiones de Focus Timer.
+- **Planes de estudio**: realiza un seguimiento de la finalización de los hitos del plan de estudios, las puntuaciones de las evaluaciones y el progreso de la lectura guiada.
+
+### Estadísticas de memoria y reseñas
 
 **Revisar estadísticas:**
-- Total de revisiones completadas
-- Distribución de calificación promedio
-- Revisiones por día/semana/mes
+- Total de revisiones completadas y distribución de calificaciones (Otra vez / Difícil / Bueno / Fácil)
+- Reseñas por día, semana o mes.
+- Contabilidad deduplicada: las revisiones completadas dentro de una sesión guiada cuentan tanto para el resumen de esa sesión como para su historial de revisiones general sin conteo doble
 
 **Estadísticas de la tarjeta:**
-- Tarjetas totales por categoría
-- Tarjetas por tipo (Flashcard, Cloze, etc.)
-- Tarjetas nuevas versus tarjetas maduras
+- Total de tarjetas por categoría y tipo (Flashcard, Cloze, Q&A, Image Occlusion)
+- Tarjetas nuevas versus tarjetas maduras, Knowledge Health y **Leech Dashboard**
 
-**Métricas de algoritmo (FSRS/SM-18):**
-- Estabilidad media
-- Dificultad media
-- Retención prevista
-- Rendimiento de la memoria
+**Métricas de algoritmo compatible con el programador (FSRS / SM-20):**
+- Estabilidad y dificultad media.
+- Curva de recuperación y olvido prevista.
+- **Simulador de pronóstico**: próxima carga de trabajo de revisión del proyecto
 
 ### Desglose de categorías
 
@@ -1202,32 +1209,32 @@ Ver desempeño por área temática:
 - Nivel de actividad por categoría
 - Identificar áreas fuertes/débiles.
 
-### Goles y rachas
+### Hábitos, metas y rachas
 
-**Establecer objetivos:**
-1. Haga clic en **Análisis** → **Objetivos**
-2. Establezca objetivos diarios/semanales:
-   - Tarjetas para revisar
-   - Tarjetas para crear
-   - tiempo de estudio
-3. Seguimiento de los indicadores visuales de progreso
+**Establecer objetivos versionados:**
+1. Abra **Análisis** → **Hábitos y objetivos**
+2. Establezca objetivos diarios/semanales de tarjetas para revisar, minutos de estudio activo o sesiones completadas.
+3. El logro histórico de objetivos respeta la versión objetivo activa en cada fecha anterior, por lo que cambiar un objetivo hoy no reescribe el cumplimiento anterior.
+4. Realice un seguimiento de los indicadores de progreso y las rachas de coherencia.
 
 **Rachas de estudio:**
-- Días consecutivos con actividad
-- Racha actual mostrada en el tablero
-- Mantener rachas de motivación.
+- Días consecutivos con actividad de aprendizaje calificada.
+- Las rachas actuales y más largas se muestran en el tablero.
 
-### Estadísticas de exportación
+### Información de aprendizaje personalizada
 
-Exporte sus datos para su análisis:
+La sección **Learning Insights** genera observaciones deterministas sin conexión a partir de su historial de aprendizaje local sin enviar datos a servidores externos:
 
-1. Haga clic en **Análisis** → **Exportar**
-2. Elige formato:
-   - **CSV**: compatible con hojas de cálculo
-   - **JSON**: para análisis personalizados
-   - **PDF**: Informe imprimible
-3. Seleccione el rango de fechas
-4. Incluya métricas (reseñas, tarjetas, retención)
+- **Seis categorías alternables**: filtre información entre **Progreso**, **Memoria**, **Hábitos**, **Equilibrio**, **Planes de estudio** y **Metas**.
+- **Tamaño de muestra y selección de validez**: las estadísticas muestran niveles de confianza y recuentos de muestras (`n=...`) y se suprimen automáticamente cuando el historial es demasiado pequeño (por ejemplo, menos de 5 sesiones guiadas o 20 revisiones calificadas) para evitar conclusiones engañosas.
+- **Descarte y preferencias**: descarte información individual o desactive categorías enteras en cualquier momento. (Las correlaciones opcionales del sueño y los ritmos circadianos permanecen aisladas en la Bóveda de salud separada en **Seguimiento del sueño e información sobre el aprendizaje**).
+
+### Propiedad, exportación y privacidad de datos
+
+Todos los análisis de aprendizaje se ejecutan localmente y sin conexión. Desde **Analytics** → **Descripción general** (**Propiedad de datos, exportación y privacidad**) o **Analytics** → **Exportar**, puede:
+
+1. **Exportar JSON** o **Exportar CSV**: descargue un paquete de análisis completo para el rango de fechas activo y los filtros (o exporte informes resumidos **PDF** imprimibles).
+2. **Borrar historial de sesión**: elimine la sesión guiada almacenada y los registros de intervalo de tiempo activo sin afectar los `review_results` de repetición espaciada o el estado del programador.
 
 ---
 
@@ -1656,7 +1663,7 @@ Utilice NotebookLM dentro de Plethora para investigar, generar artefactos de est
   - Descripción general del vídeo
 - Vista previa de artefactos en la aplicación:
   - Texto/artefactos estructurados (informe, guía de estudio, mapa mental, tabla de datos) renderizados en visores dedicados
-  - Las resúmenes de audio y video se reproducen en línea a través de los reproductores multimedia de la aplicación.
+  - Las descripciones generales de audio y video se reproducen en línea a través de los reproductores multimedia de la aplicación.
   - Las infografías se muestran como imágenes.
   - Las presentaciones de diapositivas se muestran como archivos PDF
 - Sincronizar tarjetas didácticas/elementos de cuestionario generados en la cola de revisión de Plethora
@@ -1715,7 +1722,7 @@ Administre conexiones portátiles, prioridad de fuentes de datos y almacenamient
 1. Vaya a **Configuración → Integraciones → Salud y dispositivos portátiles**.
 2. **Bóveda de estado local**: revise el tamaño de almacenamiento de la base de datos, el recuento de registros y la fecha de la última optimización.
 3. **Conectar proveedores**: conecte plataformas nativas compatibles (Apple HealthKit en iOS, Health Connect en Android) o proveedores de nube (Oura, WHOOP, Google Health).
-4. **Prioridad de fuente**: Organice el orden de prioridad de sus fuentes conectadas para controlar qué proveedor tiene prioridad cuando se registran datos de sueño superpuestos.
+4. **Prioridad de fuente**: organice el orden de prioridad de sus fuentes conectadas para controlar qué proveedor tiene prioridad cuando se registran datos de sueño superpuestos.
 5. **Transferencia de datos**: importe archivos de salud locales o exporte copias de seguridad `.plethora-health.enc` cifradas con contraseña.
 6. **Wipe Vault**: borre completamente todos los registros locales de salud y sueño con la compactación automatizada de SQLite.
 
@@ -1792,7 +1799,7 @@ Cuando está listo, Plethora utiliza automáticamente la IA de Apple en el dispo
 **Privacidad:**
 - El procesamiento permanece **en su dispositivo** de forma predeterminada
 - **Permitir respaldo en la nube** está desactivado de forma predeterminada: si la IA en el dispositivo no puede completar una tarea, Plethora **no** enviará silenciosamente su contenido a un proveedor de nube pago.
-- Puede habilitar el respaldo de la nube si desea que Plethora vuelva a intentarlo con su proveedor de nube configurado cuando la IA en el dispositivo no esté disponible.
+- Puede habilitar el respaldo de la nube si desea que Plethora vuelva a intentarlo con su proveedor de nube configurado cuando la IA en el dispositivo no esté disponible
 
 **Si el estado no es Listo:**
 
@@ -1836,7 +1843,7 @@ Cuando **Preferir IA en el dispositivo** está activado, Plethora prueba la IA d
 **Qué puedes hacer:**
 
 | Característica | Sistema de IA en el dispositivo | Local de Fundición |
-|---------|---------------------|--------------|
+|---------|---------------------|---------------|
 | Etiquetado inteligente | Cuando esté listo | Cuando el tiempo de ejecución + modelo está listo |
 | Resumir / explicar un pasaje | Cuando esté listo | Cuando esté listo |
 | Pregunte a la Biblioteca | Cuando esté listo | Cuando esté listo |
@@ -1961,7 +1968,7 @@ Plethora puede descubrir automáticamente canales RSS de plataformas de boletine
   - Ejemplo: `https://author.substack.com` → `https://author.substack.com/feed`
 - **Beehiiv**: descubre automáticamente el punto final `/feed`
 - **Blogs fantasma**: descubre automáticamente el punto final `/rss/`
-- **Buttondown**: agregue `/feed` a la URL del boletín
+- **Botón**: agregue `/feed` a la URL del boletín
 - **Genérico**: descubre automáticamente feeds RSS a partir de etiquetas HTML `<link>`
 
 **Suscripción rápida desde URL:**
@@ -2224,7 +2231,7 @@ Acceso rápido a todos los comandos:
 - Navegación por teclado
 - Comandos usados recientemente
 - Buscar por nombre o acceso directo
-- Los resultados de la búsqueda saltan a la ubicación correspondiente en los documentos y resaltan la consulta (PDF, EPUB, Importaciones web)
+- Los resultados de la búsqueda saltan a la ubicación coincidente en los documentos y resaltan la consulta (PDF, EPUB, Importaciones web)
 - Las coincidencias de transcripciones de YouTube buscan la marca de tiempo e inician la reproducción.
 - Pase el cursor sobre el resultado de un documento para ver coincidencias adicionales del mismo documento
 
@@ -2283,7 +2290,7 @@ Búsqueda avanzada en todo el contenido:
 
 **Búsquedas guardadas:**
 1. Realizar búsqueda
-2. Haga clic en "Guardar búsqueda"
+2. Haga clic en "Guardar búsqueda".
 3. Nombra y guarda
 4. Accede desde el menú desplegable de búsqueda
 
@@ -2358,7 +2365,7 @@ R: ATP (trifosfato de adenosina)
 **Horario diario (20-30 min):**
 1. **Mañana**: Revisar las tarjetas de entrega (15 min)
 2. **A lo largo del día**: crea extractos de la lectura
-3. **Tarde**: Crea tarjetas a partir de extractos (10-15 min)
+3. **Tarde**: crea tarjetas a partir de extractos (10-15 min)
 
 **Horario Semanal:**
 - **Lunes a viernes**: revisiones periódicas y creación de tarjetas
@@ -2559,7 +2566,7 @@ La función **Intervalo de vista previa** le muestra exactamente cuándo aparece
 **Soluciones:**
 1. **Instala Ollama**: usa el botón Descargar en Configuración → OCR, o instálalo desde ollama.com
 2. **Verifique la ruta binaria**: configure la ruta binaria de Ollama si no está en la ubicación predeterminada
-3. **Permisos de Linux**: es posible que necesite `sudo` para instalar o ejecutar el servicio Ollama
+3. **Permisos de Linux**: Es posible que necesite `sudo` para instalar o ejecutar el servicio Ollama
 
 #### Windows: "La aplicación no pudo iniciarse porque su configuración en paralelo es incorrecta"
 

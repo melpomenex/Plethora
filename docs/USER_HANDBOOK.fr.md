@@ -20,15 +20,19 @@ Lorsque vous lancez Plethora pour la première fois, vous verrez le **Tableau de
 
 ### Aujourd'hui, espace de travail et sessions d'apprentissage personnalisées
 
-En haut du **Tableau de bord**, le héros **Commencer à apprendre** crée une session personnalisée et classée localement sans nécessiter d'objectifs, d'évaluations à échéance ou de configuration de l'IA :
+Sur le **Tableau de bord**, **Démarrer l'apprentissage** classe une session localement et ouvre la première activité. Utilisez **Personnaliser la session** pour choisir Équilibré, Exploration libre, Rétention de mémoire, Préparation aux examens, Étude approfondie ou Personnalisé. Le budget de la séance couvre l'ensemble de la séance. Chaque activité possède sa propre allocation, que vous pouvez ajuster à partir des **Options de session**. Si une activité se termine plus tôt, le plan restant peut utiliser le temps libéré.
 
-- **Profils de concentration** : choisissez entre **Équilibré** (mélanger les révisions, les objectifs et les lectures), **Exploration gratuite** (suivre la curiosité sans pression), **Rétention de mémoire** (donner la priorité aux cartes de répétition espacées), **Préparation aux examens** (se concentrer sur les délais et les lacunes dans les connaissances) ou **Étude approfondie** (blocs de concentration plus longs et ininterrompus).
-- **Budgets de temps** : choisissez « 5 min », « 15 min », « 30 min », « 60 min », « 120 min » ou « Illimité » via **Personnaliser la session** (et ajustez le budget à mi-session à partir de la barre des coureurs).
-- **Active Session Runner** : Une fois démarrée, la barre **Active session** suit votre étape et votre progression en cours :
-  - Cliquez sur le bouton d'action principal (**Démarrer la révision**, **Ouvrir la lecture**, **Ouvrir le plan d'étude** ou **Parcourir la bibliothèque**) pour accéder directement à cette activité (par exemple, ouvrir directement la session de révision active des cartes mémoire).
-  - Cliquez sur **Pourquoi est-ce que je vois cela ?** pour inspecter les facteurs de classement local déterministes derrière la recommandation.
-  - Utilisez **Terminer**, **Skip** ou **Reporter** pour gérer les étapes, ou **Pause**, **Terminer** et **Quitter** pour contrôler la session (les sessions interrompues peuvent être reprises avec **Continuer la session précédente**).
-- **Objectifs d'apprentissage** : créez des objectifs d'**Exploration** légers (juste un titre) ou des objectifs de **Date limite** (date cible, budget quotidien en minutes et diagnostic facultatif), mettez-les en pause ou reprenez-les, et **Évoluez vers des plans d'étude structurés** dès que vous êtes prêt.
+- **Flexible** tient les horaires suggérés à titre consultatif. L'exploration gratuite utilise Flexible par défaut et démarre dans votre file d'attente prioritaire.
+- **Guidé** affiche le temps restant. À une limite d'activité, vous pouvez continuer, prolonger, mettre en pause ou passer à l'activité suivante.
+- **Strict** enregistre la progression et passe à la limite de l'activité. Lorsque le budget global est épuisé, Strict enregistre l'activité en cours et affiche le résumé de la session.
+
+Un bloc de révision chronométré compte les notes que vous validez. À la limite, une qualification en vol peut se terminer et une carte sans réponse reste due. Le bloc incrémentiel suivant peut contenir des lectures, des extraits ou des médias de la file d'attente, selon la disponibilité. La lecture et la lecture reprennent jusqu'à la position enregistrée de la source. Démarrez la lecture d'un podcast ou d'un livre audio à partir du propre lecteur de la session pour compter l'écoute intentionnelle en arrière-plan.
+
+L'horloge de session compte les lectures et révisions visibles jusqu'au seuil d'inactivité ou à la lecture active appartenant à la session. Les pauses, les pauses, les temps d'inactivité et les interruptions de sommeil du système sont exclus. Le temps d'apprentissage actif est également suivi sur des surfaces d'apprentissage autonomes, notamment des lecteurs de documents, des lecteurs de vidéos, de podcasts et de livres audio (avec une couverture de lecture vidéo 2× et une prise en charge de l'audio en arrière-plan), une minuterie de mise au point et la création d'extraits ou de cartes mémoire, et attribué à des événements d'apprentissage unifiés sans double comptage des évaluations effectuées au cours d'une session guidée. Utilisez les commandes de session compactes sur d'autres onglets pour suspendre, revenir ou inspecter le travail à venir.
+
+Chaque session guidée est contrôlée localement sur SQLite lors de son exécution, préservant ainsi l'instantané de configuration de la session (préréglage, profil et politique de synchronisation) tel qu'il existait au démarrage de la session. Si l'application se ferme de manière inattendue, le tableau de bord détecte la session interrompue et propose de la reprendre sans compter deux fois l'activité précédemment enregistrée. À la fin d'une session, le résumé d'achèvement affiche la durée totale d'apprentissage actif, la durée des pauses, le nombre d'activités terminées, les cartes examinées et les résultats par activité (tels que *Matériel terminé*, *Durée de l'activité atteinte*, *Durée de la session atteinte*, *Terminée par l'apprenant* ou *Ignorée*), ainsi que les actions **Afficher les détails de la session** et **Afficher les analyses**. Ignorer le résumé ne supprime jamais la session de votre historique.
+
+Recherchez la durée par défaut, l'inactivité et le timing par profil sous **Paramètres → Apprentissage → Sessions d'apprentissage guidées**. Utilisez **Pourquoi est-ce que je vois ceci ?** sur le tableau de bord pour inspecter la recommandation locale. Les objectifs d’apprentissage et les fournisseurs d’IA sont facultatifs.
 
 ### Configuration initiale
 
@@ -42,7 +46,7 @@ En haut du **Tableau de bord**, le héros **Commencer à apprendre** crée une s
    - **Apprendre par jour** : 20 à 50 éléments recommandés pour les débutants
 
 3. **Configurer les catégories** - Paramètres → Catégories
-   - Créez des catégories pour différents sujets (par exemple, "Programmation", "Science", "Langues")
+   - Créer des catégories pour différents sujets (par exemple, "Programmation", "Science", "Langues")
    - Les catégories vous aident à organiser et filtrer votre matériel d'apprentissage
 
 ### Votre premier document
@@ -267,14 +271,14 @@ SM-18 :
 - **Stabilité (S)** : combien de temps un souvenir persiste avant de se décomposer (mesuré en jours)
 - **Difficulté (D)** : une valeur de 0 (le plus facile) à 1 (le plus difficile), mise à jour via un mélange de moyenne finale après chaque révision
 - **Récupérabilité (R)** : probabilité de rappel actuelle, calculée comme `0,9^(écoulé/S)`
-- **SInc** : le facteur d'augmentation de la stabilité a été recherché à partir de la matrice de 9 261 entrées : le degré de stabilité augmente après chaque examen réussi.
+- **SInc** : le facteur d'augmentation de la stabilité a été recherché à partir de la matrice de 9 261 entrées : le degré d'augmentation de la stabilité après chaque examen réussi
 - **Lapses** : Nombre d'échecs, qui pénalisent la stabilité future sur les laps de temps ultérieurs
 
 ### Comprendre le SM-20 et l'arène des algorithmes
 
 L'option **SM-20** de Plethora est une **Algorithm Arena** — une implémentation d'ensemble indépendante qui exécute **cinq** algorithmes à répétition espacée en parallèle sur chaque flashcard et mélange leurs prédictions en un seul calendrier (distinct d'un mode SM-20 pur à noyau unique). Les cinq concurrents, avec les poids de mélange par défaut auxquels ils commencent :
 
-| Fente | Modèle | Poids par défaut | Apprend comment? |
+| Fente | Modèle | Poids par défaut | Apprend comment ? |
 |------|-------|---------------:|-------------|
 | 1 | **SM-2** | 6% | Fixe |
 | 2 | **SM-15** | 14% | En continu, à chaque révision |
@@ -301,7 +305,7 @@ L'option **SM-20** de Plethora est une **Algorithm Arena** — une implémentati
 - FSRS-7 est le planificateur de production unique et la seule option affichée dans les paramètres d'apprentissage.
 - SM-20 (Algorithm Arena) est un ensemble expérimental existant qui oppose cinq algorithmes les uns aux autres et permet à vos propres données de choisir le mélange (alors que le mode Pure SM-20 n'exécute directement que le noyau M4). Il reste dans la base de code pour la recherche mais est masqué par le sélecteur du planificateur.
 
-#### Choisir un Memory Horizon après un examen du SM-20
+#### Choisir un Horizon Mémoire après un examen du SM-20
 
 Sous **Paramètres → Apprentissage → Algorithm Arena → Après chaque évaluation**, choisissez le niveau de détails de planification souhaité :
 
@@ -344,7 +348,7 @@ L'évaluation d'un document utilise les **mêmes quatre boutons** comme une cart
 - ** FSRS-7 engageant (celui utilisé par l'application). ** Lorsque vous évaluez un document de la file d'attente ou de la visionneuse de documents, Plethora exécute FSRS-7 avec un objectif de rétention cible de 0,9, puis applique un multiplicateur *d'engagement* limité (0,25 × – 2,0 ×) pour la nouveauté, la variété et le hasard. Les intervalles sont calculés par FSRS et donc **variables** : ils augmentent avec la stabilité de la double trace du document, tout comme celle d'une carte, et non avec les valeurs fixes ci-dessous. Sur le contenu long que vous ne lisez que partiellement, une limite tenant compte de la durée ramène un intervalle Bon/Facile à 1 à 4 jours en fonction de la quantité de document que vous avez réellement couverte.
 - **Planificateur de lecture incrémentielle (la solution de secours).** Le chemin de notation API/MCP simple utilise un planificateur distinct, non FSRS, avec des intervalles courts et **fixes** et un plafond strict de 30 jours :
 
-| Évaluation | Intervalle incrémentiel (de secours) | Intervalle de carte mémoire (varie selon l'algorithme) |
+| Évaluation | Intervalle incrémentiel (de repli) | Intervalle de carte mémoire (varie selon l'algorithme) |
 |--------|-----------------------|---------------------------------------------------------|
 | **Encore** | ~4 heures | minutes |
 | **Dur** | ~1 jour | 1 à 2 jours |
@@ -685,7 +689,7 @@ Il s’agit du modèle de file d’attente prioritaire, et c’est la raison pou
 Définissez la priorité de 0 à 100 sur n'importe quel élément :
 
 - **90-100** : par-dessus presque tout le reste – la poignée de choses que vous voulez en premier
-- **70-80** : Partie supérieure de la collection
+- **70-80** : Partie haute de la collection
 - **50-60** : Milieu du pack (valeur par défaut pour les nouveaux matériaux)
 - **20-40** : Partie inférieure — lisez-la éventuellement
 - **0-10** : bas de la file d'attente — référence, archive, un jour
@@ -850,7 +854,7 @@ Les préréglages sont des vecteurs préconfigurés des six boutons. Vous pouvez
 - **Triage impitoyable** : élagage « 0,60 », urgence mémoire « 0,40 ». Place les éléments évités et reportés au premier plan, forçant une décision claire : conserver, diviser en extraits plus petits ou supprimer.
 - **Découverte équilibrée** : urgence de la mémoire « 0,35 », pertinence de l'objectif « 0,25 », variété du sujet « 0,25 », élagage « 0,15 », cible énergétique « 3 ». Un équilibre par défaut équitable entre la rétention, les objectifs et la variété.
 
-*Honnêteté de l'attribution* : l'interface utilisateur affiche le nom du préréglage uniquement lorsque vos boutons correspondent exactement à sa définition. Si vous déplacez un curseur, le badge évolue en douceur pour indiquer les paramètres personnalisés.
+*Honnêteté de l'attribution* : L'interface utilisateur affiche le nom du préréglage uniquement lorsque vos boutons correspondent exactement à sa définition. Si vous déplacez un curseur, le badge évolue en douceur pour indiquer les paramètres personnalisés.
 
 ---
 
@@ -1067,7 +1071,7 @@ Dans une vidéo, chaque phrase possède sa propre ligne de contrôle : **Replay
 
 ### Flashcard Studio
 
-Les brouillons linguistiques arrivent dans Flashcard Studio à partir de **Memorize** (aperçu du dictionnaire), **Mine** (vidéo) et de pratique linguistique. Les brouillons conservent leur **provenance** (le document ou la vidéo source, la plage multimédia exacte et le profil linguistique) afin que vous puissiez toujours retracer une carte jusqu'à l'endroit où vous l'avez rencontrée.
+Les brouillons linguistiques arrivent dans Flashcard Studio à partir de **Memorize** (aperçu du dictionnaire), **Mine** (vidéo) et de pratique linguistique. Les brouillons conservent leur **provenance** (le document ou la vidéo source, la plage exacte du média et le profil linguistique) afin que vous puissiez toujours retracer une carte jusqu'à l'endroit où vous l'avez rencontrée.
 
 ### Plans d'études
 
@@ -1130,48 +1134,51 @@ Après avoir terminé un devoir de lecture, cliquez sur **Terminer la lecture �
 
 ### Présentation du tableau de bord
 
-Le tableau de bord Analytics fournit des informations complètes :
+L'onglet **Analytics** unifie les sessions d'apprentissage guidées, les révisions à répétition espacées, la lecture incrémentielle, la lecture multimédia, les sessions Focus Timer et les plans d'étude dans un seul espace de travail d'analyse local. Utilisez la barre de filtre supérieure pour basculer entre sept sections : **Vue d'ensemble**, **Séances d'apprentissage**, **Mémoire et commentaires**, **Lectures et médias**, **Plans d'études** et **Habitudes et objectifs**, plus **Informations sur l'apprentissage**—et découpez n'importe quelle vue par date prédéfinie (**Aujourd'hui**, **Hier**, **7 derniers jours**, **30 derniers jours**, **90 derniers jours**, **Cette année**, **Tout le temps** ou **Personnalisé**).
 
 ** Pont Horizon et plans d'études d'aujourd'hui : **
 - **Jalons descendants** : affiche les plans d'études actifs, les sujets du programme à venir et les évaluations en attente avec un lanceur **Reprendre les jalons** en 1 clic.
 - **Découverte organique ascendante** : affiche les révisions FSRS dues et les extraits hautement prioritaires avec un lanceur **Launch Queue Session** en 1 clic.
 - **Injecter les concepts faibles dans la file d'attente** : sur n'importe quelle carte d'écart de connaissances, cliquez sur **Injecter les concepts faibles dans la file d'attente** pour générer un extrait de haute urgence ('Priorité 8') et une carte mémoire liée à partir du passage source sous-jacent.
 
-**Mesures clés :**
+**Mesures clés et provenance des mesures :**
+- **Temps d'apprentissage actif** : durée d'étude active monotone et fusionnée sur les sessions guidées et les surfaces autonomes (à l'exclusion des temps d'inactivité, des pauses et des intervalles de sommeil)
 - **Cartes dues aujourd'hui** : numéro en attente d'examen
 - **Total des cartes** : Toutes les cartes du système
-- **Taux de rétention** : pourcentage mémorisé
+- **Taux de rappel/rétention** : pourcentage mémorisé (lorsqu'aucun avis noté n'existe dans la plage sélectionnée, Plethora affiche *Indisponible* plutôt que de fabriquer « 0 % »)
 - **Study Streak** : Jours d'activité consécutifs
 - **Cartes apprises** : nombre total de cartes créées
 
-### Graphiques d'activité
+### Séances d'apprentissage et historique
 
-**Activité de 30 jours :**
-- Graphique à barres affichant les avis par jour
-- Code couleur par note (Encore/Difficile/Bon/Facile)
-- Identifiez les modèles dans vos habitudes d'étude
+La section **Séances d'apprentissage** stocke un historique permanent et consultable de vos sessions d'apprentissage guidées :
 
-**Courbe d'apprentissage :**
-- Graphique linéaire montrant le nombre total de cartes au fil du temps
-- Suivez la croissance de votre base de connaissances
+- **Liste et filtrage des sessions** : filtrez les sessions historiques par plage de dates, préréglage, état du cycle de vie (terminé, terminé plus tôt, interrompu ou quitté) ou requête de recherche.
+- **Aperçu détaillé de la session** : cliquez sur n'importe quelle session (ou choisissez **Afficher les détails de la session** dans un résumé d'achèvement de la session) pour inspecter les durées planifiées et actives, en pause et en pause, l'instantané des préréglages gelés et de la politique de synchronisation, les raisons et la progression de l'achèvement par activité, les liens directs vers les documents ou présentations sous-jacents et une comparaison avec vos sessions historiques.
 
-### Statistiques
+### Graphiques d'activités et lecture/médias
+
+**Aperçu et graphiques d'activité :**
+- **Carte thermique d'activité et d'évaluation sur 30 jours** : graphique à barres et carte thermique de calendrier affichant les évaluations quotidiennes et le temps d'apprentissage actif, codés par couleur par note (Encore/Difficile/Bon/Facile)
+- **Courbe d'apprentissage** : graphique linéaire montrant le nombre total de cartes et la croissance de la base de connaissances au fil du temps
+- **Lecture et médias** : regroupe le temps d'activité et la progression dans les documents, extraits, lecteurs vidéo, podcasts, livres audio et sessions Focus Timer.
+- **Plans d'étude** : suit l'achèvement des étapes du programme, les résultats d'évaluation et les progrès de la lecture guidée
+
+### Statistiques sur la mémoire et les avis
 
 **Statistiques de révision :**
-- Total des examens terminés
-- Répartition moyenne des notes
-- Avis par jour/semaine/mois
+- Total des avis terminés et répartition des notes (Encore / Difficile / Bon / Facile)
+- Avis par jour, semaine ou mois
+- Comptabilité dédupliquée : les avis terminés au cours d'une session guidée sont pris en compte à la fois dans le résumé de cette session et dans votre historique global d'avis, sans double comptage.
 
 **Statistiques de la carte :**
-- Total des cartes par catégorie
-- Cartes par type (Flashcard, Cloze, etc.)
-- Cartes nouvelles ou matures
+- Total des cartes par catégorie et type (Flashcard, Cloze, Q&A, Image Occlusion)
+- Cartes nouvelles ou matures, Knowledge Health et **Leech Dashboard**
 
-**Mesures d'algorithme (FSRS/SM-18) :**
-- Stabilité moyenne
-- Difficulté moyenne
-- Rétention prévue
-- Performances de la mémoire
+**Mesures d'algorithme prenant en charge les planificateurs (FSRS / SM-20) :**
+- Stabilité et difficulté moyennes
+- Récupérabilité prévue et courbe d'oubli
+- **Forecast Simulator** : charge de travail de révision du projet à venir
 
 ### Répartition des catégories
 
@@ -1182,32 +1189,32 @@ Afficher les performances par domaine :
 - Niveau d'activité par catégorie
 - Identifier les points forts/faibles
 
-### Buts et séquences
+### Habitudes, objectifs et séquences
 
-**Fixation d'objectifs :**
-1. Cliquez sur **Analytics** → **Objectifs**.
-2. Fixez des objectifs quotidiens/hebdomadaires :
-   - Cartes à revoir
-   - Cartes à créer
-   - Temps d'étude
-3. Suivez les indicateurs visuels de progrès
+**Définition d'objectifs versionnés :**
+1. Ouvrez **Analytics** → **Habitudes et objectifs**.
+2. Fixez des objectifs quotidiens/hebdomadaires pour les cartes à examiner, les minutes d'étude actives ou les sessions terminées.
+3. La réalisation historique des objectifs respecte la version cible active à chaque date passée, donc changer un objectif aujourd'hui ne réécrit pas l'adhésion passée.
+4. Suivez les indicateurs de progrès et les séquences de cohérence
 
 **Séries d'études :**
-- Journées consécutives avec activité
-- Série actuelle affichée sur le tableau de bord
-- Entretenir des séquences de motivation
+- Journées consécutives avec activité d'apprentissage qualifiante
+- Stries actuelles et les plus longues affichées sur le tableau de bord
 
-### Statistiques d'exportation
+### Informations d'apprentissage personnalisées
 
-Exportez vos données pour analyse :
+La section **Learning Insights** génère des observations déterministes hors ligne à partir de votre historique d'apprentissage local sans envoyer de données à des serveurs externes :
 
-1. Cliquez sur **Analytics** → **Exporter**.
-2. Choisissez le format :
-   - **CSV** : compatible avec les feuilles de calcul
-   - **JSON** : pour une analyse personnalisée
-   - **PDF** : Rapport imprimable
-3. Sélectionnez une plage de dates
-4. Incluez des métriques (avis, cartes, rétention)
+- **Six catégories modifiables** : filtrez les informations sur **Progrès**, **Mémoire**, **Habitudes**, **Équilibre**, **Plans d'études** et **Objectifs**.
+- **Sample-Size & Validity Gating** : les informations affichent les niveaux de confiance et le nombre d'échantillons (`n=...`) et sont automatiquement supprimées lorsque l'historique est trop petit (par exemple, moins de 5 sessions guidées ou 20 évaluations notées) pour éviter des conclusions trompeuses.
+- ** Rejet et préférences ** : ignorez des informations individuelles ou désactivez des catégories entières à tout moment. (Les corrélations facultatives entre le sommeil et le rythme circadien restent isolées dans le Health Vault distinct sous **Sleep Tracking & Learning Insights**.)
+
+### Propriété des données, exportation et confidentialité
+
+Toutes les analyses d'apprentissage s'exécutent localement et hors ligne. Depuis **Analytics** → **Présentation** (**Propriété des données, exportation et confidentialité**) ou **Analytics** → **Exporter**, vous pouvez :
+
+1. **Exporter JSON** ou **Exporter CSV** : téléchargez un ensemble d'analyses complet pour la plage de dates et les filtres actifs (ou exportez des rapports de synthèse **PDF** imprimables).
+2. **Effacer l'historique des sessions** : supprimez les enregistrements de sessions guidées et d'intervalles de temps d'activité stockés sans affecter vos « review_results » de répétition espacée ou l'état du planificateur.
 
 ---
 
@@ -1280,7 +1287,7 @@ Les données de santé sont sensibles et soumises à un strict isolement local :
 - Matériel vous (Conception matérielle 3)
 - Lumière aurore
 - Bleu glacier
-- Nocturne Dark, Snow, Cartographer, Focus, et bien d'autres...
+- Nocturne Dark, Snow, Cartographer, Focus, et bien d'autres encore...
 
 #### Création de thèmes personnalisés
 
@@ -1438,7 +1445,7 @@ Plethora synchronise vos données de lecture sur vos appareils via une **salle d
 - Les documents et leurs métadonnées
 - Extraits (faits saillants et notes)
 - Éléments d'apprentissage (flashcards, suppressions de cloze, questions et réponses)
-- Examiner l'historique et l'état de la planification
+- Examiner l'historique et l'état de planification
 - Paramètres de l'application
 - Fichiers joints aux documents (PDF, EPUB, etc.)
 
@@ -1452,7 +1459,7 @@ Sous **File Sync**, choisissez le degré d'agressivité avec lequel les nouveaux
 
 #### Chiffrement de bout en bout (facultatif)
 
-La synchronisation s'exécute par défaut en mode « TLS uniquement » : vos données voyagent cryptées sur le réseau et le code de synchronisation agit comme un secret partagé. Si vous souhaitez une protection plus renforcée, vous pouvez activer le **chiffrement de bout en bout**, qui crypte vos données sur votre appareil avant qu'elles ne disparaissent, afin que le serveur de synchronisation ne voie que le texte chiffré.
+La synchronisation s'exécute par défaut en mode « TLS uniquement » : vos données voyagent cryptées sur le réseau et le code de synchronisation agit comme un secret partagé. Si vous souhaitez une protection plus renforcée, vous pouvez activer le **chiffrement de bout en bout**, qui crypte vos données sur votre appareil avant qu'elles ne disparaissent, afin que le serveur de synchronisation ne voie que le texte chiffré.
 
 Lorsque le cryptage est activé, le code QR intègre le secret de votre chambre : partagez-le uniquement avec des appareils de confiance.
 
@@ -1908,7 +1915,7 @@ Apprenez de vos flux préférés :
 
 #### Répertoire des newsletters
 
-Découvrez et abonnez-vous aux newsletters populaires directement dans Plethora :
+Découvrez et abonnez-vous aux newsletters populaires directement dans Plethora :
 
 **Accédez au répertoire des newsletters :**
 1. Cliquez sur l'onglet **RSS**
@@ -2091,7 +2098,7 @@ Remarques :
 
 Créez des transcriptions pour les livres audio afin de permettre la sélection et la synchronisation du texte.
 
-1. Importer un livre audio
+1. Importez un livre audio
 2. Ouvrez la visionneuse de livres audio
 3. Cliquez sur **Démarrer la transcription locale**
 4. Surveillez les progrès et ouvrez le panneau de transcription
@@ -2272,23 +2279,23 @@ Recherche avancée sur tout le contenu :
 Connectez Plethora à la navigation Web :
 
 **Caractéristiques :**
-- Highlight web pages
+- Mettre en surbrillance des pages Web
 - Créer des extraits d'articles
-- Sync with desktop app
-- Quick-add to queue
-- Browser-based reviews
+- Synchronisation avec l'application de bureau
+- Ajout rapide à la file d'attente
+- Avis basés sur un navigateur
 
 **Configuration :**
 1. Installer l'extension (Chrome/Firefox)
-2. Pair with desktop app
-3. Grant permissions
-4. Start using!
+2. Associez-le à l'application de bureau
+3. Accorder des autorisations
+4. Commencez à utiliser !
 
-**Usage:**
-- Select text on webpage
-- Click extension icon
+**Utilisation :**
+- Sélectionnez le texte sur la page Web
+- Cliquez sur l'icône d'extension
 - Choisissez "Ajouter à Pléthore"
-- Syncs automatically
+- Se synchronise automatiquement
 
 ---
 
@@ -2365,7 +2372,7 @@ A : ATP (adénosine triphosphate)
 - Les cartes "Encore" sont des opportunités d'apprentissage
 - En cas d'oubli fréquent (>30 %), pensez à :
   - Diminution de la rétention souhaitée (85-90%)
-  - Créer des cartes plus simples
+  - Création de cartes plus simples
   - Ajout de plus de contexte
   - Réviser plus fréquemment
 
@@ -2580,7 +2587,7 @@ Get-WinEvent -LogName Application -MaxEvents 300 |
 - **Documentation** : consultez le dossier `docs/` pour des guides détaillés
 - **Problèmes GitHub** : signaler les bugs et les demandes de fonctionnalités
 - **Communauté** : rejoignez les discussions, posez des questions
-- **Raccourcis clavier** : appuyez sur « ? » dans l'application pour une référence rapide
+- **Raccourcis clavier** : appuyez sur `?` dans l'application pour une référence rapide
 
 **Mode débogage :**
 Activez la journalisation du débogage (Paramètres → Avancé → Mode débogage) pour résoudre les problèmes.

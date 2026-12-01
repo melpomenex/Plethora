@@ -12,7 +12,7 @@ Plethora ist eine leistungsstarke Lernanwendung, die zwei bewährte Techniken ko
 
 **Inkrementelles Lesen** – Verarbeiten Sie große Informationsmengen im Laufe der Zeit in kleinen, überschaubaren Blöcken. Anstatt Artikel von Anfang bis Ende zu lesen, extrahieren Sie wichtige Punkte und bauen nach und nach Verständnis auf.
 
-**Abständige Wiederholung** – Überprüfen Sie das Material in wissenschaftlich optimierten Abständen, um die Erinnerung zu maximieren. FSRS-7 sagt voraus, wann Sie etwas vergessen werden, und plant Überprüfungen rechtzeitig ein.
+**Abgeteilte Wiederholungen** – Überprüfen Sie das Material in wissenschaftlich optimierten Abständen, um die Erinnerung zu maximieren. FSRS-7 sagt voraus, wann Sie etwas vergessen werden, und plant Überprüfungen rechtzeitig ein.
 
 ### Schlüsselkonzepte
 
@@ -40,15 +40,19 @@ Wenn Sie Plethora zum ersten Mal starten, sehen Sie das **Dashboard** (**Heute**
 
 ### Heute Arbeitsbereich und personalisierte Lernsitzungen
 
-Oben im **Dashboard** erstellt der Held **Start learning** eine personalisierte, lokal eingestufte Sitzung, ohne dass Ziele, fällige Überprüfungen oder KI-Setup erforderlich sind:
+Auf dem **Dashboard** ordnet **Lernen starten** eine Sitzung lokal ein und öffnet die erste Aktivität. Verwenden Sie **Sitzung anpassen**, um „Ausgewogen“, „Freie Erkundung“, „Speichererhaltung“, „Prüfungsvorbereitung“, „Vertieftes Lernen“ oder „Benutzerdefiniert“ auszuwählen. Das Sitzungsbudget deckt die gesamte Sitzung ab. Jede Aktivität hat ihre eigene Zuordnung, die Sie über **Sitzungsoptionen** anpassen können. Wenn eine Aktivität vorzeitig beendet wird, kann der verbleibende Plan die freigewordene Zeit nutzen.
 
-- **Fokusprofile**: Wählen Sie zwischen **Ausgewogen** (Mischung von fälligen Rezensionen, Zielen und Lektüre), **Freie Erkundung** (ohne Druck der Neugier folgen), **Memory Retention** (Priorisierung von Karten mit fälligen Wiederholungen), **Prüfungsvorbereitung** (Fokus auf Fristen und Wissenslücken) oder **Deep Study** (längere, ununterbrochene Fokusblöcke).
-- **Zeitbudgets**: Wählen Sie „5 m“, „15 m“, „30 m“, „60 m“, „120 m“ oder „Unbegrenzt“ über **Sitzung anpassen** (und passen Sie das Budget während der Sitzung über die Läuferleiste an).
-- **Aktiver Sitzungsläufer**: Nach dem Start verfolgt die Leiste **Aktive Sitzung** Ihren aktuellen Schritt und Fortschritt:
-  - Klicken Sie auf die primäre Aktionsschaltfläche (**Überprüfung starten**, **Lesung öffnen**, **Studienplan öffnen** oder **Bibliothek durchsuchen**), um direkt zu dieser Aktivität zu springen (z. B. direktes Öffnen der aktiven Lernkarten-Überprüfungssitzung).
-  - Klicken Sie auf **Warum wird mir das angezeigt?**, um die deterministischen lokalen Rankingfaktoren hinter der Empfehlung zu überprüfen.
-  - Verwenden Sie **Abschließen**, **Überspringen** oder **Verschieben**, um Schritte zu verwalten, oder **Pause**, **Fertig stellen** und **Beenden**, um die Sitzung zu steuern (angehaltene Sitzungen können mit **Vorherige Sitzung fortsetzen** fortgesetzt werden).
-- **Lernziele**: Erstellen Sie leichtgewichtige **Erkundungsziele** (nur ein Titel) oder **Deadline**-Ziele (Zieldatum, tägliches Minutenbudget und optionale Diagnose), halten Sie diese an oder setzen Sie sie fort und **entwickeln Sie sich zu strukturierten** Lernplänen weiter, wann immer Sie dazu bereit sind.
+- **Flexibel** hält empfohlene Zeiten bereit. Free Exploration verwendet standardmäßig „Flexibel“ und startet in Ihrer Prioritätswarteschlange.
+- **Geführt** zeigt die verbleibende Zeit an. An einer Aktivitätsgrenze können Sie weitermachen, verlängern, pausieren oder zur nächsten Aktivität wechseln.
+- **Streng** speichert den Fortschritt und geht an der Aktivitätsgrenze weiter. Wenn das Gesamtbudget aufgebraucht ist, speichert Strict die aktuelle Aktivität und zeigt die Sitzungszusammenfassung an.
+
+Ein zeitgesteuerter Überprüfungsblock zählt die von Ihnen abgegebenen Bewertungen. An der Grenze kann eine Flugbewertung beendet werden und eine unbeantwortete Karte bleibt fällig. Der nächste inkrementelle Block kann je nach Verfügbarkeit Lesevorgänge, Extrakte oder Medien aus der Warteschlange enthalten. Das Lesen und die Wiedergabe werden an der gespeicherten Position der Quelle fortgesetzt. Starten Sie die Podcast- oder Hörbuchwiedergabe über den Player der Sitzung, um absichtliches Zuhören im Hintergrund zu zählen.
+
+Die Sitzungsuhr zählt das sichtbare Lesen und Überprüfen bis zum Erreichen des Inaktivitätsschwellenwerts oder bis zur aktiven sitzungseigenen Wiedergabe. Ausgenommen sind Pausen, Pausen, Leerlaufzeiten und Ruhepausen des Systems. Die aktive Lernzeit wird auch über eigenständige Lernoberflächen hinweg verfolgt – einschließlich Dokumentenlesern, Video-, Podcast- und Hörbuch-Playern (mit 2-facher Videowiedergabeabdeckung und Unterstützung für Hintergrundaudio), Focus Timer und Auszugs- oder Lernkartenerstellung – und einheitlichen Lernereignissen zugeordnet werden, ohne dass Bewertungen im Rahmen einer geführten Sitzung doppelt gezählt werden. Verwenden Sie die kompakten Sitzungssteuerelemente auf anderen Registerkarten, um anstehende Arbeiten anzuhalten, zurückzukehren oder zu überprüfen.
+
+Jede geführte Sitzung wird während der Ausführung lokal mit SQLite versehen, wodurch der Konfigurations-Snapshot der Sitzung (Voreinstellung, Profil und Zeitrichtlinie) in dem Zustand erhalten bleibt, wie er zum Zeitpunkt des Sitzungsstarts vorhanden war. Wenn die App unerwartet geschlossen wird, erkennt das Dashboard die unterbrochene Sitzung und bietet an, sie fortzusetzen, ohne zuvor aufgezeichnete Aktivitäten doppelt zu zählen. Wenn eine Sitzung endet, werden in der Abschlusszusammenfassung die gesamte aktive Lernzeit, die Pausendauer, die Anzahl der abgeschlossenen Aktivitäten, die überprüften Karten und die Ergebnisse pro Aktivität (z. B. *Abgeschlossenes Material*, *Erreichte Aktivitätszeit*, *Erreichte Sitzungszeit*, *Vom Lernenden beendet* oder *Übersprungen*) sowie die Aktionen **Sitzungsdetails anzeigen** und **Analysen anzeigen** angezeigt. Durch das Verwerfen der Zusammenfassung wird die Sitzung niemals aus Ihrem Verlauf gelöscht.
+
+Die Standarddauer, Inaktivität und den Zeitpunkt pro Profil finden Sie unter **Einstellungen → Lernen → Geführte Lernsitzungen**. Verwenden Sie **Warum wird mir das angezeigt?** im Dashboard, um die lokale Empfehlung zu überprüfen. Lernziele und KI-Anbieter sind optional.
 
 ### Ersteinrichtung
 
@@ -425,7 +429,7 @@ Teile eines Bildes ausblenden (Diagramme, Diagramme)
 
 **Manuelle Erstellung:** Bewegen Sie den Mauszeiger über ein Bild in einem beliebigen Dokument und klicken Sie auf **Bildverdeckungskarte erstellen**, um den Verdeckungseditor zu öffnen. Zeichnen Sie einen Bereich, indem Sie über das Bild ziehen, verschieben Sie ihn dann durch Ziehen innerhalb des Bereichs, ändern Sie seine Größe über die Eckgriffe, beschriften Sie ihn im Bereichsbereich neu oder löschen Sie ihn (Schaltfläche oder Entf-Taste). Sie müssen mindestens eine Region zum Speichern haben – andernfalls wird das Speichern abgelehnt.
 
-**KI-Vorschläge sind korrigierbar:** Wenn die KI Okklusionsbereiche vorschlägt, wird der Editor mit diesen vorab ausgefüllt geöffnet. Passen Sie Regionen vor dem Speichern an, fügen Sie sie hinzu oder löschen Sie sie. Wenn das Modell unbrauchbare Bereiche zurückgibt, werden diese an das Bild geklammert und der Editor wird geöffnet, sodass Sie sie manuell zeichnen können – eine Karte mit null nutzbaren Bereichen wird niemals stillschweigend gespeichert.
+**KI-Vorschläge sind korrigierbar:** Wenn die KI Okklusionsregionen vorschlägt, wird der Editor mit diesen vorausgefüllt geöffnet. Passen Sie Regionen vor dem Speichern an, fügen Sie sie hinzu oder löschen Sie sie. Wenn das Modell unbrauchbare Bereiche zurückgibt, werden diese an das Bild geklammert und der Editor wird geöffnet, sodass Sie sie manuell zeichnen können – eine Karte mit null nutzbaren Bereichen wird niemals stillschweigend gespeichert.
 
 ### Karten erstellen
 
@@ -564,7 +568,7 @@ Jede Schaltfläche zeigt das **nächste Überprüfungsdatum** an – dies ist di
 **Wiederherstellungsaktionen (Überprüfungswarteschlangen-Inspektor):**
 Verwenden Sie diese, wenn der Zeitplan eines Lernelements eine schnelle Änderung erfordert:
 
-- **Intervalle komprimieren**: Die nächste Überprüfung näher heranziehen (kürzeres Intervall).
+- **Intervalle komprimieren**: Die nächste Überprüfung näher bringen (kürzeres Intervall).
 - **Intelligent neu planen**: Verschieben Sie den Artikel auf „Jetzt fällig“.
 - **Downgrade-Häufigkeit**: Die nächste Bewertung wird verschoben (längeres Intervall).
 
@@ -737,7 +741,7 @@ Wenn Sie verstehen, wie die Warteschlange Artikel anordnet und warum sich Positi
 
 1. **FSRS-Planung und dynamische Prioritätsbewertung**:
    - Die Position jedes Elements wird anhand seiner FSRS-Speicherparameter (Fälligkeitsdatum, Intervall, Stabilität, Stabilität schnell, Abrufbarkeitsverfall) in Kombination mit Ihrer ausgewählten Smart Queue-Strategie oder der Voreinstellung für das adaptive Ranking (*Retention maximieren*, *Aggressives Aufholen*, *Zeit minimieren*, *Exploratorisch*, *Deep Work Sprint*, *Müde/mobiles Pendeln*, *Ruthless Triage* oder *Balanced Discovery*) berechnet. Für Dokumente stammen diese Parameter aus dem *Engaging* FSRS-7-Scheduler, der unter [Dokumentleseplan](#document-reading-schedule-incremental-reading) beschrieben wird – also ja, FSRS-Speicherwerte gelten sowohl für Dokumente als auch für Karten. Der einzige Unterschied besteht darin, dass die FSRS-Überprüfungen eines Dokuments separat verfolgt werden und den Lernkartenplaner nicht trainieren. Ausführliche Informationen finden Sie unten unter [Smart Queues & Adaptive Ranking (DAQE)](#smart-queues--adaptive-ranking-daqe).
-   - Wenn Sie Überprüfungen abschließen, Elemente verschieben oder Notizen machen, werden die Speicherparameter aktualisiert und die Elemente werden automatisch neu eingestuft, wenn sie in die Warteschlange zurückkehren.
+   - Wenn Sie Überprüfungen abschließen, Elemente verschieben oder Notizen machen, werden die Speicherparameter aktualisiert und die Elemente werden bei der Rückkehr in die Warteschlange automatisch neu eingestuft.
 
 2. **Gewichtete Auswahl-Randomisierung**:
    - Die Überprüfungs-Engine wendet beim Abrufen von Elementen aus dem Backend einen subtilen Algorithmus mit gewichtetem Abfall an (standardmäßig „Zufälligkeit = 0,3“). Dadurch bleiben Elemente mit ähnlichen Prioritäten ganz oben, während gleichzeitig eine leichte Abwechslung eingeführt wird, um eine Ermüdung der Warteschlange zu vermeiden.
@@ -766,8 +770,8 @@ Die neuronale Überprüfung ist ein optionaler, explorativer Modus, der vom Konz
 Engere Verbindungen – ein direktes Kind, ein nahezu identisches Dokument, ein gemeinsam genutztes Tag – tauchen früher in der Warteschlange auf. Wenn die erste Welle weniger als zwanzig Elemente hervorbringt, dehnt sich die Aktivierung nach außen über die Nachbarn der neu erreichten Elemente aus, bis die Warteschlange voll ist oder nichts weiter erreichbar ist.
 
 **Tipps:**
-- Markieren Sie Elemente, die Sie gemeinsam erkunden möchten – das Tag wird zu einem Konzept, dem eine neuronale Überprüfung durch die Gruppe folgt.
-- Indizieren Sie Ihre Sammlung, um die semantische Entdeckung freizuschalten; Ohne sie beruht die neuronale Überprüfung ausschließlich auf der Baumstruktur und den Tags.
+- Markieren Sie Elemente, die Sie gemeinsam erkunden möchten – das Tag wird zu einem Konzept, auf das eine neuronale Überprüfung durch die Gruppe folgt.
+- Indizieren Sie Ihre Sammlung, um die semantische Entdeckung freizuschalten; Ohne sie basiert die neuronale Überprüfung allein auf der Baumstruktur und den Tags.
 - Die neuronale Überprüfung ist in Bezug auf Ihre normale Warteschlange schreibgeschützt. Benutzen Sie es frei; Es ändert sich nichts an Ihrer Prioritätsbestellung oder den Fälligkeitsterminen.
 
 
@@ -870,7 +874,7 @@ Presets sind vorkonfigurierte Vektoren der sechs Regler. Sie können die Voreins
 - **Rücksichtslose Triage**: Beschneiden „0,60“, Erinnerungsdringlichkeit „0,40“. Bringt vermiedene und verschobene Elemente in den Vordergrund und erzwingt eine klare Entscheidung: behalten, in kleinere Auszüge aufteilen oder löschen.
 - **Ausgewogene Entdeckung**: Erinnerungsdringlichkeit „0,35“, Zielrelevanz „0,25“, Themenvielfalt „0,25“, Beschneiden „0,15“, Energieziel „3“. Eine ausgewogene Vorgabe, die Bindung, Ziele und Vielfalt in Einklang bringt.
 
-*Ehrlichkeit der Namensnennung*: Die Benutzeroberfläche zeigt den Preset-Namen nur an, wenn Ihre Regler genau mit seiner Definition übereinstimmen. Wenn Sie einen Schieberegler bewegen, wechselt das Abzeichen sanft, um benutzerdefinierte Einstellungen anzuzeigen.
+*Ehrlichkeit der Namensnennung*: Die Benutzeroberfläche zeigt den voreingestellten Namen nur an, wenn Ihre Regler genau mit seiner Definition übereinstimmen. Wenn Sie einen Schieberegler bewegen, wechselt das Abzeichen sanft, um benutzerdefinierte Einstellungen anzuzeigen.
 
 ---
 
@@ -1043,7 +1047,7 @@ Verwenden Sie Plethora, um eine Sprache zu lernen, während Sie lesen, ansehen u
 2. Öffnen Sie die Registerkarte **Sprachenlernen** und erstellen Sie ein **Sprachprofil**: Wählen Sie Ihre Zielsprache, Ihre Basissprache und eine geschätzte Kompetenz.
 3. Konfigurieren Sie einen KI-Anbieter in den Einstellungen (Cloud oder lokal) – die Tutor-, Übersetzungs- und Schreibmodi benötigen einen. Sprachmodi (Shadowing, Diktat, Aussprache) benötigen zusätzlich einen Spracherkennungsanbieter (z. B. Groq) und eine Mikrofonberechtigung.
 
-Profile steuern alles unten: Der KI-Lehrer passt sich Ihrem Wortschatz an und der Wörterbuch-Einblick verfolgt Ihren Wissensstand pro Wort.
+Profile steuern alles unten: Der KI-Lehrer passt sich an Ihren Wortschatz an und Dictionary Peek verfolgt Ihren Wissensstand pro Wort.
 
 ### Wörterbuch-Einblick
 
@@ -1094,7 +1098,7 @@ Sprachentwürfe kommen in Flashcard Studio aus **Memorize** (Wörterbuch-Einblic
 Studienpläne gehen Hand in Hand mit dem Sprachenlernen:
 
 1. Verknüpfen Sie beim Erstellen oder Bearbeiten eines Plans ein **Sprachprofil** (und legen Sie optional eine Zielkompetenz und einen Sprachschwerpunkt fest).
-2. Öffnen Sie den Plan und suchen Sie nach dem Bereich **Nachweise für Lernende**. Es vergleicht die Ziele des Plans mit Ihren tatsächlichen Lerndaten und empfiehlt die nächsten Schritte:
+2. Öffnen Sie den Plan und suchen Sie nach dem Bereich **Lernendevidenz**. Es vergleicht die Ziele des Plans mit Ihren tatsächlichen Lerndaten und empfiehlt die nächsten Schritte:
    - **Vokabularabdeckung** – wenn sich die Begriffe eines Ziels kaum mit Ihrem bekannten Vokabular überschneiden.
    - **Übungsauffrischung** – wenn Sie in den letzten zwei Wochen nur wenige akzeptierte Übungsversuche hatten.
    - **Flashcard-Mining** – wenn Ihre sprachgebundene Flashcard-Sammlung noch klein ist.
@@ -1150,48 +1154,51 @@ Nachdem Sie eine Leseaufgabe abgeschlossen haben, klicken Sie auf **Lesung beend
 
 ### Dashboard-Übersicht
 
-Das Analytics-Dashboard bietet umfassende Einblicke:
+Die Registerkarte **Analytics** vereint geführte Lernsitzungen, Wiederholungsprüfungen in Abständen, inkrementelles Lesen, Medienwiedergabe, Focus-Timer-Sitzungen und Lernpläne in einem einzigen lokal ausgerichteten Analysearbeitsbereich. Verwenden Sie die obere Filterleiste, um zwischen sieben Abschnitten zu wechseln – **Übersicht**, **Lernsitzungen**, **Erinnerung und Rezensionen**, **Lesen und Medien**, **Studienpläne** und **Gewohnheiten und Ziele** sowie **Einblicke ins Lernen** – und jede Ansicht nach voreingestelltem Datum aufzuteilen (**Heute**, **Gestern**, **Letzte 7 Tage**, **Letzte 30 Tage**, **Letzte 90 Tage**, **Dieses Jahr**, **Alle Zeiten** oder **Benutzerdefiniert**).
 
 **Heutige Horizont- und Studienpläne-Brücke:**
 - **Top-Down-Meilensteine**: Zeigt aktive Studienpläne, bevorstehende Lehrplanthemen und ausstehende Beurteilungen mit einem 1-Klick-Starter für **Lebenslauf-Meilensteine** an.
 - **Bottom-Up Organic Discovery**: Zeigt fällige FSRS-Bewertungen und Auszüge mit hoher Priorität mit einem 1-Klick-Launcher **Warteschlangensitzung starten** an.
 - **Schwache Konzepte in die Warteschlange einfügen**: Klicken Sie auf einer beliebigen Wissenslückenkarte auf **Schwache Konzepte in die Warteschlange einfügen**, um einen Auszug mit hoher Dringlichkeit („Priorität 8“) und eine verknüpfte Karteikarte aus der zugrunde liegenden Quellpassage zu erzeugen.
 
-**Wichtige Kennzahlen:**
+**Wichtige Kennzahlen und Kennzahlenherkunft:**
+- **Aktive Lernzeit**: Monotone, überlappende aktive Lerndauer über geführte Sitzungen und eigenständige Oberflächen hinweg (ohne Leerlaufzeit, Pausen und Schlaflücken)
 - **Heute fällige Karten**: Nummer wartet auf Überprüfung
 - **Gesamtkarten**: Alle Karten im System
-- **Retentionsrate**: Erinnerungsrate in Prozent
+- **Rückruf-/Retentionsrate**: Erinnerungsrate (wenn im ausgewählten Bereich keine bewerteten Bewertungen vorhanden sind, zeigt Plethora *Nicht verfügbar* an, anstatt „0 %“ zu erfinden)
 - **Studiensträhne**: Aufeinanderfolgende Aktivitätstage
 - **Gelernte Karten**: Gesamtzahl der erstellten Karten
 
-### Aktivitätsdiagramme
+### Lernsitzungen und Geschichte
 
-**30-Tage-Aktivität:**
-- Balkendiagramm mit Bewertungen pro Tag
-- Farbcodiert nach Bewertung (Wieder/Schwer/Gut/Einfach)
-- Identifizieren Sie Muster in Ihren Lerngewohnheiten
+Im Abschnitt **Lernsitzungen** wird ein dauerhafter, durchsuchbarer Verlauf Ihrer geführten Lernsitzungen gespeichert:
 
-**Lernkurve:**
-- Liniendiagramm, das die Gesamtzahl der Karten im Zeitverlauf zeigt
-- Verfolgen Sie das Wachstum Ihrer Wissensdatenbank
+- **Sitzungsliste und Filterung**: Filtern Sie historische Sitzungen nach Datumsbereich, Voreinstellung, Lebenszyklusstatus (abgeschlossen, vorzeitig beendet, unterbrochen oder beendet) oder Suchabfrage.
+- **Aufschlüsselung der Sitzungsdetails**: Klicken Sie auf eine beliebige Sitzung (oder wählen Sie **Sitzungsdetails anzeigen** aus einer Zusammenfassung des Sitzungsabschlusses), um geplante vs. aktive, pausierte und Pausendauern, die eingefrorene Voreinstellung und den Snapshot der Timing-Richtlinien, Abschlussgründe und Fortschritt pro Aktivität, direkte Links zu zugrunde liegenden Dokumenten oder Decks sowie einen Vergleich mit Ihren historischen Sitzungen zu überprüfen.
 
-### Statistik
+### Aktivitätsdiagramme und Lesen/Medien
+
+**Übersicht und Aktivitätsdiagramme:**
+- **30-Tage-Aktivitäts- und Bewertungs-Heatmap**: Balkendiagramm und Kalender-Heatmap mit täglichen Bewertungen und aktiver Lernzeit, farbcodiert nach Bewertung (Wieder/Schwer/Gut/Einfach)
+- **Lernkurve**: Liniendiagramm, das die Gesamtzahl der Karten und das Wachstum der Wissensdatenbank im Laufe der Zeit zeigt
+- **Lesen und Medien**: Fasst die aktive Zeit und den Fertigstellungsfortschritt für Dokumente, Auszüge, Videoplayer, Podcasts, Hörbücher und Focus Timer-Sitzungen zusammen
+- **Studienpläne**: Verfolgt den Abschluss von Lehrplanmeilensteinen, Bewertungsergebnisse und den Fortschritt des geführten Lesens
+
+### Speicher- und Rezensionsstatistik
 
 **Bewertungsstatistiken:**
-- Gesamtzahl der abgeschlossenen Bewertungen
-- Durchschnittliche Bewertungsverteilung
-- Bewertungen pro Tag/Woche/Monat
+- Gesamtzahl der abgeschlossenen Bewertungen und Verteilung der Bewertungen (Wieder / Schwer / Gut / Leicht)
+- Bewertungen pro Tag, Woche oder Monat
+- Deduplizierte Abrechnung: Bewertungen, die im Rahmen einer geführten Sitzung abgeschlossen wurden, werden sowohl für die Zusammenfassung dieser Sitzung als auch für Ihren gesamten Bewertungsverlauf ohne Doppelzählung berücksichtigt
 
 **Kartenstatistiken:**
-- Gesamtzahl der Karten nach Kategorie
-- Karten nach Typ (Lernkarte, Lückentext usw.)
-- Neue vs. ausgereifte Karten
+- Gesamtzahl der Karten nach Kategorie und Typ (Lernkarte, Lückentext, Fragen und Antworten, Bildverdeckung)
+- Neue vs. ausgereifte Karten, Knowledge Health und das **Leech Dashboard**
 
-**Algorithmusmetriken (FSRS/SM-18):**
-- Durchschnittliche Stabilität
-- Durchschnittlicher Schwierigkeitsgrad
-- Voraussichtliche Aufbewahrung
-- Speicherleistung
+**Scheduler-fähige Algorithmusmetriken (FSRS / SM-20):**
+- Durchschnittliche Stabilität und Schwierigkeit
+- Vorhergesagte Abrufbarkeits- und Vergessenskurve
+- **Prognosesimulator**: Arbeitsaufwand für die bevorstehende Überprüfung des Projekts
 
 ### Kategorieaufschlüsselung
 
@@ -1202,32 +1209,32 @@ Leistung nach Themenbereich anzeigen:
 - Aktivitätsniveau pro Kategorie
 - Identifizieren Sie Stärken/Schwächen
 
-### Tore und Erfolge
+### Gewohnheiten, Ziele und Erfolge
 
-**Ziele setzen:**
-1. Klicken Sie auf **Analysen** → **Ziele**
-2. Legen Sie tägliche/wöchentliche Ziele fest:
-   - Karten zum Überprüfen
-   - Karten zum Erstellen
-   - Lernzeit
-3. Verfolgen Sie den Fortschritt mithilfe visueller Indikatoren
+**Versionierte Ziele festlegen:**
+1. Öffnen Sie **Analytics** → **Gewohnheiten und Ziele**
+2. Legen Sie tägliche/wöchentliche Ziele für zu überprüfende Karten, aktive Lernminuten oder abgeschlossene Sitzungen fest
+3. Bei der historischen Zielerreichung wird die zu jedem vergangenen Datum aktive Zielversion berücksichtigt, sodass die Änderung eines Ziels heute die frühere Einhaltung nicht neu schreibt
+4. Verfolgen Sie Fortschrittsindikatoren und Konsistenzstreifen
 
 **Studienstränge:**
-- Aufeinanderfolgende Tage mit Aktivität
-- Aktueller Streak wird auf dem Dashboard angezeigt
-- Halten Sie Motivationssträhne aufrecht
+- Aufeinanderfolgende Tage mit qualifizierender Lernaktivität
+- Aktuelle und längste Streaks werden auf dem Dashboard angezeigt
 
-### Statistiken exportieren
+### Personalisierte Lerneinblicke
 
-Exportieren Sie Ihre Daten zur Analyse:
+Der Abschnitt **Learning Insights** generiert offline deterministische Beobachtungen aus Ihrem lokalen Lernverlauf, ohne Daten an externe Server zu senden:
 
-1. Klicken Sie auf **Analysen** → **Exportieren**
-2. Format wählen:
-   - **CSV**: Tabellenkalkulationskompatibel
-   - **JSON**: Für benutzerdefinierte Analysen
-   - **PDF**: Druckbarer Bericht
-3. Wählen Sie den Datumsbereich aus
-4. Beziehen Sie Kennzahlen ein (Bewertungen, Karten, Kundenbindung)
+- **Sechs umschaltbare Kategorien**: Filtern Sie Erkenntnisse nach **Fortschritt**, **Gedächtnis**, **Gewohnheiten**, **Gleichgewicht**, **Studienpläne** und **Ziele**.
+- **Stichprobengröße und Validitäts-Gating**: Einblicke zeigen Konfidenzniveaus und Stichprobenzahlen an („n=...“) und werden automatisch unterdrückt, wenn der Verlauf zu klein ist (z. B. weniger als 5 geführte Sitzungen oder 20 bewertete Bewertungen), um irreführende Schlussfolgerungen zu vermeiden.
+- **Verwerfen und Einstellungen**: Einzelne Einblicke verwerfen oder ganze Kategorien jederzeit deaktivieren. (Optionale Schlaf- und zirkadiane Korrelationen bleiben im separaten Health Vault unter **Schlaf-Tracking und Lerneinblicke** isoliert.)
+
+### Dateneigentum, Export und Datenschutz
+
+Alle Lernanalysen werden lokal und offline ausgeführt. Über **Analytics** → **Übersicht** (**Dateneigentum, Export und Datenschutz**) oder **Analytics** → **Exportieren** können Sie:
+
+1. **JSON exportieren** oder **CSV exportieren**: Laden Sie ein vollständiges Analysepaket für den aktiven Datumsbereich und die Filter herunter (oder exportieren Sie druckbare zusammenfassende **PDF**-Berichte).
+2. **Sitzungsverlauf löschen**: Löschen Sie gespeicherte Aufzeichnungen geführter Sitzungen und aktiver Zeitintervalle, ohne dass sich dies auf Ihre „review_results“ oder Ihren Planerstatus auswirkt.
 
 ---
 
@@ -1242,7 +1249,7 @@ Inspiriert von Dr. Piotr Woźniaks klassischem SleepChart in SuperMemo modernisi
 Das **Schlafdiagramm** visualisiert Ihren Schlaf- und Lernverlauf auf einer einheitlichen, mehrmonatigen interaktiven Zeitleiste:
 
 - **Biologische Verankerung des Aufwachdatums**: Schlafepisoden sind am biologischen Aufwachdatum (Zeitzone und Sommerzeit-sicher) verankert, wodurch sichergestellt wird, dass der Nachtschlaf und die Mittagsschläfchen dem richtigen kognitiven Tag zugeordnet werden.
-- **Schlafphasen und Nickerchen**: Zeigt detaillierte Schlafphasen (Tiefschlaf, REM-Schlaf, Leichtschlaf und Wachzustand) sowie Nickerchen am Tag und Schlafunterbrechungen an.
+- **Schlafstadien und Nickerchen**: Zeigt detaillierte Schlafstadien (Tiefschlaf, REM-Schlaf, Leichtschlaf und Wachschlaf) sowie Nickerchen am Tag und Schlafunterbrechungen an.
 - **Überlagerungen von Lernsitzungen**: Überlagert Sitzungen zur Durchsicht von Lernkarten, Lesesitzungen und Bewertungsversuche direkt auf der Zeitleiste und zeigt genau an, wann Sie im Verhältnis zu Ihren Schlafblockaden und Ihrer zirkadianen Phase gelernt haben.
 - **Datumsprüfung und Konfliktlösung**: Klicken Sie auf einen beliebigen Tag, um detaillierte Messwerte, Schlafphasenaufschlüsselung, Quellenherkunft und etwaige Diskrepanzen zwischen mehreren Geräten zu prüfen.
 
@@ -1505,7 +1512,7 @@ Plethora bietet ein vollständiges Sicherungs- und Wiederherstellungssystem zum 
 5. Wählen Sie aus, ob Dokumentdateien einbezogen werden sollen:
    - **Nur Metadaten**: Kleinere Datei (~KB-MB), Dateien separat erneut importieren
    - **Dateien einschließen**: Größere Datei (~MB-GB), vollständige eigenständige Sicherung
-6. Klicken Sie auf **Backup exportieren** und speichern Sie die „.incrementum“-Datei
+6. Klicken Sie auf **Backup exportieren** und speichern Sie die Datei „.incrementum“.
 
 **Dateiformat:**
 - Erweiterung: `.incrementum`
@@ -1713,7 +1720,7 @@ Geben Sie im Assistenten (oder in Flashcard Studio) „#“ ein, um einen Teil e
 Verwalten Sie tragbare Verbindungen, Datenquellenpriorität und lokalen Tresorspeicher:
 
 1. Navigieren Sie zu **Einstellungen → Integrationen → Gesundheit & Wearables**.
-2. **Local Health Vault**: Überprüfen Sie die Datenbankspeichergröße, die Datensatzanzahl und das Datum der letzten Optimierung.
+2. **Local Health Vault**: Überprüfen Sie die Speichergröße der Datenbank, die Anzahl der Datensätze und das Datum der letzten Optimierung.
 3. **Anbieter verbinden**: Verbinden Sie unterstützte native Plattformen (Apple HealthKit auf iOS, Health Connect auf Android) oder Cloud-Anbieter (Oura, WHOOP, Google Health).
 4. **Quellenpriorität**: Ordnen Sie die Prioritätsreihenfolge Ihrer angeschlossenen Quellen an, um zu steuern, welcher Anbieter Vorrang hat, wenn überlappende Schlafdaten aufgezeichnet werden.
 5. **Datenübertragung**: Lokale Gesundheitsdateien importieren oder passwortverschlüsselte „.plethora-health.enc“-Backups exportieren.
@@ -1889,9 +1896,9 @@ Wenn **On-Device AI bevorzugen** aktiviert ist, versucht Plethora zuerst System 
 
 **Lokale Modelle (Ollama):**
 - **Kontextfenster** ist die Laufzeit-KV-Cache-Größe, die als „num_ctx“ gesendet wird (wie viel Eingabeaufforderung + Antwort passen). Beginnen Sie bei 8.000–16.000 Uhr; Höhere Werte verbrauchen mehr GPU/RAM.
-- **Max. Antwort-Tokens** ist eine separate Obergrenze für die generierte Länge („num_predict“). Es ist nicht das Kontextfenster.
+- **Max. Antworttokens** ist eine separate Obergrenze für die generierte Länge („num_predict“). Es ist nicht das Kontextfenster.
 - Die automatische Auflösung erfolgt auf einen praktischen Wert zwischen 4K und 16K – niemals auf das theoretische Maximum des Modells.
-- Cloud-Anbieter verwenden immer noch nur die Einstellung „max-response“ für die Ausgabelänge.
+- Cloud-Anbieter verwenden weiterhin nur die Einstellung „max-response“ für die Ausgabelänge.
 
 ---
 
@@ -1978,7 +1985,7 @@ Die meisten Newsletter-Plattformen veröffentlichen RSS-Feeds:
 | Plattform | RSS-Feed-Muster | Beispiel |
 |----------|----|---------|
 | Unterstapel | `https://[author].substack.com/feed` | `https://stratechery.substack.com/feed` |
-| Bienenhiiv | `https://[newsletter].beehiiv.com/feed` | `https://banklesshq.beehiiv.com/feed` |
+| Beehiiv | `https://[newsletter].beehiiv.com/feed` | `https://banklesshq.beehiiv.com/feed` |
 | Geist | `https://[blog].ghost.io/rss/` | `https://blog.ghost.io/rss/` |
 | Knopfleiste | `https://buttondown.email/[name]/feed` | `https://buttondown.email/newsletter/feed` |
 
@@ -1986,7 +1993,7 @@ Die meisten Newsletter-Plattformen veröffentlichen RSS-Feeds:
 - Substack (die meisten Newsletter)
 - Beehiiv
 - Geisterblogs
-- Knopfleiste
+- Buttondown
 - ConvertKit
 - Revue
 - Mittlere Veröffentlichungen
@@ -1995,7 +2002,7 @@ Die meisten Newsletter-Plattformen veröffentlichen RSS-Feeds:
 **Newsletter-Abonnements importieren/exportieren:**
 - **OPML-Import**: Import aus anderen RSS-Readern
 - **OPML-Export**: Sichern Sie Ihre Newsletter-Abonnements
-- Teilen Sie Abonnements zwischen Geräten
+- Share subscriptions between devices
 
 #### Feed-Management
 
@@ -2007,7 +2014,7 @@ Die meisten Newsletter-Plattformen veröffentlichen RSS-Feeds:
 
 **Feed-Funktionen:**
 - Automatische Umfrage für neue Artikel
-- Artikel als Dokumente importieren
+- Import articles as documents
 - Wichtige Punkte automatisch extrahieren
 - Erstellen Sie Karten aus Feeds
 
@@ -2023,7 +2030,7 @@ Die meisten Newsletter-Plattformen veröffentlichen RSS-Feeds:
 1. YouTube-URL kopieren
 2. Als Dokument importieren
 3. Plethora ruft ab:
-   - Video-Metadaten
+   - Video metadata
    - Transkript (falls vorhanden)
    - Kapitelinformationen
    - Kommentare (optional)
@@ -2034,7 +2041,7 @@ Die meisten Newsletter-Plattformen veröffentlichen RSS-Feeds:
 - Transkript mit Video synchronisieren
 - Erstellen Sie Karten mit Zeitstempeln
 
-**Videofunktionen-Panel:**
+**Video Features Panel:**
 - Öffnen Sie die Schaltfläche **Panels** im Video-Viewer
 - Registerkarten für Lesezeichen, Kapitel, Transkript
 - Lesezeichen speichern Zeitstempel für schnelle Sprünge
@@ -2043,7 +2050,7 @@ Die meisten Newsletter-Plattformen veröffentlichen RSS-Feeds:
 **Videoauszüge:**
 1. Öffnen Sie **Panels** → **Video-Extrakte**
 2. Klicken Sie auf **Neu**
-3. Legen Sie Anfang/Ende, einen Titel und optionalen Transkripttext fest
+3. Set start/end, a title, and optional transcript text
 4. Wählen Sie **Zur Überprüfungswarteschlange hinzufügen**, um den Clip sofort in Frage zu stellen, oder wählen Sie aus
    **Beginnen Sie mit der Überprüfung an einem späteren Datum**, um den Artikel bis dahin nicht in der Warteschlange zu haben
 5. Speichern Sie, um einen wiederverwendbaren Clip zu erstellen
@@ -2059,8 +2066,8 @@ Clip sofort förderfähig.
 **SponsorBlock-Integration:**
 - Überspringt automatisch gesponserte Segmente in YouTube-Videos, lokalen Videos und Hörbüchern.
   Verwendung von von der Community übermittelten Daten von sponsor.ajay.app
-- Standardmäßig aktiviert; Für ein übersprungenes Segment wird eine Benachrichtigung mit dem Namen seiner Kategorie angezeigt.
-  mit einem **Rückgängigmachen**, das zum Anfang des Segments zurückkehrt
+- On by default; Für ein übersprungenes Segment wird eine Benachrichtigung mit dem Namen seiner Kategorie angezeigt.
+  with an **Undo** that returns to the start of the segment
 
 **SponsorBlock konfigurieren:** [Einstellungen] → [Integrationen] → **SponsorBlock**
 - **SponsorBlock aktivieren** – wenn diese Option deaktiviert ist, werden überhaupt keine Segmentdaten angefordert und
@@ -2561,7 +2568,7 @@ Die Funktion **Vorschauintervall** zeigt Ihnen genau an, wann jede Karte für al
 2. **Binärpfad prüfen**: Legen Sie den Ollama-Binärpfad fest, wenn er nicht am Standardspeicherort ist
 3. **Linux-Berechtigungen**: Möglicherweise benötigen Sie „sudo“, um den Ollama-Dienst zu installieren oder auszuführen
 
-#### Windows: „Die Anwendung konnte nicht gestartet werden, weil ihre Parallelkonfiguration falsch ist“
+#### Windows: „Die Anwendung konnte nicht gestartet werden, weil ihre Parallelkonfiguration falsch ist.“
 
 **Symptome:** Unter Windows öffnet „plethora-tauri.exe“ (oder „pdf-reflow-diag.exe“) nie ein Fenster. Stattdessen erhalten Sie ein Dialogfeld, das besagt, dass die Side-by-Side-Konfiguration der Anwendung falsch ist, und „sxstrace.exe“ vorschlägt. Es wird nichts in die eigenen Protokolle von Plethora geschrieben, da der Prozess gestoppt wird, **bevor Anwendungscode ausgeführt wird**.
 
@@ -2588,7 +2595,7 @@ Get-WinEvent -LogName Application -MaxEvents 300 |
    mt.exe -inputresource:"C:\Path\To\plethora-tauri.exe";#1 -out:%TEMP%\plethora.manifest
    „
    Ein fehlerfreies Manifest enthält ein einzelnes, leeres „<msix ... />“-Element mit den Attributen „packageName“, „publisher“ und „applicationId“.
-3. **Installieren** Sie Microsoft Visual C++ Redistributable nicht neu, führen Sie „sfc /scannow“ nicht aus und registrieren Sie DLLs nicht neu. Der Fehler tritt auf, bevor eine DLL geladen wird, und die einzige Abhängigkeit des Manifests ist die Microsoft Common Controls-Assembly, die Teil von Windows ist. Diese Schritte können das Ergebnis nicht ändern und der Fehlertext weist nicht darauf hin.
+3. **Installieren Sie nicht** Microsoft Visual C++ Redistributable neu, führen Sie „sfc /scannow“ aus und registrieren Sie DLLs nicht neu. Der Fehler tritt auf, bevor eine DLL geladen wird, und die einzige Abhängigkeit des Manifests ist die Microsoft Common Controls-Assembly, die Teil von Windows ist. Diese Schritte können das Ergebnis nicht ändern und der Fehlertext weist nicht darauf hin.
 
 **Hinweise:**
 - Die Paketidentität (Windows AI-Funktionen) wird nur verfügbar, wenn das mit dem Installationsprogramm gelieferte Identitätspaket registriert werden kann. Dazu muss es mit einem Zertifikat signiert sein, dem Ihr Computer bereits vertraut. Wenn es nicht registriert werden kann, läuft Plethora normal und nur die identitätsabhängigen Windows-KI-Funktionen bleiben ausgeschaltet – Einstellungen → KI auf dem Gerät zeigt den Grund an.
