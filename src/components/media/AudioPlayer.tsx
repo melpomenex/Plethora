@@ -1,4 +1,7 @@
 import { useRef, useState, useEffect } from "react";
+import { useActiveLearningSpan } from "../../lib/learning-runtime/useActiveLearningSpan";
+import { emitLearningEvent } from "../../lib/learning-events/learningEventBus";
+import { useLearningSessionStore } from "../../stores/learningSessionStore";
 import {
   List,
   Pause,
@@ -56,6 +59,25 @@ export function AudioPlayer({
   const [showPlaylist, setShowPlaylist] = useState(false);
 
   const currentTrack = playlist ? playlist[currentTrackIndex] : { src, title, artist };
+  const trackSrc = currentTrack?.src ?? src;
+  const learningSpan = useActiveLearningSpan(
+    {
+      modality: "podcast",
+      surface: "podcast_player",
+      entityKind: "media_item",
+      entityId: trackSrc,
+      allowBackground: true,
+    },
+    Boolean(trackSrc),
+  );
+
+  useEffect(() => {
+    learningSpan.setPaused(!isPlaying);
+  }, [isPlaying]);
+
+  useEffect(() => {
+    learningSpan.setPlaybackRate(playbackRate);
+  }, [playbackRate]);
 
   // Visualizer
   const [audioContext, setAudioContext] = useState<AudioContext | null>(null);
@@ -342,6 +364,20 @@ export function AudioPlayer({
   };
 
   const handleEnded = () => {
+    const sessionId = useLearningSessionStore.getState().activeSession?.id ?? null;
+    try {
+      emitLearningEvent({
+        idempotencyKey: `media_completed:audio:${trackSrc}:${Math.floor(Date.now() / 1000)}`,
+        eventType: "media_completed",
+        surface: "podcast_player",
+        sessionId,
+        entityKind: "media_item",
+        entityId: trackSrc,
+        payload: { durationSeconds: duration, title: currentTrack?.title },
+      });
+    } catch {
+      // ignore event boundary errors
+    }
     onEnded?.();
     if (repeatMode === "one") {
       if (audioRef.current) {

@@ -175,6 +175,24 @@ export async function createExtract(input: CreateExtractInput): Promise<Extract>
   if (normalized.document_id) {
     void patchDocumentExtractCount(normalized.document_id, 1);
   }
+  try {
+    const [{ emitLearningEvent }, { useLearningSessionStore }] = await Promise.all([
+      import("../lib/learning-events/learningEventBus"),
+      import("../stores/learningSessionStore"),
+    ]);
+    emitLearningEvent({
+      idempotencyKey: `extract_created:${normalized.id}`,
+      eventType: "extract_created",
+      surface: "reader",
+      sessionId: useLearningSessionStore.getState().activeSession?.id ?? null,
+      entityKind: "extract",
+      entityId: normalized.id,
+      documentId: normalized.document_id ?? null,
+      payload: { origin: "user" },
+    });
+  } catch {
+    // ignore non-critical event emission errors
+  }
   return normalized;
 }
 

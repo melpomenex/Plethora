@@ -1,5 +1,8 @@
 import { useRef, useState, useEffect } from "react";
 import { useMediaOutput } from "../../hooks/useMediaOutput";
+import { useActiveLearningSpan } from "../../lib/learning-runtime/useActiveLearningSpan";
+import { emitLearningEvent } from "../../lib/learning-events/learningEventBus";
+import { useLearningSessionStore } from "../../stores/learningSessionStore";
 import {
   Camera,
   CornersIn,
@@ -42,6 +45,25 @@ export function VideoPlayer({
   const [isMuted, setIsMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
+
+  const learningSpan = useActiveLearningSpan(
+    {
+      modality: "video",
+      surface: "video_player",
+      entityKind: "media_item",
+      entityId: src,
+      allowBackground: false,
+    },
+    Boolean(src),
+  );
+
+  useEffect(() => {
+    learningSpan.setPaused(!isPlaying);
+  }, [isPlaying]);
+
+  useEffect(() => {
+    learningSpan.setPlaybackRate(playbackRate);
+  }, [playbackRate]);
 
   // UI state
   const [showControls, setShowControls] = useState(true);
@@ -267,7 +289,21 @@ export function VideoPlayer({
         onLoadedMetadata={handleLoadedMetadata}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
-        onEnded={() => setIsPlaying(false)}
+        onEnded={() => {
+          setIsPlaying(false);
+          const sessionId = useLearningSessionStore.getState().activeSession?.id ?? null;
+          void Promise.resolve().then(() =>
+            emitLearningEvent({
+              idempotencyKey: `media_completed:video:${src}:${Math.floor(Date.now() / 1000)}`,
+              eventType: "media_completed",
+              surface: "video_player",
+              sessionId,
+              entityKind: "media_item",
+              entityId: src,
+              payload: { durationSeconds: duration, title },
+            }),
+          ).catch(() => {});
+        }}
         onClick={(e) => e.stopPropagation()}
       />
       {focusError && <p role="alert" className="absolute left-3 right-3 top-3 rounded-md bg-surface-container p-3 text-sm text-error">{focusError}</p>}

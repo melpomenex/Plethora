@@ -1,4 +1,5 @@
 import { useSessionCheckpoint } from "../../lib/learning-runtime/useSessionSurface";
+import { useActiveLearningSpan } from "../../lib/learning-runtime/useActiveLearningSpan";
 import { useResolvedThemeAppearance } from '../../themes/appearanceContext';
 import { paperReaderCss } from '../../themes/paperMaterialCss';
 import { createRetryableLazy } from "../../utils/retryableLazy";
@@ -687,6 +688,16 @@ export function DocumentViewer({
   onRegisterPromoteFlashcard,
   studyJumpRequest,
 }: DocumentViewerProps) {
+  useActiveLearningSpan(
+    {
+      modality: "reading",
+      surface: "reader",
+      entityKind: "document",
+      entityId: documentId,
+      documentId,
+    },
+    Boolean(documentId),
+  );
   const toast = useToast();
   const { t } = useI18n();
   const { theme, themes: availableThemes, previewThemeId } = useTheme();

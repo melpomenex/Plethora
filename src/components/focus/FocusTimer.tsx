@@ -30,6 +30,8 @@ import { DEFAULT_TIMER_CONFIG, type FocusTimerState, type FocusTimerConfig, type
 import { useToast } from '../common/Toast';
 import { t } from '../../lib/i18n';
 import { emitFeedback } from '../../lib/feedback';
+import { emitLearningEvent } from '../../lib/learning-events/learningEventBus';
+import { useLearningSessionStore } from '../../stores/learningSessionStore';
 
 // Format time as MM:SS
 const formatTime = (seconds: number): string => {
@@ -349,6 +351,26 @@ export function FocusTimer() {
       soundHandledExternally: true,
       notification: { title, body: message, data: { url: "/focus" } },
     });
+
+    if (state.phase === 'work') {
+      const sessionId = useLearningSessionStore.getState().activeSession?.id ?? null;
+      try {
+        emitLearningEvent({
+          idempotencyKey: `focus_completed:${state.completed_sessions}:${Math.floor(Date.now() / 1000)}`,
+          eventType: "focus_session_completed",
+          surface: "focus_timer",
+          sessionId,
+          entityKind: "focus_session",
+          entityId: `focus-${state.completed_sessions}`,
+          payload: {
+            durationSeconds: state.total_seconds,
+            completedSessions: state.completed_sessions,
+          },
+        });
+      } catch {
+        // ignore event bus errors
+      }
+    }
   }, [toast]);
 
   const handleStart = async () => {

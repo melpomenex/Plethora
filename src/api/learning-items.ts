@@ -202,6 +202,24 @@ export async function createLearningItem(input: CreateLearningItemInput): Promis
     acceptanceId: input.acceptance_id,
     proposalId: input.proposal_id,
   });
+  try {
+    const [{ emitLearningEvent }, { useLearningSessionStore }] = await Promise.all([
+      import("../lib/learning-events/learningEventBus"),
+      import("../stores/learningSessionStore"),
+    ]);
+    emitLearningEvent({
+      idempotencyKey: `card_created:${item.id}`,
+      eventType: "card_created",
+      surface: "review",
+      sessionId: useLearningSessionStore.getState().activeSession?.id ?? null,
+      entityKind: "learning_item",
+      entityId: item.id,
+      documentId: item.document_id ?? null,
+      payload: { origin: input.proposal_id ? "ai_generated" : "user" },
+    });
+  } catch {
+    // ignore non-critical event emission errors
+  }
   return item;
 }
 

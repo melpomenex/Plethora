@@ -1,4 +1,5 @@
 import { useSessionPlayback } from "../../lib/learning-runtime/useSessionSurface";
+import { useActiveLearningSpan } from "../../lib/learning-runtime/useActiveLearningSpan";
 import { captureSessionAudio } from "../../lib/learning-runtime/sessionMedia";
 import { useTabId as useSessionAudioTabId } from "../common/Tabs/TabContent";
 /**
@@ -351,6 +352,17 @@ function AudiobookViewerSurface({
   const profileKey = useAccountStore((state) => (state.user?.id ? `account:${state.user.id}` : "local"));
   const internalAudioRef = useRef<HTMLAudioElement>(null);
   const reportSessionPlayback = useSessionPlayback(true);
+  useActiveLearningSpan(
+    {
+      modality: episodeId ? "podcast" : "audiobook",
+      surface: episodeId ? "podcast_player" : "audiobook_player",
+      entityKind: "document",
+      entityId: document.id,
+      documentId: document.id,
+      allowBackground: true,
+    },
+    Boolean(document?.id),
+  );
   const audioRef = externalAudioRef ?? internalAudioRef;
   const transcriptRef = useRef<HTMLDivElement>(null);
   const { success: showSuccess, info: showInfo, error: showError } = useToast();
