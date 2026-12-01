@@ -2,6 +2,7 @@
 
 pub mod ai_conversation_repository;
 pub mod ai_provenance_repository;
+pub mod analytics_repository;
 pub mod assessment_blueprint_repository;
 pub mod audio_edition_repository;
 pub mod capture_repository;
@@ -26,6 +27,8 @@ pub mod learning_evidence_repository;
 pub mod learning_goal_repository;
 pub mod learning_item_source;
 pub mod learning_object_source_repository;
+pub mod learning_session_repository;
+pub mod time_accounting_repository;
 pub mod media_compat_repository;
 pub mod migrations;
 pub mod neural_queue_repository;
@@ -46,6 +49,10 @@ pub mod study_reading_repository;
 pub mod study_trail_repository;
 pub mod video_extract_repository;
 
+pub use analytics_repository::{
+    AnalyticsDailyPoint, AnalyticsQueryFilter, AnalyticsRepository, ComprehensiveAnalyticsReport,
+    GoalAttainmentDay, GoalTargetVersion, LearningInsightPreferences,
+};
 pub use assessment_blueprint_repository::AssessmentBlueprintRepository;
 pub use exam_grading_repository::ExamGradingRepository;
 pub use exam_session_repository::ExamSessionRepository;
@@ -53,6 +60,10 @@ pub use learner_model_repository::LearnerModelRepository;
 pub use learning_event_repository::LearningEventRepository;
 pub use learning_evidence_repository::LearningEvidenceRepository;
 pub use learning_goal_repository::LearningGoalRepository;
+pub use learning_session_repository::LearningSessionRepository;
+pub use time_accounting_repository::{
+    ModalityTimeBreakdown, TimeAccountingRepository, TimeAccountingSummary,
+};
 pub use learning_object_source_repository::{LearningObjectSource, LearningObjectSourceRepository};
 pub use session_analysis_repository::SessionAnalysisRepository;
 pub use study_generation_repository::StudyGenerationRepository;

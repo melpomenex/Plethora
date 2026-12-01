@@ -23,6 +23,7 @@ pub mod learning_event;
 pub mod learning_evidence;
 pub mod learning_goal;
 pub mod learning_item;
+pub mod learning_session;
 pub mod playlist;
 pub mod position;
 pub mod queue;
@@ -73,6 +74,7 @@ pub use learner_model::*;
 pub use learning_event::*;
 pub use learning_evidence::*;
 pub use learning_goal::*;
+pub use learning_session::*;
 pub use learning_item::{
     CardVersionEntry, ItemState, ItemType, LearningItem, MemoryState, ReviewRating,
 };

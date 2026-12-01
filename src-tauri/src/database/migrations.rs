@@ -7135,6 +7135,236 @@ pub const MIGRATIONS: &[Migration] = &[
         );
         "#,
     ),
+    Migration::new(
+        "175_persistent_learning_sessions_and_analytics",
+        r#"
+        -- 1. Extend learning_sessions with durable lifecycle, timing, snapshot, and outcome columns
+        ALTER TABLE learning_sessions ADD COLUMN title TEXT NOT NULL DEFAULT '';
+        ALTER TABLE learning_sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'learning';
+        ALTER TABLE learning_sessions ADD COLUMN timing_policy TEXT NOT NULL DEFAULT 'guided';
+        ALTER TABLE learning_sessions ADD COLUMN lifecycle_state TEXT NOT NULL DEFAULT 'active'
+            CHECK (lifecycle_state IN ('planned', 'in_progress', 'paused', 'completed', 'ended_early', 'interrupted', 'abandoned'));
+        ALTER TABLE learning_sessions ADD COLUMN planned_duration_seconds INTEGER;
+        ALTER TABLE learning_sessions ADD COLUMN elapsed_wall_clock_seconds INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE learning_sessions ADD COLUMN paused_seconds INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE learning_sessions ADD COLUMN idle_seconds INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE learning_sessions ADD COLUMN break_seconds INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE learning_sessions ADD COLUMN completion_reason TEXT;
+        ALTER TABLE learning_sessions ADD COLUMN activities_completed_count INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE learning_sessions ADD COLUMN activities_skipped_count INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE learning_sessions ADD COLUMN study_plan_id TEXT;
+        ALTER TABLE learning_sessions ADD COLUMN config_snapshot_json TEXT NOT NULL DEFAULT '{}';
+        ALTER TABLE learning_sessions ADD COLUMN user_feedback TEXT;
+        ALTER TABLE learning_sessions ADD COLUMN started_at TEXT;
+        ALTER TABLE learning_sessions ADD COLUMN ended_at TEXT;
+
+        CREATE INDEX IF NOT EXISTS idx_learning_sessions_lifecycle_started
+            ON learning_sessions(lifecycle_state, started_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_learning_sessions_started_at
+            ON learning_sessions(started_at DESC);
+
+        -- 2. Extend learning_session_items with per-activity timing, outcomes, and progress snapshots
+        ALTER TABLE learning_session_items ADD COLUMN title TEXT NOT NULL DEFAULT '';
+        ALTER TABLE learning_session_items ADD COLUMN planned_seconds INTEGER;
+        ALTER TABLE learning_session_items ADD COLUMN paused_seconds INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE learning_session_items ADD COLUMN idle_seconds INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE learning_session_items ADD COLUMN ended_at TEXT;
+        ALTER TABLE learning_session_items ADD COLUMN completion_reason TEXT;
+        ALTER TABLE learning_session_items ADD COLUMN outcomes_json TEXT NOT NULL DEFAULT '{}';
+        ALTER TABLE learning_session_items ADD COLUMN progress_before_json TEXT;
+        ALTER TABLE learning_session_items ADD COLUMN progress_after_json TEXT;
+
+        -- 3. Expand learning_events CHECK constraints to support full modality & knowledge creation ledger
+        PRAGMA foreign_keys = OFF;
+        CREATE TABLE learning_events_new (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            id TEXT NOT NULL UNIQUE,
+            idempotency_key TEXT NOT NULL UNIQUE,
+            schema_version INTEGER NOT NULL DEFAULT 1,
+            event_type TEXT NOT NULL CHECK (event_type IN (
+                'review_committed',
+                'review_undone',
+                'reading_progressed',
+                'reading_completed',
+                'media_progressed',
+                'media_completed',
+                'extract_created',
+                'card_created',
+                'highlight_created',
+                'annotation_created',
+                'note_created',
+                'summary_generated',
+                'guided_check_completed',
+                'practice_attempted',
+                'assessment_submitted',
+                'assessment_graded',
+                'assessment_grade_invalidated',
+                'concept_mastery_declared',
+                'goal_created',
+                'goal_updated',
+                'goal_completed',
+                'session_started',
+                'session_paused',
+                'session_resumed',
+                'session_completed',
+                'session_ended_early',
+                'focus_session_completed',
+                'activity_interval_recorded',
+                'queue_item_completed',
+                'queue_item_skipped',
+                'queue_item_deferred',
+                'study_plan_objective_completed',
+                'remediation_completed'
+            )),
+            actor TEXT NOT NULL DEFAULT 'user' CHECK (actor IN ('user', 'system', 'sync')),
+            surface TEXT NOT NULL DEFAULT 'unknown' CHECK (surface IN (
+                'review', 'scroll_mode', 'quick_review', 'zen_review', 'queue',
+                'reader', 'study_mode', 'guided_trail', 'exam', 'unified_session',
+                'knowledge_atlas', 'today_dashboard', 'video_player', 'podcast_player',
+                'audiobook_player', 'focus_timer', 'study_plan', 'adaptive_practice',
+                'language_learning', 'analytics', 'background', 'sync', 'unknown'
+            )),
+            session_id TEXT,
+            goal_id TEXT,
+            entity_kind TEXT NOT NULL CHECK (entity_kind IN (
+                'learning_item', 'extract', 'document', 'concept', 'study_plan',
+                'study_plan_node', 'assessment_attempt', 'exam_grade', 'guided_trail',
+                'learning_goal', 'learning_session', 'remediation', 'media_item',
+                'highlight', 'annotation', 'note', 'summary', 'focus_session', 'queue_item'
+            )),
+            entity_id TEXT NOT NULL,
+            document_id TEXT,
+            is_local_only INTEGER NOT NULL DEFAULT 0 CHECK (is_local_only IN (0, 1)),
+            is_ai_excluded INTEGER NOT NULL DEFAULT 0 CHECK (is_ai_excluded IN (0, 1)),
+            payload_json TEXT NOT NULL DEFAULT '{}',
+            occurred_at TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            retracted_by_event_id TEXT REFERENCES learning_events_new(id) ON DELETE SET NULL
+        );
+
+        INSERT INTO learning_events_new (
+            seq, id, idempotency_key, schema_version, event_type, actor, surface,
+            session_id, goal_id, entity_kind, entity_id, document_id,
+            is_local_only, is_ai_excluded, payload_json, occurred_at, created_at, retracted_by_event_id
+        )
+        SELECT
+            seq, id, idempotency_key, schema_version, event_type, actor, surface,
+            session_id, goal_id, entity_kind, entity_id, document_id,
+            is_local_only, is_ai_excluded, payload_json, occurred_at, created_at, retracted_by_event_id
+        FROM learning_events;
+
+        DROP TABLE learning_events;
+        ALTER TABLE learning_events_new RENAME TO learning_events;
+
+        CREATE INDEX IF NOT EXISTS idx_learning_events_entity
+            ON learning_events(entity_kind, entity_id, occurred_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_learning_events_type_occurred
+            ON learning_events(event_type, occurred_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_learning_events_document
+            ON learning_events(document_id) WHERE document_id IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_learning_events_session
+            ON learning_events(session_id) WHERE session_id IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_learning_events_goal
+            ON learning_events(goal_id) WHERE goal_id IS NOT NULL;
+        PRAGMA foreign_keys = ON;
+
+        -- 4. Modality-aware active learning time intervals (overlap-safe)
+        CREATE TABLE IF NOT EXISTS learning_activity_intervals (
+            id TEXT PRIMARY KEY,
+            idempotency_key TEXT NOT NULL UNIQUE,
+            modality TEXT NOT NULL CHECK (modality IN (
+                'flashcard_review', 'reading', 'video', 'podcast', 'audiobook',
+                'study_plan', 'exam', 'practice', 'language', 'focus', 'knowledge_creation'
+            )),
+            surface TEXT NOT NULL DEFAULT 'unknown',
+            session_id TEXT,
+            entity_kind TEXT,
+            entity_id TEXT,
+            document_id TEXT,
+            study_plan_id TEXT,
+            subject_tag TEXT,
+            started_at TEXT NOT NULL,
+            ended_at TEXT NOT NULL,
+            active_seconds INTEGER NOT NULL DEFAULT 0 CHECK (active_seconds >= 0),
+            paused_seconds INTEGER NOT NULL DEFAULT 0 CHECK (paused_seconds >= 0),
+            inactive_seconds INTEGER NOT NULL DEFAULT 0 CHECK (inactive_seconds >= 0),
+            background_seconds INTEGER NOT NULL DEFAULT 0 CHECK (background_seconds >= 0),
+            wall_clock_seconds INTEGER NOT NULL DEFAULT 0 CHECK (wall_clock_seconds >= 0),
+            content_covered_seconds INTEGER NOT NULL DEFAULT 0 CHECK (content_covered_seconds >= 0),
+            playback_rate REAL NOT NULL DEFAULT 1.0 CHECK (playback_rate > 0.0),
+            is_background INTEGER NOT NULL DEFAULT 0 CHECK (is_background IN (0, 1)),
+            is_local_only INTEGER NOT NULL DEFAULT 0 CHECK (is_local_only IN (0, 1)),
+            created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_learning_intervals_time_range
+            ON learning_activity_intervals(started_at, ended_at);
+        CREATE INDEX IF NOT EXISTS idx_learning_intervals_session
+            ON learning_activity_intervals(session_id) WHERE session_id IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_learning_intervals_modality_time
+            ON learning_activity_intervals(modality, started_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_learning_intervals_document
+            ON learning_activity_intervals(document_id) WHERE document_id IS NOT NULL;
+
+        -- 5. Rebuildable incremental daily analytics aggregates
+        CREATE TABLE IF NOT EXISTS analytics_daily_aggregates (
+            date_utc TEXT NOT NULL,
+            mode_scope TEXT NOT NULL CHECK (mode_scope IN ('all', 'guided', 'independent')),
+            modality TEXT NOT NULL,
+            active_seconds INTEGER NOT NULL DEFAULT 0,
+            background_seconds INTEGER NOT NULL DEFAULT 0,
+            content_covered_seconds INTEGER NOT NULL DEFAULT 0,
+            reviews_count INTEGER NOT NULL DEFAULT 0,
+            correct_reviews_count INTEGER NOT NULL DEFAULT 0,
+            lapses_count INTEGER NOT NULL DEFAULT 0,
+            new_cards_count INTEGER NOT NULL DEFAULT 0,
+            sessions_started INTEGER NOT NULL DEFAULT 0,
+            sessions_completed INTEGER NOT NULL DEFAULT 0,
+            extracts_created INTEGER NOT NULL DEFAULT 0,
+            cards_created INTEGER NOT NULL DEFAULT 0,
+            notes_created INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (date_utc, mode_scope, modality)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_analytics_daily_date_scope
+            ON analytics_daily_aggregates(date_utc DESC, mode_scope);
+
+        -- 6. Versioned learning goal targets for historical attainment accuracy
+        CREATE TABLE IF NOT EXISTS learning_goal_target_versions (
+            id TEXT PRIMARY KEY,
+            goal_metric TEXT NOT NULL CHECK (goal_metric IN (
+                'active_minutes', 'flashcards_reviewed', 'reading_minutes',
+                'study_plan_objectives', 'sessions_completed'
+            )),
+            cadence TEXT NOT NULL CHECK (cadence IN ('daily', 'weekly')),
+            target_value INTEGER NOT NULL CHECK (target_value > 0),
+            rest_days_mask INTEGER NOT NULL DEFAULT 0,
+            effective_from TEXT NOT NULL,
+            effective_to TEXT,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_goal_target_versions_lookup
+            ON learning_goal_target_versions(goal_metric, cadence, effective_from DESC);
+
+        -- 7. Learning insights dismissals & analytics privacy preferences
+        CREATE TABLE IF NOT EXISTS learning_insight_dismissals (
+            dedupe_key TEXT PRIMARY KEY,
+            category TEXT NOT NULL,
+            dismissed_at TEXT NOT NULL,
+            reason TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS learning_insight_preferences (
+            id TEXT PRIMARY KEY DEFAULT 'default',
+            disabled_categories_json TEXT NOT NULL DEFAULT '[]',
+            sleep_correlation_opt_in INTEGER NOT NULL DEFAULT 0 CHECK (sleep_correlation_opt_in IN (0, 1)),
+            analytics_retention_days INTEGER,
+            updated_at TEXT NOT NULL
+        );
+        "#,
+    ),
 ];
 
 /// Get the migrations directory path

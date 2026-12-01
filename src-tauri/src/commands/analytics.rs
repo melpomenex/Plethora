@@ -874,6 +874,196 @@ async fn capture_activity(
     ))
 }
 
+#[tauri::command]
+pub async fn get_comprehensive_analytics(
+    filter: Option<crate::database::AnalyticsQueryFilter>,
+    repo: State<'_, Repository>,
+) -> Result<crate::database::ComprehensiveAnalyticsReport, String> {
+    let analytics_repo = crate::database::AnalyticsRepository::new(repo.pool().clone());
+    analytics_repo
+        .get_comprehensive_report(&filter.unwrap_or_default())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_learning_goal_target(
+    goal_metric: String,
+    cadence: String,
+    target_value: i64,
+    rest_days_mask: Option<i64>,
+    effective_from: Option<String>,
+    repo: State<'_, Repository>,
+) -> Result<crate::database::GoalTargetVersion, String> {
+    let analytics_repo = crate::database::AnalyticsRepository::new(repo.pool().clone());
+    analytics_repo
+        .set_goal_target(
+            &goal_metric,
+            &cadence,
+            target_value,
+            rest_days_mask.unwrap_or(0),
+            effective_from.as_deref(),
+        )
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_goal_attainment_history(
+    goal_metric: String,
+    start_date: String,
+    end_date: String,
+    repo: State<'_, Repository>,
+) -> Result<Vec<crate::database::GoalAttainmentDay>, String> {
+    let analytics_repo = crate::database::AnalyticsRepository::new(repo.pool().clone());
+    analytics_repo
+        .get_goal_attainment_history(&goal_metric, &start_date, &end_date)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn dismiss_learning_insight(
+    dedupe_key: String,
+    category: String,
+    reason: Option<String>,
+    repo: State<'_, Repository>,
+) -> Result<(), String> {
+    let analytics_repo = crate::database::AnalyticsRepository::new(repo.pool().clone());
+    analytics_repo
+        .dismiss_insight(&dedupe_key, &category, reason.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_dismissed_learning_insights(
+    repo: State<'_, Repository>,
+) -> Result<Vec<String>, String> {
+    let analytics_repo = crate::database::AnalyticsRepository::new(repo.pool().clone());
+    analytics_repo
+        .list_dismissed_insights()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_learning_insight_preferences(
+    repo: State<'_, Repository>,
+) -> Result<crate::database::LearningInsightPreferences, String> {
+    let analytics_repo = crate::database::AnalyticsRepository::new(repo.pool().clone());
+    analytics_repo
+        .get_preferences()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn update_learning_insight_preferences(
+    preferences: crate::database::LearningInsightPreferences,
+    repo: State<'_, Repository>,
+) -> Result<(), String> {
+    let analytics_repo = crate::database::AnalyticsRepository::new(repo.pool().clone());
+    analytics_repo
+        .update_preferences(&preferences)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn rebuild_analytics_aggregates(repo: State<'_, Repository>) -> Result<i64, String> {
+    let analytics_repo = crate::database::AnalyticsRepository::new(repo.pool().clone());
+    analytics_repo
+        .rebuild_daily_aggregates()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn delete_learning_analytics_history(
+    scope: String,
+    before_date: Option<String>,
+    repo: State<'_, Repository>,
+) -> Result<u64, String> {
+    let analytics_repo = crate::database::AnalyticsRepository::new(repo.pool().clone());
+    analytics_repo
+        .delete_analytics_history(&scope, before_date.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn export_learning_analytics(
+    format: String,
+    filter: Option<crate::database::AnalyticsQueryFilter>,
+    repo: State<'_, Repository>,
+) -> Result<String, String> {
+    let analytics_repo = crate::database::AnalyticsRepository::new(repo.pool().clone());
+    let session_repo = crate::database::LearningSessionRepository::new(repo.pool().clone());
+    let f = filter.unwrap_or_default();
+    let report = analytics_repo
+        .get_comprehensive_report(&f)
+        .await
+        .map_err(|e| e.to_string())?;
+    let sessions_page = session_repo
+        .list_sessions(&crate::models::learning_session::LearningSessionListFilter {
+            start_date: f.start_date.clone(),
+            end_date: f.end_date.clone(),
+            limit: Some(200),
+            offset: Some(0),
+            ..Default::default()
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if format.eq_ignore_ascii_case("csv") {
+        let mut csv = String::from(
+            "record_type,date_or_started_at,id_or_modality,active_seconds,planned_seconds,reviews_count,observed_recall_rate_pct,sessions_completed,lifecycle_state,profile_id\n",
+        );
+        for pt in &report.daily_series {
+            let recall = pt
+                .observed_recall_rate
+                .map(|r| format!("{:.2}", r))
+                .unwrap_or_else(|| "unavailable".to_string());
+            csv.push_str(&format!(
+                "daily_aggregate,{},all,{},,{},{},{},\n",
+                pt.date, pt.active_seconds, pt.reviews_count, recall, pt.sessions_completed
+            ));
+        }
+        for s in &sessions_page.sessions {
+            let planned = s
+                .planned_duration_seconds
+                .map(|v| v.to_string())
+                .unwrap_or_default();
+            let started = s.started_at.as_deref().unwrap_or(&s.created_at);
+            csv.push_str(&format!(
+                "session,{},{},{},{},{},,,{},{}\n",
+                started,
+                s.id,
+                s.elapsed_active_seconds,
+                planned,
+                s.reviews_count,
+                s.lifecycle_state,
+                s.profile_id
+            ));
+        }
+        Ok(csv)
+    } else {
+        let bundle = serde_json::json!({
+            "schemaVersion": 1,
+            "exportedAtUtc": Utc::now().to_rfc3339(),
+            "units": {
+                "durations": "seconds",
+                "rates": "percentage (0-100)",
+                "timestamps": "ISO-8601 UTC"
+            },
+            "report": report,
+            "sessions": sessions_page.sessions,
+        });
+        serde_json::to_string_pretty(&bundle).map_err(|e| e.to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
