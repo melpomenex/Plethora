@@ -17,6 +17,7 @@ import type {
 } from "../types/learningActivity";
 import type { LearningEvent } from "../types/learningEvent";
 import { DEFAULT_RUNTIME_CAPABILITIES } from "../lib/learning-runtime/activityRegistry";
+import { persistSessionCheckpoint } from "../lib/learning-runtime/sessionPersistence";
 import {
   adjustSessionBudget,
   attachSessionEventReconciler,
@@ -149,6 +150,7 @@ export const useLearningSessionStore = create<LearningSessionStoreState>()(
           ...options,
         });
         set({ activeSession: session });
+        persistSessionCheckpoint(session);
         return session;
       },
 
@@ -157,6 +159,7 @@ export const useLearningSessionStore = create<LearningSessionStoreState>()(
         if (!current) return null;
         const next = startActivity(current, activityId);
         set({ activeSession: next });
+        persistSessionCheckpoint(next);
         return next;
       },
 
@@ -165,6 +168,7 @@ export const useLearningSessionStore = create<LearningSessionStoreState>()(
         if (!current) return null;
         const { session: next } = completeActivity(current, activityId, options);
         set({ activeSession: next });
+        persistSessionCheckpoint(next);
         return next;
       },
 
@@ -173,6 +177,7 @@ export const useLearningSessionStore = create<LearningSessionStoreState>()(
         if (!current) return null;
         const next = skipActivity(current, activityId, reason);
         set({ activeSession: next });
+        persistSessionCheckpoint(next);
         return next;
       },
 
@@ -181,6 +186,7 @@ export const useLearningSessionStore = create<LearningSessionStoreState>()(
         if (!current) return null;
         const next = postponeActivity(current, activityId, reason);
         set({ activeSession: next });
+        persistSessionCheckpoint(next);
         return next;
       },
 
@@ -221,6 +227,7 @@ export const useLearningSessionStore = create<LearningSessionStoreState>()(
         if (!current) return null;
         const next = pauseSession(current, options);
         set({ activeSession: next });
+        persistSessionCheckpoint(next);
         return next;
       },
 
@@ -229,6 +236,7 @@ export const useLearningSessionStore = create<LearningSessionStoreState>()(
         if (!current) return null;
         const next = resumeSession(current);
         set({ activeSession: next });
+        persistSessionCheckpoint(next);
         return next;
       },
 
@@ -237,6 +245,7 @@ export const useLearningSessionStore = create<LearningSessionStoreState>()(
         if (!current) return null;
         const completed = completeSession(current);
         const summary = summarizeSession(completed);
+        persistSessionCheckpoint(completed, completed.activities.at(-1)?.block?.outcome ?? "finished");
         set((state) => ({
           activeSession: null,
           sessionHistory: [summary, ...state.sessionHistory].slice(0, MAX_HISTORY_SUMMARIES),
@@ -253,6 +262,7 @@ export const useLearningSessionStore = create<LearningSessionStoreState>()(
           updatedAt: new Date().toISOString(),
         };
         const summary = summarizeSession(abandoned);
+        persistSessionCheckpoint(abandoned, "abandoned");
         set((state) => ({
           activeSession: null,
           sessionHistory: [summary, ...state.sessionHistory].slice(0, MAX_HISTORY_SUMMARIES),
