@@ -163,3 +163,218 @@ export async function getWorkloadForecast(days: number = 90): Promise<WorkloadFo
   }
   return result;
 }
+
+export interface AnalyticsQueryFilter {
+  startDate?: string;
+  endDate?: string;
+  modeScope?: "all" | "guided" | "independent";
+  modality?: string;
+  category?: string;
+  studyPlanId?: string;
+  profileId?: string;
+  comparePrevious?: boolean;
+}
+
+export interface ModalityTimeBreakdown {
+  modality: string;
+  activeSeconds: number;
+  backgroundSeconds: number;
+  contentCoveredSeconds: number;
+}
+
+export interface AnalyticsDailyPoint {
+  date: string;
+  activeSeconds: number;
+  guidedSeconds: number;
+  independentSeconds: number;
+  readingSeconds: number;
+  reviewSeconds: number;
+  mediaSeconds: number;
+  otherSeconds: number;
+  reviewsCount: number;
+  correctReviewsCount: number;
+  observedRecallRate: number | null;
+  sessionsCompleted: number;
+  knowledgeCreatedCount: number;
+}
+
+export interface SessionPresetSummary {
+  profileId: string;
+  sessionsCount: number;
+  completedCount: number;
+  completionRate: number | null;
+  avgActiveSeconds: number | null;
+}
+
+export interface RatingDistribution {
+  again: number;
+  hard: number;
+  good: number;
+  easy: number;
+}
+
+export interface PeriodComparison {
+  activeSecondsDeltaPct: number | null;
+  reviewsCountDeltaPct: number | null;
+  recallRateDeltaPts: number | null;
+  sessionsCompletedDeltaPct: number | null;
+}
+
+export interface ComprehensiveAnalyticsReport {
+  startDate: string;
+  endDate: string;
+  modeScope: string;
+  totalActiveSeconds: number;
+  guidedActiveSeconds: number;
+  independentActiveSeconds: number;
+  backgroundAudioSeconds: number;
+  learningDays: number;
+  avgActiveSecondsPerDay: number | null;
+  avgSessionDurationSeconds: number | null;
+  medianSessionDurationSeconds: number | null;
+  longestSessionSeconds: number | null;
+  plannedSessionSeconds: number | null;
+  byModality: ModalityTimeBreakdown[];
+  byHourOfDay: number[];
+  byDayOfWeek: number[];
+  sessionsStarted: number;
+  sessionsCompleted: number;
+  sessionsEndedEarly: number;
+  sessionsInterrupted: number;
+  sessionsAbandoned: number;
+  sessionCompletionRate: number | null;
+  activitiesCompleted: number;
+  activitiesSkipped: number;
+  fullScheduleCompletions: number;
+  byPreset: SessionPresetSummary[];
+  totalReviews: number;
+  uniqueCardsReviewed: number;
+  newCardsIntroduced: number;
+  lapsesCount: number;
+  observedRecallSuccessRate: number | null;
+  estimatedRetrievability: number | null;
+  avgStability: number | null;
+  avgDifficulty: number | null;
+  ratingDistribution: RatingDistribution;
+  dueCardsCount: number;
+  overdueCardsCount: number;
+  avgReviewSecondsPerCard: number | null;
+  reviewsPerActiveMinute: number | null;
+  documentsStudied: number;
+  documentsCompleted: number;
+  extractsCreated: number;
+  highlightsCreated: number;
+  annotationsCreated: number;
+  notesCreated: number;
+  cardsCreatedUser: number;
+  cardsCreatedAi: number;
+  summariesGenerated: number;
+  videoSeconds: number;
+  videoContentCoveredSeconds: number;
+  podcastSeconds: number;
+  audiobookSeconds: number;
+  studyPlansActive: number;
+  studyPlansCompleted: number;
+  objectivesCompleted: number;
+  examsAttempted: number;
+  examCompletionRate: number | null;
+  avgExamScore: number | null;
+  dailySeries: AnalyticsDailyPoint[];
+  currentStreakDays: number;
+  longestStreakDays: number;
+  comparison: PeriodComparison | null;
+}
+
+export interface GoalTargetVersion {
+  id: string;
+  goalMetric: string;
+  cadence: string;
+  targetValue: number;
+  restDaysMask: number;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+}
+
+export interface GoalAttainmentDay {
+  date: string;
+  goalMetric: string;
+  targetValue: number;
+  actualValue: number;
+  adherenceRatio: number | null;
+  met: boolean;
+  isRestDay: boolean;
+}
+
+export interface LearningInsightPreferences {
+  disabledCategories: string[];
+  sleepCorrelationOptIn: boolean;
+  analyticsRetentionDays: number | null;
+}
+
+export async function getComprehensiveAnalytics(
+  filter: AnalyticsQueryFilter = {},
+): Promise<ComprehensiveAnalyticsReport> {
+  return invokeCommand<ComprehensiveAnalyticsReport>("get_comprehensive_analytics", { filter });
+}
+
+export async function setLearningGoalTarget(params: {
+  goalMetric: string;
+  cadence: "daily" | "weekly";
+  targetValue: number;
+  restDaysMask?: number;
+  effectiveFrom?: string;
+}): Promise<GoalTargetVersion> {
+  return invokeCommand<GoalTargetVersion>("set_learning_goal_target", params);
+}
+
+export async function getGoalAttainmentHistory(
+  goalMetric: string,
+  startDate: string,
+  endDate: string,
+): Promise<GoalAttainmentDay[]> {
+  return invokeCommand<GoalAttainmentDay[]>("get_goal_attainment_history", {
+    goalMetric,
+    startDate,
+    endDate,
+  });
+}
+
+export async function dismissLearningInsight(
+  dedupeKey: string,
+  category: string,
+  reason?: string,
+): Promise<void> {
+  await invokeCommand("dismiss_learning_insight", { dedupeKey, category, reason });
+}
+
+export async function listDismissedLearningInsights(): Promise<string[]> {
+  return invokeCommand<string[]>("list_dismissed_learning_insights");
+}
+
+export async function getLearningInsightPreferences(): Promise<LearningInsightPreferences> {
+  return invokeCommand<LearningInsightPreferences>("get_learning_insight_preferences");
+}
+
+export async function updateLearningInsightPreferences(
+  preferences: LearningInsightPreferences,
+): Promise<void> {
+  await invokeCommand("update_learning_insight_preferences", { preferences });
+}
+
+export async function rebuildAnalyticsAggregates(): Promise<number> {
+  return invokeCommand<number>("rebuild_analytics_aggregates");
+}
+
+export async function deleteLearningAnalyticsHistory(
+  scope: "sessions" | "intervals" | "aggregates" | "all",
+  beforeDate?: string,
+): Promise<number> {
+  return invokeCommand<number>("delete_learning_analytics_history", { scope, beforeDate });
+}
+
+export async function exportLearningAnalytics(
+  format: "json" | "csv",
+  filter: AnalyticsQueryFilter = {},
+): Promise<string> {
+  return invokeCommand<string>("export_learning_analytics", { format, filter });
+}
