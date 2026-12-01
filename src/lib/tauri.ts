@@ -444,12 +444,39 @@ export async function invokeCommand<T>(command: string, args?: Record<string, un
     if (!tauriInvoke) {
       throw new Error("Failed to load Tauri invoke API");
     }
+    const trackIpc = !command.startsWith("diagnostics_");
+    const startedAt = trackIpc ? performance.now() : 0;
+    const correlationId = trackIpc ? `ipc-${Math.round(startedAt)}-${Math.random().toString(36).slice(2, 7)}` : "";
     try {
       if (command !== "wait_for_backend_ready") {
         await waitForBackendReady();
       }
-      return await invokeWithStartupTrace(command, args) as T;
+      const result = await invokeWithStartupTrace(command, args) as T;
+      if (trackIpc && tauriInvoke) {
+        const durationMs = Math.max(0, Math.round(performance.now() - startedAt));
+        void Promise.resolve(tauriInvoke("diagnostics_record_ipc_metric", {
+          correlationId,
+          command,
+          startMonotonicMs: Math.round(startedAt),
+          durationMs,
+          success: true,
+          errorType: null,
+        })).catch(() => {});
+      }
+      return result;
     } catch (error) {
+      if (trackIpc && tauriInvoke) {
+        const durationMs = Math.max(0, Math.round(performance.now() - startedAt));
+        const errorType = error instanceof Error ? error.name : "ipc_error";
+        void Promise.resolve(tauriInvoke("diagnostics_record_ipc_metric", {
+          correlationId,
+          command,
+          startMonotonicMs: Math.round(startedAt),
+          durationMs,
+          success: false,
+          errorType,
+        })).catch(() => {});
+      }
       console.error(`Tauri command "${command}" failed:`, error);
       // Tauri frequently rejects with a plain structured object. Preserve the
       // command name in the Error itself (not only the preceding console

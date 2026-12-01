@@ -93,6 +93,13 @@ if (typeof window !== 'undefined') {
     // growth D6): one record per signature, capped, inert unless diagnostics
     // are enabled — replaces the unbounded __plethoraTestErrors array.
     recordError({ type: "error", message: String(message), stack: e.error?.stack });
+    emitDiagnostic({
+      level: "error",
+      subsystem: "frontend_rendering",
+      component: "window_onerror",
+      event: String(message).slice(0, 200),
+      metadata: { error_type: "uncaught_error" },
+    });
 
     if (root && !isMounted) {
       const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -113,6 +120,13 @@ if (typeof window !== 'undefined') {
 
     console.error("[Unhandled Rejection]", message);
     recordError({ type: "unhandledrejection", message, stack: reason?.stack });
+    emitDiagnostic({
+      level: "error",
+      subsystem: "frontend_rendering",
+      component: "unhandledrejection",
+      event: message.slice(0, 200),
+      metadata: { error_type: "unhandled_rejection" },
+    });
   });
 }
 
@@ -132,9 +146,13 @@ import { logBuildFingerprint } from "./lib/buildDiagnostics";
 import { installNetworkDebugInstrumentation, isNetworkDebugEnabled } from "./debug/networkDebug";
 import { installConsoleLogcatBridge } from "./lib/consoleLogcatBridge";
 import { installLivenessHeartbeat } from "./diagnostics/livenessHeartbeat";
+import { emitDiagnostic } from "./lib/diagnostics/client";
+import { installJsResponsivenessMonitor } from "./lib/diagnostics/jsResponsiveness";
 
 const MainLayout = lazy(() => import("./components/layout/MainLayout").then(({ MainLayout: layout }) => ({ default: layout })));
 const DevPerformanceMonitor = lazy(() => import("./components/common/PerformanceMonitor").then(({ DevPerformanceMonitor: monitor }) => ({ default: monitor })));
+const PreviousSessionNotice = lazy(() => import("./components/diagnostics/PreviousSessionNotice").then(({ PreviousSessionNotice: notice }) => ({ default: notice })));
+const IncidentHistoryModal = lazy(() => import("./components/diagnostics/IncidentHistoryModal").then(({ IncidentHistoryModal: modal }) => ({ default: modal })));
 const Toast = lazy(() => import("./components/common/Toast").then(({ Toast: toast }) => ({ default: toast })));
 const OnDeviceRunIndicator = lazy(() => import("./components/common/OnDeviceRunIndicator").then(({ OnDeviceRunIndicator: indicator }) => ({ default: indicator })));
 const Modal = lazy(() => import("./components/common/Modal").then(({ Modal: modal }) => ({ default: modal })));
@@ -148,6 +166,22 @@ import { LanguageProfileProvider } from "./contexts/LanguageProfileContext";
 const AuthCallback = lazy(() => import("./routes/auth-callback").then(({ default: route }) => ({ default: route })));
 const ScreenshotOverlay = lazy(() => import("./routes/screenshot-overlay").then(({ default: route }) => ({ default: route })));
 
+
+function PreviousSessionHost() {
+  const [incidentId, setIncidentId] = useState<string | null | undefined>(undefined);
+  return (
+    <>
+      <PreviousSessionNotice onViewIncident={(id) => setIncidentId(id ?? null)} />
+      {incidentId !== undefined && (
+        <IncidentHistoryModal
+          open={true}
+          initialIncidentId={incidentId}
+          onClose={() => setIncidentId(undefined)}
+        />
+      )}
+    </>
+  );
+}
 
 function PageLoader() {
   return (
@@ -582,6 +616,7 @@ reactRoot.render(
             </Suspense>
             <Suspense fallback={null}>
               <DevPerformanceMonitor />
+              <PreviousSessionHost />
               <Toast />
               {/* Optional ambient mascot companion — lazily loaded, renders
                   nothing unless the user enables it (Settings → Appearance). */}
@@ -634,4 +669,5 @@ if (typeof document !== "undefined") {
   // session. The bootstrap-phase twin (main-bootstrap.ts) already stops on
   // startup settle.
   installLivenessHeartbeat();
+  installJsResponsivenessMonitor();
 }
