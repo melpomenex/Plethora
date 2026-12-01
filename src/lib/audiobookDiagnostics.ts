@@ -4,6 +4,8 @@
  * native logger; on desktop they remain ordinary console output.
  */
 
+import { emitDiagnostic } from "./diagnostics/client";
+
 export type AudiobookDiagnosticEvent =
   | "import"
   | "source_resolution"
@@ -54,11 +56,27 @@ export function logAudiobookDiagnostic(
   fields: AudiobookDiagnosticFields = {},
   level: "info" | "warn" | "error" = "info",
 ): void {
+  const redacted = redactAudiobookDiagnosticFields(fields);
   const payload = {
     event: `audiobook.${event}`,
-    ...redactAudiobookDiagnosticFields(fields),
+    ...redacted,
     timestamp: new Date().toISOString(),
   };
   const message = `[${payload.event}] ${JSON.stringify(payload)}`;
   console[level](message);
+  emitDiagnostic({
+    level,
+    subsystem: "media",
+    component: "audiobook",
+    event: `audiobook_${event}`,
+    duration_ms: typeof fields.elapsedMs === "number" ? Math.round(fields.elapsedMs) : undefined,
+    metadata: {
+      source_type: "audiobook",
+      ...(redacted.fileName ? { file_name: redacted.fileName } : {}),
+      ...(redacted.extension ? { extension: redacted.extension } : {}),
+      ...(fields.strategy ? { player_backend: fields.strategy } : {}),
+      ...(fields.status !== undefined ? { status: fields.status } : {}),
+      ...(fields.mediaErrorCode !== undefined ? { error_code: String(fields.mediaErrorCode) } : {}),
+    },
+  });
 }
