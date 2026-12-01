@@ -60,3 +60,16 @@ pub async fn advance_learning_event_checkpoint(
     )
     .await
 }
+
+#[tauri::command]
+pub async fn append_learning_events_batch(
+    repository: State<'_, Repository>,
+    inputs: Vec<AppendLearningEventInput>,
+) -> Result<Vec<AppendLearningEventResult>> {
+    let repo = LearningEventRepository::new(repository.pool().clone());
+    let mut results = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        results.push(repo.append_learning_event(&input).await?);
+    }
+    Ok(results)
+}

@@ -27,6 +27,7 @@ import {
   type ReviewUndonePayload,
 } from "../../types/learningEvent";
 import { isTauri, listen, type UnlistenFn } from "../tauri";
+import { appendLearningEvent } from "../../api/learning-events";
 import {
   reconcileReviewUndo,
   reconcileScheduledReview,
@@ -436,6 +437,9 @@ export function emitLearningEvent<TPayload = Record<string, unknown>>(
   };
 
   recordCommittedEventInternal(event as LearningEvent, input.retractsEventId);
+  if (isTauri() && input.actor !== "sync") {
+    void appendLearningEvent(input).catch(() => {});
+  }
   return { event, inserted: true };
 }
 
