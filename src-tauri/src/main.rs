@@ -21,6 +21,9 @@ fn install_early_panic_hook() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         early_log(&format!("panic: {info}"));
+        if let Some(diag) = plethora_tauri_lib::diagnostics::global_diagnostics() {
+            diag.record_panic(&format!("{info}"));
+        }
         default_hook(info);
     }));
 }

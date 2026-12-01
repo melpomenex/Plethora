@@ -14,6 +14,7 @@ mod cloud;
 mod cloud_sync;
 mod commands;
 pub mod database;
+pub mod diagnostics;
 mod demo;
 mod entitlements;
 pub mod error;
@@ -1277,6 +1278,27 @@ pub fn run() {
             // Register managed state for one-shot startup notices before any
             // code that might set one (e.g. database recovery) runs.
             startup_notice::register(&app_handle);
+            let diag_dir = app
+                .path()
+                .app_local_data_dir()
+                .unwrap_or_else(|_| std::env::temp_dir().join("com.plethora.app"))
+                .join("diagnostics");
+            let cli_args_owned: Vec<String> = std::env::args().collect();
+            let cli_args_refs: Vec<&str> = cli_args_owned.iter().map(|s| s.as_str()).collect();
+            let cli_diag = diagnostics::config::CliDiagnosticsArgs::from_args(cli_args_refs);
+            let export_on_start = cli_diag.export_path.clone();
+            let diag_svc = diagnostics::DiagnosticsService::initialize(
+                diag_dir,
+                cli_diag,
+                tokio::runtime::Handle::try_current().ok(),
+            );
+            if let Some(dest) = export_on_start {
+                let _ = diag_svc.export_bundle(diagnostics::bundle::BundleExportOptions {
+                    destination_path: dest,
+                    excluded_categories: Vec::new(),
+                    max_bytes: None,
+                });
+            }
             app.manage(BackendReadyState::default());
             app.manage(commands::health::DemoHealthVault::default());
             app.manage(commands::health_sources::HealthSourceOperations::default());
@@ -3020,6 +3042,25 @@ pub fn run() {
             commands::get_achievements,
             commands::check_and_unlock_achievements,
             audio_lifecycle::get_audio_lifecycle_capabilities,
+            diagnostics::diagnostics_get_overview,
+            diagnostics::diagnostics_set_preferences,
+            diagnostics::diagnostics_start_investigation,
+            diagnostics::diagnostics_stop_investigation,
+            diagnostics::diagnostics_emit_events,
+            diagnostics::diagnostics_query_events,
+            diagnostics::diagnostics_frontend_heartbeat,
+            diagnostics::diagnostics_report_lifecycle,
+            diagnostics::diagnostics_record_ipc_metric,
+            diagnostics::diagnostics_get_metrics,
+            diagnostics::diagnostics_get_incidents,
+            diagnostics::diagnostics_get_previous_session,
+            diagnostics::diagnostics_acknowledge_previous_session,
+            diagnostics::diagnostics_clear_storage,
+            diagnostics::diagnostics_get_dir,
+            diagnostics::diagnostics_preview_bundle,
+            diagnostics::diagnostics_export_bundle,
+            diagnostics::diagnostics_cancel_export,
+            diagnostics::diagnostics_trigger_fault,
         ])
         .build({
             startup_trace::mark("context-construction-start");
@@ -3032,6 +3073,9 @@ pub fn run() {
             external_open::on_run_event(&app_handle, &event);
             sync::scheduler::on_run_event(&event);
             if matches!(&event, tauri::RunEvent::Exit) {
+                if let Some(diag) = diagnostics::global_diagnostics() {
+                    diag.shutdown();
+                }
                 laya_runtime::stop_on_exit();
                 pocket_tts::stop_on_exit(app_handle);
             }
