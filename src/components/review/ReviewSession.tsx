@@ -416,6 +416,13 @@ export function ReviewSession({ onExit }: ReviewSessionProps) {
   };
 
   const handleEditorSave = (updated: EditableCard) => {
+    // Suspending from the in-review editor removes the card from the active
+    // session and advances immediately, matching Ctrl/Cmd+S and Delete.
+    if (updated.is_suspended) {
+      setIsEditorOpen(false);
+      removeItemFromSession(updated.id);
+      return;
+    }
     // The editor works in the learning-items card shape; the session store
     // keeps the review shape (they only differ in item_type casing).
     patchCurrentCard(updated as unknown as ReviewSessionItem);
@@ -454,7 +461,7 @@ export function ReviewSession({ onExit }: ReviewSessionProps) {
     try {
       await bulkSuspendItems([currentCard.id]);
       toast.success(t("reviewSession.cardSuspended"));
-      await loadQueue();
+      removeItemFromSession(currentCard.id);
     } catch (error) {
       toast.error(t("reviewSession.suspendFailed"), error instanceof Error ? error.message : t("reviewSession.unknownError"));
     }

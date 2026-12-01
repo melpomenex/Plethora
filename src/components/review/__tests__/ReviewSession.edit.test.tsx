@@ -63,7 +63,9 @@ vi.mock("../../../api/review", async (importOriginal) => {
 vi.mock("../../../api/queue", () => ({
   bulkDeleteItems: vi.fn(),
   bulkSuspendItems: vi.fn(),
+  bulkUnsuspendItems: vi.fn(),
 }));
+import { bulkSuspendItems } from "../../../api/queue";
 
 const makeCard = (id: string, question: string) =>
   ({
@@ -216,6 +218,45 @@ describe("ReviewSession edit-during-review", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(useReviewStore.getState().currentCard?.question).toBe("Question one?");
+  });
+
+  it("closes the editor and advances to the next card immediately when suspended from Edit Card", async () => {
+    vi.mocked(bulkSuspendItems).mockResolvedValue(undefined as any);
+    seedSession();
+    render(<ReviewSession onExit={vi.fn()} />);
+
+    fireEvent.keyDown(document.body, { key: "e", metaKey: true });
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /suspend/i }));
+
+    await waitFor(() => {
+      expect(bulkSuspendItems).toHaveBeenCalledWith(["card-1"]);
+      expect(useReviewStore.getState().currentCard?.id).toBe("card-2");
+    });
+
+    const state = useReviewStore.getState();
+    expect(state.queue).toHaveLength(1);
+    expect(state.currentIndex).toBe(0);
+    expect(getDueItems).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("advances to the next card immediately when suspended via Cmd/Ctrl+S", async () => {
+    vi.mocked(bulkSuspendItems).mockResolvedValue(undefined as any);
+    seedSession();
+    render(<ReviewSession onExit={vi.fn()} />);
+
+    fireEvent.keyDown(document.body, { key: "s", metaKey: true });
+
+    await waitFor(() => {
+      expect(bulkSuspendItems).toHaveBeenCalledWith(["card-1"]);
+      expect(useReviewStore.getState().currentCard?.id).toBe("card-2");
+    });
+
+    const state = useReviewStore.getState();
+    expect(state.queue).toHaveLength(1);
+    expect(state.currentIndex).toBe(0);
+    expect(getDueItems).not.toHaveBeenCalled();
   });
 });
 
