@@ -22,6 +22,7 @@ import {
   Microphone,
   Palette,
   Plug,
+  Pulse,
   Rss,
   Gear as SettingsIcon,
   Shield,
@@ -172,6 +173,9 @@ const LanguageLearningSettings = lazySection("LanguageLearningSettings", () =>
 const SmartQueuesSettings = lazySection("SmartQueuesSettings", () =>
   import("./SmartQueuesSettings").then((m) => ({ default: m.SmartQueuesSettings }))
 );
+const DiagnosticsSettingsPanel = lazySection("DiagnosticsSettingsPanel", () =>
+  import("./DiagnosticsSettingsPanel").then((m) => ({ default: m.DiagnosticsSettingsPanel }))
+);
 
 /**
  * Second-stage prefetch: the section chunks are a SECOND lazy layer beneath
@@ -203,6 +207,7 @@ const SETTINGS_SECTION_LOADERS: Array<() => Promise<unknown>> = [
   () => import("./AiIndexPanel"),
   () => import("./UserProfilePanel"),
   () => import("./LanguageLearningSettings"),
+  () => import("./DiagnosticsSettingsPanel"),
 ];
 
 let sectionsPrefetched = false;
@@ -339,6 +344,7 @@ const SETTINGS_TAB_ICONS: Record<SettingsTab, React.ElementType> = {
   [SettingsTab.Notifications]: Bell,
   [SettingsTab.Privacy]: Shield,
   [SettingsTab.Embeddings]: Brain,
+  [SettingsTab.Diagnostics]: Pulse,
   [SettingsTab.Handbook]: BookOpenText,
   [SettingsTab.Help]: Lifebuoy,
 };
@@ -363,6 +369,7 @@ const SETTINGS_TAB_DESCRIPTIONS: Record<SettingsTab, string> = {
   [SettingsTab.Notifications]: "Notification and reminder settings",
   [SettingsTab.Privacy]: "Privacy and security settings",
   [SettingsTab.Embeddings]: "Embedding model and whole-library chat indexing",
+  [SettingsTab.Diagnostics]: "Logs, hang detection, performance monitor, investigation presets, and diagnostic bundles",
   [SettingsTab.Handbook]: "User guide and documentation",
   [SettingsTab.Help]: "settings.helpDesc",
 };
@@ -948,6 +955,7 @@ export function SettingsPage() {
           {activeTab === SettingsTab.Privacy && (
             <PrivacySettings onChange={() => setHasChanges(true)} />
           )}
+          {activeTab === SettingsTab.Diagnostics && <DiagnosticsSettingsPanel />}
           {activeTab === SettingsTab.Handbook && <HandbookSettings />}
           {activeTab === SettingsTab.Help && <HelpSettings />}
           </Suspense>

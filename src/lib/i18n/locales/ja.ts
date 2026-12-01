@@ -503,6 +503,7 @@ export const ja: Dict = {
   "settings.privacy": "プライバシー",
   "settings.handbook": "ハンドブック",
   "settings.embeddings": "埋め込みとRAG",
+  "settings.diagnostics": "診断",
   "settings.embeddingsDesc": "埋め込みモデルとライブラリ全体のチャット索引",
   "settings.application": "アプリケーション",
   "settings.applicationDesc": "基本的なアプリケーション設定",

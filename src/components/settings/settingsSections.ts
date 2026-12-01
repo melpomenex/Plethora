@@ -29,6 +29,7 @@ export enum SettingsTab {
   Privacy = "privacy",
   Handbook = "handbook",
   Embeddings = "embeddings",
+  Diagnostics = "diagnostics",
   Help = "help",
 }
 
@@ -206,6 +207,11 @@ export const SETTINGS_SECTION_METADATA: SettingsSectionMetadata[] = [
     id: SettingsTab.Embeddings,
     labelKey: "settings.embeddings",
     keywords: ["embedding", "vector", "rag", "semantic", "retrieval", "index", "whole library", "chat"],
+  },
+  {
+    id: SettingsTab.Diagnostics,
+    labelKey: "settings.diagnostics",
+    keywords: ["diagnostics", "logs", "hang", "freeze", "performance", "investigation", "bundle", "export", "crash"],
   },
   {
     id: SettingsTab.Handbook,

@@ -217,4 +217,12 @@ export const SETTINGS_SEARCH_COVERAGE: readonly SettingsSearchCoverageRow[] = [
       "Backfill/pause/reset index actions are consequential; search reveals the index group rather than executing them.",
     ],
   },
+  {
+    section: SettingsTab.Diagnostics,
+    sources: ["DiagnosticsSettingsPanel.tsx"],
+    catalogPrefixes: ["section.diagnostics", "diagnostics."],
+    exclusions: [
+      "Clear diagnostic history and developer fault harness triggers are consequential/dev-only and never executed by search.",
+    ],
+  },
 ];

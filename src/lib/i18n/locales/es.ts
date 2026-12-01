@@ -502,6 +502,7 @@ export const es: Dict = {
   "settings.privacy": "Privacidad",
   "settings.handbook": "Manual",
   "settings.embeddings": "Embeddings y RAG",
+  "settings.diagnostics": "Diagnóstico",
   "settings.embeddingsDesc": "Modelo de embeddings e indexación para chat con toda la biblioteca",
   "settings.application": "Aplicación",
   "settings.applicationDesc": "Ajustes básicos de la aplicación",

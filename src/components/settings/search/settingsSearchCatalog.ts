@@ -2381,6 +2381,62 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     availability: "cloud",
   },
 
+  /* ── Diagnostics ────────────────────────────────────────────────────── */
+  {
+    id: "diagnostics.health",
+    kind: "group",
+    section: SettingsTab.Diagnostics,
+    label: lit("Application health"),
+    aliases: [lit("responsiveness"), lit("hang detection"), lit("memory usage")],
+    keywords: ["health", "frontend", "backend", "responsiveness", "memory", "tasks"],
+    targetId: "diagnostics.health",
+  },
+  {
+    id: "diagnostics.logging",
+    kind: "group",
+    section: SettingsTab.Diagnostics,
+    label: lit("Diagnostic logging"),
+    aliases: [lit("log level"), lit("diagnostics mode")],
+    keywords: ["logging", "mode", "standard", "enhanced", "investigation", "level"],
+    targetId: "diagnostics.logging",
+  },
+  {
+    id: "diagnostics.investigation",
+    kind: "group",
+    section: SettingsTab.Diagnostics,
+    label: lit("Diagnostic investigation"),
+    aliases: [lit("start investigation"), lit("video playback investigation")],
+    keywords: ["investigation", "preset", "reproduce", "freeze", "video", "audio"],
+    targetId: "diagnostics.investigation",
+  },
+  {
+    id: "diagnostics.tools",
+    kind: "group",
+    section: SettingsTab.Diagnostics,
+    label: lit("Diagnostic tools"),
+    aliases: [lit("live logs"), lit("performance monitor"), lit("incident history")],
+    keywords: ["logs", "performance", "dashboard", "incidents", "system info"],
+    targetId: "diagnostics.tools",
+  },
+  {
+    id: "diagnostics.storage",
+    kind: "group",
+    section: SettingsTab.Diagnostics,
+    label: lit("Diagnostic storage"),
+    aliases: [lit("log retention"), lit("clear diagnostics")],
+    keywords: ["storage", "retention", "directory", "clear"],
+    targetId: "diagnostics.storage",
+  },
+  {
+    id: "diagnostics.support",
+    kind: "group",
+    section: SettingsTab.Diagnostics,
+    label: lit("Export diagnostic bundle"),
+    aliases: [lit("export bundle"), lit("copy system info")],
+    keywords: ["export", "bundle", "zip", "support", "redaction"],
+    targetId: "diagnostics.support",
+  },
+
   /* ── Handbook / Help / Account ──────────────────────────────────────── */
   {
     id: "handbook.userHandbook",

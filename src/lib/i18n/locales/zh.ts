@@ -541,6 +541,7 @@ export const zh: Dict = {
   "settings.privacy": "隐私",
   "settings.handbook": "手册",
   "settings.embeddings": "嵌入与 RAG",
+  "settings.diagnostics": "诊断",
   "settings.embeddingsDesc": "嵌入模型与全库聊天索引",
   "settings.application": "应用",
   "settings.applicationDesc": "基础应用设置",

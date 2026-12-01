@@ -642,6 +642,7 @@ export const en: Dict = {
   "settings.help": "Help & Tour",
   "settings.helpDesc": "Replay the guided tour or reset onboarding state",
   "settings.embeddings": "Embeddings & RAG",
+  "settings.diagnostics": "Diagnostics",
   "settings.embeddingsDesc": "Embedding model and whole-library chat indexing",
   "settings.application": "Application",
   "settings.applicationDesc": "Basic application settings",
