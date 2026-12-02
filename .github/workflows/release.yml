@@ -13,7 +13,7 @@ on:
         type: string
         default: ''
       windows_only:
-        description: 'Run only the windows-x86_64 job; skip all other platform/manifest jobs. Used to add the Windows installer to an existing release without touching its other assets.'
+        description: 'Run only the windows-x86_64 job; skip all other platform build jobs. Used to backfill the Windows installer to an existing release without touching its other assets, then regenerate latest.json once all artifacts are present (unless skip_manifest is true).'
         required: false
         type: boolean
         default: false
@@ -961,10 +961,11 @@ jobs:
     # every platform. Instead we run whenever the workflow isn't cancelled and
     # let the manifest script itself enforce that the artifacts it references
     # are present and signed (see the required-signature guard below).
-    # windows_only backfills skip it: latest.json on the existing release
-    # stays byte-identical so already-shipped updaters are untouched.
+    # Backfills (windows_only, linux_only, appimage_only) still run this job
+    # unless skip_manifest is set, so latest.json is generated and uploaded
+    # once all required platform artifacts are present on the release.
     needs: [release, release-appimage]
-    if: ${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && (inputs.windows_only || inputs.skip_manifest || inputs.arch_only)) }}
+    if: ${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && (inputs.skip_manifest || inputs.arch_only)) }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -1098,10 +1099,9 @@ jobs:
     # not match what got uploaded, breaking in-place updates for every Linux
     # AppImage user), upload corruption, and manifest/asset mismatches.
     # Runs even when create-update-manifest failed, so a broken release is
-    # diagnosed here too. windows_only backfills skip manifest regeneration,
-    # so there is no new chain to verify.
+    # diagnosed here too.
     needs: [create-update-manifest]
-    if: ${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && (inputs.windows_only || inputs.skip_manifest || inputs.arch_only)) }}
+    if: ${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && (inputs.skip_manifest || inputs.arch_only)) }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -1120,7 +1120,7 @@ jobs:
 
   sync-release-notes:
     needs: [create-update-manifest]
-    if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.windows_only || inputs.skip_manifest || inputs.arch_only)) }}
+    if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.skip_manifest || inputs.arch_only)) }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
