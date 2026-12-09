@@ -492,7 +492,7 @@ Built on the shoulders of open-source pioneers:
 
 [![Handbook](https://img.shields.io/badge/User%20Handbook-6%20Languages-10B981?style=flat-square)](docs/USER_HANDBOOK.md)
 [![Privacy](https://img.shields.io/badge/Privacy-Local--First%20%26%20E2EE-3B82F6?style=flat-square)](docs/PRIVACY_ARCHITECTURE.md)
-[![Changelog](https://img.shields.io/badge/Changelog-v3.12.0-8B5CF6?style=flat-square)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/github/v/release/melpomenex/Plethora?style=flat-square&label=Changelog&color=8B5CF6)](CHANGELOG.md)
 [![Issues](https://img.shields.io/badge/Issues-Report%20a%20Bug-F97316?style=flat-square)](https://github.com/melpomenex/Plethora/issues)
 
 **[⬆ Back to Top](#plethora)**
