@@ -23,6 +23,8 @@
 [**🛠️ Build & Install**](#%EF%B8%8F-installation--builds) •
 [**📖 Docs**](#-documentation--handbooks)
 
+[**Join the Plethora Discord**](https://discord.gg/k5CcWTsm9G) for help, feedback, and sharing study workflows.
+
 </div>
 
 ---
