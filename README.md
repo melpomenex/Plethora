@@ -8,7 +8,7 @@
 
 *The local-first incremental reading, spaced repetition, and adaptive learning workstation for desktop & mobile.*
 
-[![Version](https://img.shields.io/badge/version-3.12.0-7C3AED?style=for-the-badge)](CHANGELOG.md)
+[![Latest stable release](https://img.shields.io/github/v/release/melpomenex/Plethora?style=for-the-badge&label=version&color=7C3AED)](https://github.com/melpomenex/Plethora/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache%202.0-2563EB?style=for-the-badge)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20iOS%20%7C%20PWA-0D9488?style=for-the-badge)](#%EF%B8%8F-installation--builds)
 [![Tauri](https://img.shields.io/badge/Tauri-2.11-FFC131?style=for-the-badge&logo=tauri&logoColor=black)](https://tauri.app/)
