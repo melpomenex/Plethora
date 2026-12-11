@@ -27,6 +27,7 @@ import {
   validateTutorTurn,
   type TutorTurn,
 } from "../../schemas/tutorTurn";
+import { LESSON_VISUAL_PROMPT } from "../../schemas/lessonVisual";
 import { UNTRUSTED_CONTAINMENT_CLAUSE, wrapUntrustedBlock } from "../containment";
 import { registerTasks } from "../registry";
 import { runTask } from "../runTask";
@@ -147,6 +148,7 @@ function buildTutorTurnInput(input: TutorTurnTaskInput) {
     lines.push("Answer the current lesson question from general knowledge. No library sources are available. Do not claim source verification.");
   }
   lines.push("", `Respond with ONLY a JSON object of this shape: ${TUTOR_TURN_SCHEMA.json}`);
+  if (input.lessonAuthority && (input.forcedMove === "hint" || input.forcedMove === "explain")) lines.push(LESSON_VISUAL_PROMPT);
   return { text: lines.join("\n") };
 }
 

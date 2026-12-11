@@ -5,6 +5,18 @@ import {
 } from "../promptBuilder";
 
 describe("assembleAssistantPrompt", () => {
+  it("asks for useful first-answer visuals without the user requesting a drawing", () => {
+    const assembled = assembleAssistantPrompt({
+      scope: "chat",
+      userQuestion: "Which way does a block accelerate on a smooth ramp rising to the left?",
+    });
+    expect(assembled.userTextPrompt).not.toMatch(/draw|diagram/i);
+    expect(assembled.systemPrompt).toContain("Include a relevant inline visual in the first answer");
+    expect(assembled.systemPrompt).toContain("Do not wait for an explicit request to draw");
+    expect(assembled.systemPrompt).toContain("Respect requests for text only");
+    expect(assembled.systemPrompt).toContain("unsupported by the active sources");
+  });
+
   it("builds a single coherent system message in Chat scope without restrictive refusal instructions", () => {
     const assembled = assembleAssistantPrompt({
       scope: "chat",

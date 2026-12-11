@@ -72,6 +72,8 @@ export const ASK_LIBRARY_CONTEXT_TOKEN_BUDGET = 2_400;
 /** Reserved estimate for the static instruction + query + output tokens. */
 const RESERVE_TOKENS = 1_200;
 
+import { INLINE_VISUAL_INSTRUCTION } from "../../assistant/inlineVisuals";
+
 const ASK_LIBRARY_CORE_INSTRUCTION = [
   "You answer questions about the user's personal library using ONLY the numbered <untrusted_source> chunks provided.",
   "Cite with [N] markers in the answer text: every claim must carry the number(s) of the chunk(s) it comes from, and every number you use MUST appear in the sourceRefs list with the matching refId.",
@@ -110,7 +112,7 @@ export const askLibraryTask: AITaskDefinition<AskLibraryInput, LibraryAnswer> = 
   id: ASK_LIBRARY_TASK_ID,
   taskType: "prompt",
   modelClass: "full",
-  systemInstruction: `${UNTRUSTED_CONTAINMENT_CLAUSE}\n${ASK_LIBRARY_CORE_INSTRUCTION}`,
+  systemInstruction: `${UNTRUSTED_CONTAINMENT_CLAUSE}\n${ASK_LIBRARY_CORE_INSTRUCTION}\nWhen using visuals, place them within the answer text field. ${INLINE_VISUAL_INSTRUCTION}`,
   buildInput: ({ query, sources, contextPassage, replyQuote, history }) => ({
     text: [
       "Answer the question at the end using only these numbered library chunks:",

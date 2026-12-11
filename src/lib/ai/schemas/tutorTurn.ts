@@ -3,6 +3,7 @@
  * (design D24 / ai-socratic-tutoring spec).
  */
 
+import { parseLessonVisual, type LessonVisual } from "./lessonVisual";
 import {
   checkBoolean,
   checkNumber,
@@ -30,6 +31,7 @@ export interface TutorTurn {
   stuckDetected: boolean;
   /** Card candidate the user may promote through the standard preview flow. */
   promoteToCard?: TutorCardPromotion;
+  visual?: LessonVisual;
 }
 
 export const TUTOR_TURN_SCHEMA = {
@@ -100,7 +102,8 @@ export function validateTutorTurn(output: unknown): ValidationOutcome<TutorTurn>
   ) {
     return { ok: false, errors: errors.length > 0 ? errors : ["root: missing required fields"] };
   }
-  return valid({ move, content, hintLevel, stuckDetected, promoteToCard });
+  const visual = parseLessonVisual(source.visual);
+  return valid({ move, content, hintLevel, stuckDetected, promoteToCard, ...(visual ? { visual } : {}) });
 }
 
 function checkStringEnum<T extends string>(

@@ -49,7 +49,27 @@ function seed(scenario: string) {
   const past = createSession({ title: "Memory and attention", selectedDocumentId: docs[0].id, documentName: docs[0].title,
     draft: { text: "How does attention affect recall?", sections: [] }, messages: [] });
   const active = createSession({ selectedDocumentId: scenario === "missing-source" ? "deleted-document" : scenario === "section-picker" ? "qa-fixture-outline" : "",
-    messages: scenario === "conversation" ? [
+    messages: scenario === "incline-direction" ? [
+      {id:"fixture-left-question",role:"user",content:"If I let go of a block on a smooth 30° ramp rising to the left, which way does it accelerate?",timestamp:1792022400000},
+      {id:"fixture-left-reply",role:"assistant",content:"It accelerates down the slope, toward the right.",timestamp:1792022400500},
+      {id:"fixture-left-followup",role:"user",content:"Yeah, but show me.",timestamp:1792022401000},
+      {id:"fixture-left-figure",role:"assistant",content:[
+        "Since the **ramp rises to the left**, the block slides **down the ramp to the right**.",
+        "```plethora-visual", '{"kind":"incline","angle":30,"forces":"both"}', "```",
+      ].join("\n"),timestamp:1792022401500},
+    ] : scenario === "math-superscripts" ? [
+      {id:"fixture-ramp",role:"assistant",content:String.raw`The supplies cost $12.50 + $7.25 = $19.75.
+
+For a \(30^\circ\) incline:
+
+\[
+a = g\sin 30^\circ = 0.5g \approx 4.9\ \text{m/s}^2
+\]
+
+\[
+\vec a = (-4.24,\ -2.45)\ \text{m/s}^2
+\]`,timestamp:1792022401000},
+    ] : scenario === "conversation" ? [
       { id: "fixture-question", role: "user", content: "How do retrieval practice and spacing work together?", timestamp: 1792022400000 },
       { id: "fixture-answer", role: "assistant", content: "Retrieval practice asks you to reconstruct an idea rather than reread it. Spacing makes that reconstruction more effortful by allowing time to pass. Together, they help make knowledge easier to recall later. [1] [2]\n\nA useful routine is to close the source, explain the idea in your own words, then return to it after a delay.", timestamp: 1792022401000,
         submittedScope: { label: "Whole Library", documentIds: docs.map((doc) => doc.id), webSearch: false },
@@ -60,7 +80,7 @@ function seed(scenario: string) {
   });
   saveSessions([active, past]); setActiveSessionId(active.id);
 }
-seed(params.has("sectionPicker") ? "section-picker" : "start");
+seed(params.has("incline-direction") ? "incline-direction" : params.has("math-superscripts") ? "math-superscripts" : params.has("sectionPicker") ? "section-picker" : "start");
 
 function Harness() {
   const { themes, setTheme } = useTheme();

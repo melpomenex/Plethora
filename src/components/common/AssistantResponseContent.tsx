@@ -1,9 +1,27 @@
 import { Brain, CaretDown, Check, CircleNotch } from "@phosphor-icons/react";
 import DOMPurify from "dompurify";
-import { useMemo } from "react";
+import { Fragment, memo, useMemo, useRef } from "react";
 import { useI18n } from "../../lib/i18n";
 import { renderMarkdown } from "../../utils/markdown";
 import { parseAssistantThinking } from "../../utils/assistantThinking";
+
+import { splitInlineVisuals } from "../../lib/ai/assistant/inlineVisuals";
+import type { LessonVisual } from "../../lib/ai/schemas/lessonVisual";
+import { LessonIllustration } from "../study-plans/lessons/LessonIllustration";
+import "../study-plans/lessons/visualLesson.css";
+
+function InlineDiagram({ visual }: { visual: LessonVisual }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return <div className="vl-inline">
+    <LessonIllustration visual={visual}/>
+    <button type="button" ref={trigger} className="vl-expand" onClick={() => dialog.current?.showModal()}>Expand diagram</button>
+    <dialog className="vl-expanded" ref={dialog} aria-label="Expanded diagram" onClose={() => trigger.current?.focus()}>
+      <header><button type="button" autoFocus onClick={() => dialog.current?.close()}>Close</button></header>
+      {<LessonIllustration visual={visual}/>}
+    </dialog>
+  </div>;
+}
 
 export type AssistantThinkingStatus = "running" | "complete" | "interrupted";
 
@@ -38,7 +56,7 @@ function ResponseBody({
   const innerHtml = useMemo(() => {
     if (!markdown && !hasTimestamps) return undefined;
     const root = document.createElement("div");
-    if (markdown) root.innerHTML = DOMPurify.sanitize(renderMarkdown(content));
+    if (markdown) root.innerHTML = DOMPurify.sanitize(renderMarkdown(content, { mathOutput: "mathml" }));
     else root.textContent = content;
     if (hasTimestamps) {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -74,7 +92,7 @@ function ResponseBody({
   );
 }
 
-export function AssistantResponseContent({
+export const AssistantResponseContent = memo(function AssistantResponseContent({
   onTimestampClick,
   content,
   thinking,
@@ -85,6 +103,7 @@ export function AssistantResponseContent({
   const { t } = useI18n();
   const parsed = useMemo(() => parseAssistantThinking(content), [content]);
   const answer = thinking === undefined ? parsed.answer : content;
+  const visualParts = useMemo(() => splitInlineVisuals(answer), [answer]);
   const thinkingText = thinking ?? parsed.thinking;
   const showDisclosure = thinkingText.length > 0 || (thinking === undefined && parsed.hasThinking);
   const statusLabel = status === "running"
@@ -120,7 +139,10 @@ export function AssistantResponseContent({
           </div>
         </details>
       )}
-      <ResponseBody isAnswer onTimestampClick={onTimestampClick} content={answer} markdown={markdown} className={bodyClassName} />
+      {visualParts.map((part,index)=><Fragment key={index}>{part.type==='text'
+        ? <ResponseBody isAnswer onTimestampClick={onTimestampClick} content={part.content} markdown={markdown} className={bodyClassName}/>
+        : part.visual ? <InlineDiagram visual={part.visual}/> : <p className="text-xs text-muted-foreground">{part.partial && status==='running' ? 'Drawing diagram…' : 'Diagram unavailable. See the explanation above or ask to redraw it.'}</p>
+      }</Fragment>)}
     </>
   );
-}
+});

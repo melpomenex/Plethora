@@ -25,6 +25,8 @@ export const CORE_ASSISTANT_IDENTITY =
 
 export const DEFAULT_MAX_VERBATIM_HISTORY_MESSAGES = 12;
 
+import { INLINE_VISUAL_INSTRUCTION } from "./inlineVisuals";
+
 export interface ConversationHistoryTurn {
   id?: string;
   role: "user" | "assistant" | "system";
@@ -184,6 +186,7 @@ export function assembleAssistantPrompt(
     }),
   );
 
+  systemSections.push(INLINE_VISUAL_INSTRUCTION);
   if (input.systemInstruction?.trim()) systemSections.push(input.systemInstruction.trim());
 
   // 3. Security & Untrusted-Input Containment

@@ -190,6 +190,12 @@ const CHUNK_A = "Spaced repetition schedules reviews at expanding intervals to c
 const CHUNK_B = "Active recall means retrieving an answer from memory rather than re-reading the material.";
 
 describe("askLibraryTask definition", () => {
+  it("gives library answers the same proactive visual instruction while preserving answer-field output", () => {
+    expect(askLibraryTask.systemInstruction).toContain("Include a relevant inline visual in the first answer");
+    expect(askLibraryTask.systemInstruction).toContain("unsupported by the active sources");
+    expect(askLibraryTask.systemInstruction).toContain("place them within the answer text field");
+  });
+
   it("carries the containment clause and a static system instruction", () => {
     expect(hasContainmentClause(askLibraryTask.systemInstruction)).toBe(true);
   });

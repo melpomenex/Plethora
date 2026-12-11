@@ -33,6 +33,13 @@ describe("AssistantResponseContent", () => {
     );
     expect(screen.getByText("assistant.thinkingInterrupted")).toBeTruthy();
   });
+  it("uses native math for untrusted replies without exposing unsafe LaTeX links", () => {
+    const {container} = render(<AssistantResponseContent content={String.raw`The unit is \(\text{m/s}^2\). \(\href{https://example.test}{not a link}\)`}/>);
+    const superscript=container.querySelector("math msup");
+    expect(superscript?.children[0].textContent).toBe("m/s");
+    expect(superscript?.children[1].textContent).toBe("2");
+    expect(container.querySelector(".katex-html, a[href], [href]")).toBeNull();
+  });
   it("turns video timestamps into seek controls while keeping code inert", () => {
     const seek = vi.fn();
     render(<AssistantResponseContent content="See [14:25] and [1:02:10]. `Example [01:10]`" onTimestampClick={seek} />);

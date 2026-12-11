@@ -10,6 +10,8 @@ export interface RenderMarkdownOptions {
   docId?: string;
   /** Map of original image paths to stored filenames */
   imageManifest?: Record<string, string>;
+  /** Use native layout for sanitized chat math under desktop CSP. */
+  mathOutput?: "mathml";
 }
 
 /**
@@ -183,7 +185,7 @@ export function hasMarkdownMarkup(text: string): boolean {
 export function renderMarkdown(text: string, options?: RenderMarkdownOptions): string {
   if (!text) return "";
 
-  const cacheKey = getFullCacheKey(text, options?.docId, options?.imageManifest);
+  const cacheKey = getFullCacheKey(text, options?.docId, options?.imageManifest) + ":" + (options?.mathOutput ?? "default");
   const hit = fullCache.get(cacheKey);
   if (hit !== undefined) {
     fullCache.delete(cacheKey);
@@ -215,31 +217,35 @@ export function renderMarkdown(text: string, options?: RenderMarkdownOptions): s
     return `@@INLINECODE_${index}@@`;
   });
 
+  const renderMath = (expression: string, displayMode?: boolean) =>
+    latexToHTML(expression.trim(), { displayMode, output: options?.mathOutput,
+      ...(options?.mathOutput === "mathml" ? { trust: false } : {}) });
+
   // 2. Extract and render LaTeX from raw text BEFORE escapeHtmlFast and Markdown inline regexes.
   protectedRaw = protectedRaw
     .replace(DISPLAY_LATEX_BRACKET_RE, (_match, expression) => {
       const index = displayMathBlocks.length;
       displayMathBlocks.push(
-        `<div class="math-expression-block">${latexToHTML(expression.trim(), { displayMode: true })}</div>`
+        `<div class="math-expression-block">${renderMath(expression, true)}</div>`
       );
       return `\n@@DISPLAYMATH_${index}@@\n`;
     })
     .replace(DISPLAY_LATEX_DOLLAR_RE, (_match, expression) => {
       const index = displayMathBlocks.length;
       displayMathBlocks.push(
-        `<div class="math-expression-block">${latexToHTML(expression.trim(), { displayMode: true })}</div>`
+        `<div class="math-expression-block">${renderMath(expression, true)}</div>`
       );
       return `\n@@DISPLAYMATH_${index}@@\n`;
     })
     .replace(INLINE_LATEX_PAREN_RE, (_match, expression) => {
       const index = inlineMathSegments.length;
-      inlineMathSegments.push(latexToHTML(expression.trim()));
+      inlineMathSegments.push(renderMath(expression));
       return `@@INLINEMATH_${index}@@`;
     })
     .replace(INLINE_LATEX_DOLLAR_RE, (match, prefix, expression) => {
       if (!isLikelyInlineLatex(expression)) return match;
       const index = inlineMathSegments.length;
-      inlineMathSegments.push(latexToHTML(expression.trim()));
+      inlineMathSegments.push(renderMath(expression));
       return `${prefix}@@INLINEMATH_${index}@@`;
     });
 
