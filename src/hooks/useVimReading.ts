@@ -104,7 +104,11 @@ export function useVimReading({
   // Create a stable keydown handler function
   const makeKeyHandler = useCallback(() => {
     return (e: KeyboardEvent) => {
-      if ((e.target as Element | null)?.closest?.('[role="menu"]')) return;
+      const target = e.target as Element | null;
+      // A native dialog owns the keyboard, even when focus is briefly on the
+      // body. Do not activate or exit reader Vim mode on that dialog's Escape.
+      if (target?.closest?.('[role="menu"],dialog[open]') ||
+          (e.key === "Escape" && document.querySelector("dialog[open]"))) return;
       const engine = engineRef.current;
       if (!engine) return;
 

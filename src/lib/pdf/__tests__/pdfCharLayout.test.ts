@@ -145,7 +145,7 @@ describe("pdfCharLayout", () => {
 
     // 1. Character-by-character selection along line 1:
     const startCaret = hitTestPdfChar(layout, 74.2, 312)!;
-    expect(startCaret).toEqual({ pageNumber: 1, charIndex: 0 });
+    expect(startCaret).toMatchObject({ pageNumber: 1, charIndex: 0, lineIndex: 0 });
     for (let len = 1; len <= 5; len += 1) {
       const sel = resolveGeometricSelection(layouts, { pageNumber: 1, charIndex: 0 }, { pageNumber: 1, charIndex: len });
       expect(sel?.text).toBe("人祀先贤祠".slice(0, len));
@@ -242,6 +242,39 @@ describe("pdfCharLayout", () => {
       { pageNumber: 1, charIndex: layout.chars.length },
     );
     expect(sel?.text).toBe("Left one Left two Left three Left four\nRight one Right two Right three Right four");
+  });
+
+  it("keeps both drag directions in a caption beside unrelated body text", () => {
+    const layout = buildPdfPageCharLayout(1, {items:[
+      item("Figure label", 255, 711, 55, 8),
+      item("Left column one", 50, 700, 128, 9),
+      item("A caption starts here", 200, 700, 142, 8),
+      item("Left column two", 50, 691, 130, 9),
+      item("and continues down", 200, 691, 122, 8),
+      item("Left column three", 50, 682, 129, 9),
+      item("to the end.", 200, 682, 60, 8),
+    ]});
+    const start=hitTestPdfChar(layout, 199, 703)!;
+    const end=hitTestPdfChar(layout, 261, 685)!;
+    for (const [a,b] of [[start,end],[end,start]]) {
+      const selection=resolveGeometricSelection(new Map([[1,layout]]),a,b);
+      expect(selection?.text).toBe("A caption starts here and continues down to the end.");
+      expect(selection?.pages[0].pdfRects).toHaveLength(3);
+      expect(selection?.pages[0].pdfRects.every(rect=>rect.x1>=200)).toBe(true);
+    }
+  });
+
+  it("keeps intentional cross-column and cross-page drags broad", () => {
+    const layout = buildPdfPageCharLayout(1, {items:Array.from({length:4},(_,i)=>[
+      item("Left row", 40, 710-i*14, 57, 10), item("Right row", 280, 710-i*14, 67, 10),
+    ]).flat()});
+    const page2 = buildPdfPageCharLayout(2,{items:[item("Next page",40,710,65,10)]});
+    const layouts=new Map([[1,layout],[2,page2]]);
+    const left=hitTestPdfChar(layout,39,714)!;
+    const right=hitTestPdfChar(layout,348,700)!;
+    const next=hitTestPdfChar(page2,106,714)!;
+    expect(resolveGeometricSelection(layouts,left,right)?.text).toBe("Left row Left row Left row Left row\nRight row Right row");
+    expect(resolveGeometricSelection(layouts,right,next)?.pages.map(page=>page.pageNumber)).toEqual([1,2]);
   });
 
   it("supports double-click word selection and triple-click line selection", () => {

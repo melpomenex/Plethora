@@ -62,6 +62,8 @@ export interface PdfPageViewWrapperProps {
   documentId?: string;
   /** Scroll container ref used to clamp floating image-save overlays to visible bounds. */
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
+  /** Whether this retained reader is visible in the workspace. */
+  isReaderActive?: boolean;
   /** 0-indexed page index (page number is `pageIndex + 1`). */
   pageIndex: number;
   /** Resolved display scale (already incorporates fit-width/fit-page). */
@@ -114,6 +116,7 @@ export const PdfPageViewWrapper = memo(function PdfPageViewWrapper({
   pdf,
   documentId,
   scrollContainerRef,
+  isReaderActive = true,
   pageIndex,
   scale,
   rotation = 0,
@@ -134,6 +137,7 @@ export const PdfPageViewWrapper = memo(function PdfPageViewWrapper({
 }: PdfPageViewWrapperProps) {
   const slotRef = useRef<HTMLDivElement | null>(null);
   const pageViewRef = useRef<PdfPageViewInstance | null>(null);
+  const paintAfterHide = useRef(false);
   const [activeViewport, setActiveViewport] = useState<PageViewport | null>(null);
   const pdfPageRef = useRef<PDFPageProxy | null>(null);
   const imageRegionsRef = useRef<PdfImageRegion[]>([]);
@@ -322,6 +326,61 @@ export const PdfPageViewWrapper = memo(function PdfPageViewWrapper({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pdf, pageNumber, embeddedLinks]); // recreate when the document or page number changes
+
+  // A retained tab is display:none while hidden. Some WebViews can discard
+  // that canvas surface without telling PDF.js (which still reports FINISHED).
+  // Draw once when this slot becomes visible again, not every retained page
+  // at once. Preserve the page DOM, PDF worker, viewport and interactive layers.
+  useEffect(() => {
+    if (!isReaderActive) {
+      paintAfterHide.current = true;
+      return;
+    }
+    const slot = slotRef.current;
+    const container = scrollContainerRef?.current;
+    if (!paintAfterHide.current || !slot || !container) return;
+
+    let observer: IntersectionObserver | null = null;
+    let frame = 0;
+    const refresh = () => {
+      if (!container.clientWidth || !container.clientHeight) return;
+      observer?.disconnect();
+      paintAfterHide.current = false;
+      const pageView = pageViewRef.current;
+      // A page loading for the first time will draw when ready. A render
+      // already in progress likewise paints a new surface without our help.
+      if (!pageView || pageView.renderingState === RenderingStates.RUNNING ||
+          pageView.renderingState === RenderingStates.PAUSED) return;
+      if (pageView.renderingState === RenderingStates.FINISHED) {
+        pageView.reset({
+          keepAnnotationLayer: true,
+          keepAnnotationEditorLayer: true,
+          keepXfaLayer: true,
+          keepTextLayer: true,
+          keepCanvasWrapper: true,
+        });
+      }
+      // The existing pagerendered/textlayerrendered handlers publish refs and
+      // reapply overlays for this replacement exactly like a zoom redraw.
+      void pageView.draw().catch((error: unknown) => {
+        if (error instanceof Error && error.name === "RenderingCancelledException") return;
+        if (pageViewRef.current !== pageView) return;
+        console.warn(`[PdfPageView] page ${pageNumber} repaint failed:`, error);
+      });
+    };
+    if (typeof IntersectionObserver === "function") {
+      observer = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) refresh();
+      }, { root: container, rootMargin: "64px 0px" });
+      observer.observe(slot);
+    } else {
+      frame = requestAnimationFrame(refresh);
+    }
+    return () => {
+      observer?.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [isReaderActive, pageNumber, pdf, scrollContainerRef]);
 
   // Re-render on scale change (zoom / fit-width / fit-page recalculation).
   // PDFPageView.update({ scale }) sets this.scale, recomputes the viewport, and

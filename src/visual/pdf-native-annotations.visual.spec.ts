@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test.use({ viewport: { width: 1100, height: 620 } });
+test.use({ viewport: { width: 1100, height: 620 }, launchOptions: { executablePath: process.env.PLETHORA_TEST_CHROMIUM } });
 
 test("displays embedded PDF links and notes, and follows an internal destination", async ({ page }) => {
   await page.goto("/src/visual/entries/pdf-native-annotations-harness.html");

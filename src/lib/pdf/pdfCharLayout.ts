@@ -88,6 +88,8 @@ export interface PdfPageCharLayout {
 export interface PdfCaretPosition {
   pageNumber: number;
   charIndex: number;
+  /** Visual line hit by the pointer, including at a shared caret boundary. */
+  lineIndex?: number;
 }
 
 export interface PdfSelectionPageRects {
@@ -111,6 +113,7 @@ interface RawChar {
   baselineY: number;
   fontHeight: number;
   rtl: boolean;
+  horizontal: boolean;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -274,6 +277,7 @@ export function buildPdfPageCharLayout(
         baselineY: oy,
         fontHeight,
         rtl,
+        horizontal: Math.abs(advY) < 0.15,
       });
     }
   }
@@ -285,13 +289,14 @@ export function buildPdfPageCharLayout(
   // Group characters into visual lines by baseline proximity (tolerant of OCR
   // vertical jitter like 308.7..309.2 on the same line).
   const sortedByY = [...rawChars].sort((a, b) => b.baselineY - a.baselineY || a.x0 - b.x0);
-  const rawLines: Array<{ baselineY: number; fontHeight: number; chars: RawChar[] }> = [];
+  const rawLines: Array<{ baselineY: number; fontHeight: number; chars: RawChar[]; horizontal: boolean }> = [];
 
   for (const ch of sortedByY) {
     let matched: { baselineY: number; fontHeight: number; chars: RawChar[] } | null = null;
     let bestDist = Infinity;
     for (let i = rawLines.length - 1; i >= Math.max(0, rawLines.length - 6); i -= 1) {
       const candidate = rawLines[i];
+      if (candidate.horizontal !== ch.horizontal) continue;
       const tol = Math.max(candidate.fontHeight, ch.fontHeight) * 0.45;
       const dist = Math.abs(ch.baselineY - candidate.baselineY);
       if (dist <= tol && dist < bestDist) {
@@ -310,6 +315,7 @@ export function buildPdfPageCharLayout(
         baselineY: ch.baselineY,
         fontHeight: ch.fontHeight,
         chars: [ch],
+        horizontal: ch.horizontal,
       });
     }
   }
@@ -429,101 +435,59 @@ export function buildPdfPageCharLayout(
   return { pageNumber, chars, lines };
 }
 
-/**
- * Split multi-column lines when a consistent vertical gutter exists across
- * multiple lines on the page, preserving top-to-bottom reading order per column.
- */
-function orderColumnSegments(
-  lines: Array<{ baselineY: number; fontHeight: number; chars: RawChar[] }>,
-): Array<{ baselineY: number; fontHeight: number; chars: RawChar[] }> {
-  if (lines.length < 4) {
-    return [...lines].sort((a, b) => b.baselineY - a.baselineY);
-  }
+type CharSegment = { baselineY: number; fontHeight: number; chars: RawChar[] };
 
-  const medianFh = median(lines.map((l) => l.fontHeight), 10);
-  const gutterThreshold = Math.max(medianFh * 2.5, 18);
-
-  // Find candidate gutter X midpoints on lines that have a wide horizontal gap.
-  const gutterMids: number[] = [];
-  for (const line of lines) {
+/** Split visible gutters before assigning whole segments to reading columns.
+ *  A page-wide column boundary must never cut through a caption or body run. */
+function orderColumnSegments(lines: CharSegment[]): CharSegment[] {
+  const rows = lines.map(line => {
+    const groups: RawChar[][] = [];
+    for (const ch of line.chars) {
+      const last = groups.at(-1);
+      const prev = last?.at(-1);
+      const gap = prev ? Math.max(ch.x0 - prev.x1, prev.x0 - ch.x1) : 0;
+      if (!prev || gap > Math.max(12, Math.max(prev.fontHeight, ch.fontHeight) * 1.65)) groups.push([ch]);
+      else last!.push(ch);
+    }
+    return groups.map(chars => ({
+      baselineY: median(chars.map(ch => ch.baselineY), line.baselineY),
+      fontHeight: median(chars.map(ch => ch.fontHeight), line.fontHeight),
+      chars,
+      left: Math.min(...chars.map(ch => ch.x0)),
+      right: Math.max(...chars.map(ch => ch.x1)),
+    })).sort((a,b) => a.left - b.left);
+  });
+  const ordered = rows.flat();
+  const visualOrder = (a: typeof ordered[number], b: typeof ordered[number]) => b.baselineY - a.baselineY || a.left - b.left;
+  const mids = rows.flatMap(row => {
     let bestGap = 0;
-    let bestMid = 0;
-    for (let i = 0; i < line.chars.length - 1; i += 1) {
-      const gap = line.chars[i + 1].x0 - line.chars[i].x1;
+    let midpoint = 0;
+    for (let i=1;i<row.length;i++) {
+      const gap = row[i].left - row[i-1].right;
       if (gap > bestGap) {
         bestGap = gap;
-        bestMid = (line.chars[i].x1 + line.chars[i + 1].x0) / 2;
+        midpoint = (row[i].left + row[i-1].right) / 2;
       }
     }
-    if (bestGap >= gutterThreshold) {
-      gutterMids.push(bestMid);
-    }
+    return bestGap >= Math.max(18, median(row.map(seg=>seg.fontHeight),10)*2.5) ? [midpoint] : [];
+  });
+  const threshold = Math.max(3, Math.floor(lines.length * 0.35));
+  if (mids.length < threshold) return ordered.sort(visualOrder);
+  const gutter = median(mids, 0);
+  const splitRows = rows.filter(row => row.some(seg=>seg.right<=gutter) &&
+    row.some(seg=>seg.left>=gutter) && !row.some(seg=>seg.left<gutter&&seg.right>gutter));
+  if (splitRows.length < threshold) return ordered.sort(visualOrder);
+  const splitYs = splitRows.map(row=>row[0].baselineY);
+  const topY = Math.max(...splitYs), bottomY = Math.min(...splitYs);
+  const top: typeof ordered = [], left: typeof ordered = [], right: typeof ordered = [], bottom: typeof ordered = [];
+  for (const seg of ordered) {
+    if (seg.right<=gutter) left.push(seg);
+    else if (seg.left>=gutter) right.push(seg);
+    else if (seg.baselineY>=topY) top.push(seg);
+    else if (seg.baselineY<=bottomY) bottom.push(seg);
+    else left.push(seg);
   }
-
-  if (gutterMids.length < Math.max(3, Math.floor(lines.length * 0.35))) {
-    return [...lines].sort((a, b) => b.baselineY - a.baselineY);
-  }
-
-  const gutterX = median(gutterMids, 0);
-  // Verify how many lines cleanly split around gutterX without characters crossing it.
-  let cleanSplits = 0;
-  for (const line of lines) {
-    const hasLeft = line.chars.some((c) => c.x1 <= gutterX + medianFh * 0.25);
-    const hasRight = line.chars.some((c) => c.x0 >= gutterX - medianFh * 0.25);
-    const crosses = line.chars.some((c) => c.x0 < gutterX - medianFh * 0.25 && c.x1 > gutterX + medianFh * 0.25);
-    if (hasLeft && hasRight && !crosses) {
-      cleanSplits += 1;
-    }
-  }
-
-  if (cleanSplits < Math.max(3, Math.floor(lines.length * 0.35))) {
-    return [...lines].sort((a, b) => b.baselineY - a.baselineY);
-  }
-
-  // Partition into full-width header/footer lines, left column, and right column.
-  const leftCol: Array<{ baselineY: number; fontHeight: number; chars: RawChar[] }> = [];
-  const rightCol: Array<{ baselineY: number; fontHeight: number; chars: RawChar[] }> = [];
-  const fullWidthTop: Array<{ baselineY: number; fontHeight: number; chars: RawChar[] }> = [];
-  const fullWidthBottom: Array<{ baselineY: number; fontHeight: number; chars: RawChar[] }> = [];
-
-  const splitYs: number[] = [];
-  for (const line of lines) {
-    const crosses = line.chars.some((c) => c.x0 < gutterX - medianFh * 0.25 && c.x1 > gutterX + medianFh * 0.25);
-    if (!crosses) {
-      const leftChars = line.chars.filter((c) => (c.x0 + c.x1) / 2 < gutterX);
-      const rightChars = line.chars.filter((c) => (c.x0 + c.x1) / 2 >= gutterX);
-      if (leftChars.length > 0 && rightChars.length > 0) {
-        splitYs.push(line.baselineY);
-      }
-    }
-  }
-  const topSplitY = Math.max(...splitYs);
-  const bottomSplitY = Math.min(...splitYs);
-
-  for (const line of lines) {
-    const crosses = line.chars.some((c) => c.x0 < gutterX - medianFh * 0.25 && c.x1 > gutterX + medianFh * 0.25);
-    if (crosses) {
-      if (line.baselineY >= topSplitY) fullWidthTop.push(line);
-      else if (line.baselineY <= bottomSplitY) fullWidthBottom.push(line);
-      else leftCol.push(line);
-      continue;
-    }
-    const leftChars = line.chars.filter((c) => (c.x0 + c.x1) / 2 < gutterX);
-    const rightChars = line.chars.filter((c) => (c.x0 + c.x1) / 2 >= gutterX);
-    if (leftChars.length > 0) {
-      leftCol.push({ baselineY: line.baselineY, fontHeight: line.fontHeight, chars: leftChars });
-    }
-    if (rightChars.length > 0) {
-      rightCol.push({ baselineY: line.baselineY, fontHeight: line.fontHeight, chars: rightChars });
-    }
-  }
-
-  fullWidthTop.sort((a, b) => b.baselineY - a.baselineY);
-  leftCol.sort((a, b) => b.baselineY - a.baselineY);
-  rightCol.sort((a, b) => b.baselineY - a.baselineY);
-  fullWidthBottom.sort((a, b) => b.baselineY - a.baselineY);
-
-  return [...fullWidthTop, ...leftCol, ...rightCol, ...fullWidthBottom];
+  return [top,left,right,bottom].flatMap(group=>group.sort(visualOrder));
 }
 
 /**
@@ -572,10 +536,10 @@ export function hitTestPdfChar(
   const lastChar = layout.chars[bestLine.endChar - 1];
 
   if (pdfX <= firstChar.x0) {
-    return { pageNumber: layout.pageNumber, charIndex: bestLine.startChar };
+    return { pageNumber: layout.pageNumber, charIndex: bestLine.startChar, lineIndex: bestLine.lineIndex };
   }
   if (pdfX >= lastChar.x1) {
-    return { pageNumber: layout.pageNumber, charIndex: bestLine.endChar };
+    return { pageNumber: layout.pageNumber, charIndex: bestLine.endChar, lineIndex: bestLine.lineIndex };
   }
 
   let closestChar = firstChar;
@@ -586,6 +550,7 @@ export function hitTestPdfChar(
       const mid = (ch.x0 + ch.x1) / 2;
       return {
         pageNumber: layout.pageNumber,
+        lineIndex: bestLine.lineIndex,
         charIndex: pdfX < mid ? ch.index : ch.index + 1,
       };
     }
@@ -600,6 +565,7 @@ export function hitTestPdfChar(
   const mid = (closestChar.x0 + closestChar.x1) / 2;
   return {
     pageNumber: layout.pageNumber,
+    lineIndex: bestLine.lineIndex,
     charIndex: pdfX < mid ? closestChar.index : closestChar.index + 1,
   };
 }
@@ -816,6 +782,38 @@ function compareCarets(a: PdfCaretPosition, b: PdfCaretPosition): number {
   return a.charIndex - b.charIndex;
 }
 
+/** Choose an aligned, uninterrupted set of visual runs for same-column mouse drags. */
+function contiguousVisualRun(layout: PdfPageCharLayout, a: PdfCaretPosition, b: PdfCaretPosition): Array<{ from: number; to: number }> | null {
+  if (a.lineIndex===undefined || b.lineIndex===undefined || a.lineIndex===b.lineIndex) return null;
+  const lineA=layout.lines[a.lineIndex], lineB=layout.lines[b.lineIndex];
+  if (!lineA||!lineB) return null;
+  const font=Math.max(lineA.fontHeight,lineB.fontHeight,1);
+  if (Math.abs(lineA.fontHeight-lineB.fontHeight)>font*0.3 || !horizontalOverlapRatio(lineA,lineB)) return null;
+  const alignmentTolerance=Math.max(5,font*0.9);
+  const leftAligned=Math.abs(lineA.x0-lineB.x0)<=alignmentTolerance;
+  const rightAligned=Math.abs(lineA.x1-lineB.x1)<=alignmentTolerance;
+  if (!leftAligned&&!rightAligned) return null;
+  const [top,bottom]=lineA.baselineY>lineB.baselineY?[lineA,lineB]:[lineB,lineA];
+  const [start,end]=top===lineA?[a,b]:[b,a];
+  const edge=leftAligned?'x0':'x1';
+  const reference=(top[edge]+bottom[edge])/2;
+  const candidates=layout.lines.filter(line=>
+    line!==top && line!==bottom && line.baselineY<top.baselineY-font*0.35 && line.baselineY>bottom.baselineY+font*0.35 &&
+    Math.abs(line[edge]-reference)<=alignmentTolerance &&
+    Math.abs(line.fontHeight-font)<=font*0.3 &&
+    horizontalOverlapRatio(top,line) && horizontalOverlapRatio(bottom,line)
+  ).sort((x,y)=>y.baselineY-x.baselineY);
+  const chain=[top,...candidates,bottom];
+  if (chain.slice(1).some((line,i)=>{
+    const step=chain[i].baselineY-line.baselineY;
+    return step<font*0.44||step>font*1.9;
+  })) return null;
+  return chain.map((line,i)=>({
+    from:i===0?clamp(start.charIndex,line.startChar,line.endChar):line.startChar,
+    to:i===chain.length-1?clamp(end.charIndex,line.startChar,line.endChar):line.endChar,
+  })).filter(range=>range.to>range.from);
+}
+
 /**
  * Resolve a geometric selection between `anchor` and `focus` across one or more
  * pages into clean SumatraPDF-style per-line PDF rects and accurately formatted text.
@@ -839,6 +837,8 @@ export function resolveGeometricSelection(
     const toIdx = pageNum === end.pageNumber ? clamp(end.charIndex, 0, layout.chars.length) : layout.chars.length;
     if (fromIdx >= toIdx) continue;
 
+    const visualRun = anchor.pageNumber===focus.pageNumber ? contiguousVisualRun(layout,anchor,focus) : null;
+    const ranges = visualRun ?? [{ from: fromIdx, to: toIdx }];
     const pdfRects: PdfRect[] = [];
     const lineChunks: Array<{
       lineIndex: number;
@@ -848,45 +848,47 @@ export function resolveGeometricSelection(
       paragraphBreakAfter: boolean;
     }> = [];
 
-    let idx = fromIdx;
-    while (idx < toIdx) {
-      const lineIdx = layout.chars[idx].lineIndex;
-      const line = layout.lines[lineIdx];
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let chunkText = "";
-      const firstChar = layout.chars[idx].char;
-      let lastChar = firstChar;
+    for (const {from,to} of ranges) {
+      let idx = from;
+      while (idx < to) {
+        const lineIdx = layout.chars[idx].lineIndex;
+        const line = layout.lines[lineIdx];
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let chunkText = "";
+        const firstChar = layout.chars[idx].char;
+        let lastChar = firstChar;
 
-      while (idx < toIdx && layout.chars[idx].lineIndex === lineIdx) {
-        const ch = layout.chars[idx];
-        minX = Math.min(minX, ch.x0);
-        maxX = Math.max(maxX, ch.x1);
-        chunkText += ch.char;
-        lastChar = ch.char;
-        const nextIdx = idx + 1;
-        if (ch.spaceAfter && nextIdx < toIdx && layout.chars[nextIdx].lineIndex === lineIdx) {
-          chunkText += " ";
+        while (idx < to && layout.chars[idx].lineIndex === lineIdx) {
+          const ch = layout.chars[idx];
+          minX = Math.min(minX, ch.x0);
+          maxX = Math.max(maxX, ch.x1);
+          chunkText += ch.char;
+          lastChar = ch.char;
+          const nextIdx = idx + 1;
+          if (ch.spaceAfter && nextIdx < to && layout.chars[nextIdx].lineIndex === lineIdx) {
+            chunkText += " ";
+          }
+          idx = nextIdx;
         }
-        idx = nextIdx;
-      }
 
-      if (minX < maxX && line) {
-        // Unified per-line height (y0..y1) produces crisp, non-overlapping
-        // SumatraPDF-style highlight bars.
-        pdfRects.push({
-          x1: minX,
-          y1: line.y0,
-          x2: maxX,
-          y2: line.y1,
-        });
-        lineChunks.push({
-          lineIndex: lineIdx,
-          text: chunkText,
-          firstChar,
-          lastChar,
-          paragraphBreakAfter: line.paragraphBreakAfter,
-        });
+        if (minX < maxX && line) {
+          // Unified per-line height (y0..y1) produces crisp, non-overlapping
+          // SumatraPDF-style highlight bars.
+          pdfRects.push({
+            x1: minX,
+            y1: line.y0,
+            x2: maxX,
+            y2: line.y1,
+          });
+          lineChunks.push({
+            lineIndex: lineIdx,
+            text: chunkText,
+            firstChar,
+            lastChar,
+            paragraphBreakAfter: !visualRun && line.paragraphBreakAfter,
+          });
+        }
       }
     }
 
