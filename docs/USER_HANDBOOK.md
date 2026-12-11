@@ -1170,6 +1170,44 @@ After finishing a reading assignment, click **Finish Reading → Check Understan
 - **Targeted Remediation**: Unmet learning gaps surface automatically as remediation items in your Study Queue, linking back to prerequisite concepts or the relevant passage.
 - **Assessment Eligibility**: Track readiness for formal Study Plan assessments under **Guided**, **Open**, or **Test-Out** policies.
 
+### Lessons and your starting point
+
+Open a draft or published plan, pick a topic, and choose **Start lesson**. The lesson opens in a wide workspace with **View source** and **Pin source** when material is linked. You can write your reasoning or use **Practice with choices** when offered; lesson questions are tied to the topic and objective, not a fixed demo. **Check starting point** is optional. It checks a prerequisite when one is available, otherwise the current topic. If your reasoning reveals a gap, the tutor explains it and gives you an unhinted problem in a different situation. A correct guess alone doesn’t count as understanding. Unfinished checks and evidence stay on this device and can guide later practice; they don’t change formal grades or mark a topic complete. If a check can’t start, confirm the configured model and linked source are available, then retry or choose **Keep studying**. If the model times out, try again when it is idle or select another configured model.
+
+
+After the explanation, choose **Try a variation** to apply the idea in a new situation without hints. If the check still finds a gap, choose **Practice this prerequisite** (or **Practice this idea**). If you show your reasoning, Plethora offers the next linked prerequisite or **Continue to the lesson**, which returns you to the original question. You don’t need to open Scoped Tutor to follow this path.
+For text tutoring in Study Plans, Plethora remembers your approval for the same model, endpoint, and request budget on this device. This covers eligible lesson passages and written reasoning you submit for feedback. A different model or endpoint needs a new approval. To reset it, choose **Forget saved lesson model approvals** in **Check starting point**.
+
+**Mixed review.** Starting-point checks put ideas into your Study Plan’s review queue on this device. An unresolved idea returns the next day; supported recall widens the interval. In Plan Home or the plan editor, choose **Start mixed review** when items are due. A fresh scenario asks for your answer and reasoning without naming the concept. The model is called only when you ask for a problem or submit an answer. You can close and resume a generated problem or choose **Review this tomorrow**. Reviews do not affect grades, and local-only and excluded sources keep their privacy restrictions.
+
+**Personal prerequisites.** In a Study Plan, open **Curriculum Outline → Graph**, select a topic, and expand **Personal prerequisites**. Choose **Suggest prerequisites** to look for missing links between existing topics. Review the rationale and any supporting quote before keeping a suggestion. A kept link appears in the graph and is available to starting-point checks; those checks can reuse evidence from other lessons in the same plan. Remove the link from the same panel at any time. The saved curriculum, grades and other devices are not changed. A library-backed plan requires current source material; model-only suggestions are visibly unverified. Cloud approval for graph suggestions is separate from tutoring approval because it includes the shortlist of topic titles. Starting-point checks and mixed reviews share the same tutoring approval when the model, endpoint and request budget match.
+
+**Start from a goal.** In an open Study Plan, type what you want to understand and open one of the matched lessons. The goal stays on this device and isn’t saved; Plethora searches existing topics rather than rewriting the curriculum. Inside **Check starting point**, choose a focus when several prerequisites are available. If your reasoning exposes a source-backed gap, the lesson may pause for an optional check on the smaller missing concept before you try a fresh variation.
+
+**Reasoning across lessons.** After demonstrating an idea in a source-backed variation, use **Save what you learned** to keep a claim, your reasoning steps, and the supporting passage. Later, open **Reasoning from earlier lessons** to review a note or explicitly connect it to the current lesson. You can opt a note into other plans with the same verified source. This stays on the device; it is not a grade or mastery update.
+
+**Independent practice and side questions.** In Graph, select a topic and choose **Practice independently** for open-ended problems without changing grades or the Mixed review schedule. Where shown, **Dictate reasoning** puts the transcript into the answer box for review before submission. Confidence is optional and does not mark mastery. **Ask about this step** opens a separate conversation without replacing your answer; the model receives no hidden answer key. Cloud side questions ask for their own transfer approval.
+
+**Teach from a free-form goal.** From Study Plans, open the teaching session and describe what you want to learn. You can optionally paste study material. Review the suggested route and revise it before you work through its steps. This session does not rewrite an existing Study Plan or change your grades. Model requests are explicit, and model-generated knowledge is not the same as a verified library source.
+
+**Growing your reasoning graph.** You can opt in to grow a local reasoning graph from successful source-backed checks. It connects learner reasoning to the claims it supports, with links back to source passages. This does not run an extra model request by itself. Review or remove saved reasoning, and control whether it can be reused in another plan with the same verified source.
+
+**Built-in dictation on Linux.** The Linux AppImage uses the system’s PipeWire audio capture and an installed local Whisper model. Connect a microphone and set it as the system’s input. If dictation is unavailable, check that your system has PipeWire audio tools and a local speech model is installed. Audio stays on the device, and the app puts the transcript in the answer box for you to review before sending.
+
+### Practice a passage
+
+Select the relevant text in the reader and choose **Practice this passage** (or **Practice** in the compact selection bar), then **Generate practice**. Predict, read the explanation, then try a variation. If the PDF selection included unrelated text, select a smaller section; if the model couldn’t ground the exercise, select a longer, more relevant passage. If cloud approval is required, review what will be sent and the execution budget. You can remember approval for passage practice with that model and endpoint on this device, or use **Forget saved model approval** in the practice screen. The saved approval doesn’t cover sending your optional written reasoning for feedback. Press **Esc** or click outside the practice dialog to return to the reader.
+
+### Diagrams in answers and original PDF figures
+
+Ask a normal question in **Assistant**, **Document Q&A**, or a supported Study Plans tutor. The model can include a diagram without being asked explicitly, but not every answer needs one. **Expand diagram** opens a larger view. Supported illustrations include step sequences, relationship graphs, inclined-plane force diagrams, quadratic plots, and a small molecule catalog (water, ethanol, benzene, caffeine). Not all questions or models yield a usable diagram. Check generated figures and equations against the source.
+
+To explain a figure that’s already in a PDF, choose **Explain figure** in the PDF toolbar and drag around it on one page. Review the crop, pick an enabled image-capable model, then request the explanation. Numbered arrows are optional. A supported Ollama vision model running on this device can keep the crop local; cloud models receive only the previewed crop after you choose **Send crop and explain**. A text-only model won’t appear in the vision picker. If local Ollama is loading or busy, you can cancel and try again once it’s idle. AI-excluded documents cannot be sent for explanation; local-only policies block cloud vision.
+
+### Optional language profiles
+
+If language learning is enabled, the plan’s language-profile controls are collapsed until opened. Choose **None** in the plan’s profile selector and save to unlink that plan. To hide these controls everywhere, turn off **Show language-learning tools in readers** in **Settings → Language Learning**.
+
 ---
 
 ## Analytics & Progress Tracking

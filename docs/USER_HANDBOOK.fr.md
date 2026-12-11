@@ -170,7 +170,7 @@ Lorsque vous préparez des clips de navigateur ou des documents longs entrants d
 - **`[3]` Reference Only Vault (`P95`, Archivé)** : stocke pour référence/recherche sans entrer dans votre file d'attente SRS due.
 - **`[C]` Pre-Chunk by Chapter / H2 Headings** : divise les documents Markdown (`## ` / `# `) ou HTML (`<h2>` / `<h1>`) en sections enfants ordonnées qui héritent de la priorité de niveau choisie.
 
-**Exemple :** L'importation d'un article Markdown en 3 sections ("## Consensus Basics`, `## Leader Election`, `## Log Replication`) avec **Pre-Chunk by Chapter / H2 Headings** activé et en appuyant sur `1` crée 3 sections intitulées à la priorité 10.
+**Exemple :** L'importation d'un article Markdown en 3 sections (`## Consensus Basics`, `## Leader Election`, `## Log Replication`) avec **Pre-Chunk by Chapter / H2 Headings** activé et en appuyant sur `1` crée 3 sections intitulées à la priorité 10.
 
 ### Visionneuse de documents
 
@@ -1127,6 +1127,44 @@ Après avoir terminé un devoir de lecture, cliquez sur **Terminer la lecture �
 
 - **Remédiation ciblée** : les lacunes d'apprentissage non comblées apparaissent automatiquement sous forme d'éléments de remédiation dans votre file d'attente d'étude, renvoyant aux concepts préalables ou au passage pertinent.
 - **Éligibilité à l'évaluation** : suivez l'état de préparation aux évaluations formelles du plan d'étude dans le cadre des politiques **Guidée**, **Ouvert** ou **Test-Out**.
+
+### Leçons et point de départ
+
+Ouvrez un plan brouillon ou publié, choisissez un sujet, puis sélectionnez **Start lesson** (démarrer la leçon). La leçon s’ouvre dans un espace élargi. Si une source est liée, utilisez **View source** pour la consulter ou **Pin source** pour l’épingler. Écrivez votre raisonnement ou choisissez **Practice with choices** si l’option est proposée. Les questions dépendent du sujet et de l’objectif. Le contrôle facultatif **Check starting point** porte sur un prérequis s’il en existe un, sinon sur le sujet en cours. Si votre raisonnement révèle une lacune, le tuteur explique la notion puis propose un autre problème sans indice. Une bonne réponse au hasard ne suffit pas. Les contrôles inachevés et les indices de maîtrise restent sur cet appareil et peuvent orienter les entraînements suivants, sans modifier les notes officielles ni valider le sujet. Si le contrôle ne s’ouvre pas, vérifiez le modèle configuré et la source liée. Réessayez ou revenez à la leçon avec **Keep studying**. Si le délai est dépassé, réessayez quand le modèle est disponible ou choisissez un autre modèle configuré.
+
+
+Après l’explication, choisis **Try a variation** pour appliquer l’idée à une nouvelle situation sans indice. S’il reste une lacune, choisis **Practice this prerequisite** ou **Practice this idea**. Si ton raisonnement montre que tu as compris, Plethora propose le prérequis lié suivant ou **Continue to the lesson** pour revenir à la question d’origine. Pas besoin d’ouvrir le tuteur contextuel.
+Dans les plans d’étude, Plethora mémorise ton autorisation de tutorat textuel sur cet appareil tant que le modèle, le point de connexion et le budget par demande restent les mêmes. Elle couvre les passages autorisés et le raisonnement que tu soumets au tuteur. Un autre modèle ou point de connexion nécessite une nouvelle autorisation. Pour la retirer, choisis **Forget saved lesson model approvals** dans **Check starting point**.
+
+**Révision mixte.** Les vérifications du point de départ ajoutent les notions à la file du plan sur cet appareil. Une notion mal comprise revient le lendemain ; une réponse argumentée correcte allonge l’intervalle. Lance la révision depuis l’accueil du plan ou l’éditeur. Un scénario inédit te demande d’expliquer ta réponse sans nommer la notion à appliquer. Le modèle n’est appelé qu’à la demande d’un problème ou à l’envoi d’une réponse. Tu peux reprendre une question ou la reporter à demain. Les notes et les restrictions de confidentialité ne changent pas.
+
+**Prérequis personnels.** Dans le plan, ouvrez **Programme → Graphe**, sélectionnez un sujet et développez **Prérequis personnels**. Demandez des suggestions, consultez leur justification et le passage à l’appui, puis conservez ou ignorez chaque lien. Les liens conservés apparaissent sur le graphe et guident les vérifications de départ, qui réutilisent les résultats d’autres leçons du même plan. Vous pouvez les supprimer dans ce panneau. Le programme enregistré, les notes et les autres appareils restent inchangés. Un plan fondé sur la bibliothèque exige des sources à jour ; les suggestions du modèle seul sont signalées comme non vérifiées. Les suggestions ont leur propre autorisation dans le cloud, car elles incluent d’autres titres de sujets. Les vérifications de départ et les révisions mixtes partagent l’autorisation si le modèle, le point d’accès et le budget sont identiques.
+
+**Partir d’un objectif.** Décrivez ce que vous voulez comprendre, puis ouvrez une leçon correspondante dans le plan. L’objectif n’est ni envoyé ni enregistré. Si plusieurs prérequis existent, choisissez un point de départ. Une lacune que la source permet d’expliquer peut déclencher une courte vérification facultative avant la variante.
+
+**Raisonnement des leçons précédentes.** Après avoir réussi une variante fondée sur des sources, enregistrez une idée, les étapes de votre raisonnement et le passage à l’appui. Consultez la note dans une autre leçon ou reliez-la au sujet actuel. Avec votre accord, elle peut apparaître dans d’autres plans qui utilisent la même source vérifiée. Elle reste sur cet appareil et ne modifie pas les notes.
+
+**Pratique autonome et questions à part.** Choisissez un sujet dans le graphe pour des problèmes ouverts, sans modifier vos notes ni le calendrier de révision mixte. Vous pouvez relire le texte dicté avant de l’envoyer et indiquer votre degré de confiance. Chaque étape dispose de sa propre conversation, sans transmettre le corrigé caché. Les questions à part dans le cloud demandent une autorisation distincte.
+
+**Apprendre à partir d’un objectif libre.** Ouvrez une session d’enseignement libre dans les plans d’étude et décrivez votre objectif. Vous pouvez coller des ressources. Vérifiez ou révisez le parcours avant de le suivre. La session ne modifie aucun plan existant ni aucune note. Le savoir du modèle n’est pas une source vérifiée de la bibliothèque.
+
+**Enrichir le graphe de raisonnement.** Sur votre accord, des vérifications réussies et fondées sur des sources enrichissent le graphe local. Les raisonnements sont reliés aux affirmations et aux passages à l’appui. Aucun appel de modèle supplémentaire n’est nécessaire. Vous pouvez consulter, supprimer ou réutiliser une note dans un autre plan avec la même source vérifiée.
+
+**Dictée sous Linux.** L’AppImage utilise la capture PipeWire et un modèle Whisper local installé. Sélectionnez un microphone comme entrée système. La dictée nécessite les outils audio de PipeWire et un modèle installé. Le son reste sur l’appareil ; relisez la transcription avant envoi.
+
+### S’entraîner sur un passage
+
+Sélectionnez un extrait dans le lecteur, choisissez **Practice this passage** (ou **Practice** dans la barre compacte), puis **Generate practice**. Formulez une prédiction, lisez l’explication, puis essayez une variante. Si la sélection PDF déborde sur un autre texte, réduisez-la. Si le modèle ne peut pas appuyer l’exercice sur la source, choisissez un passage plus long et pertinent. Avant d’autoriser un traitement distant, vérifiez les données transmises et le budget d’exécution. L’autorisation peut être mémorisée pour ce modèle et ce point d’accès sur cet appareil, ou révoquée avec **Forget saved model approval**. Elle ne couvre pas l’envoi de votre raisonnement écrit facultatif pour obtenir un retour. Appuyez sur **Échap** ou cliquez en dehors de la boîte de dialogue pour revenir au lecteur.
+
+### Schémas dans les réponses et figures d’un PDF
+
+Posez une question ordinaire dans **Assistant**, **Document Q&A** ou un tuteur de plan compatible. Le modèle peut ajouter un schéma sans demande explicite, mais ce n’est pas systématique. **Expand diagram** ouvre une vue agrandie. Les illustrations prises en charge incluent les suites d’étapes, les graphes de relations, les schémas de forces sur un plan incliné, les courbes quadratiques et quelques molécules (eau, éthanol, benzène, caféine). Tous les modèles ne produisent pas un schéma utilisable. Vérifiez les figures et équations dans la source.
+
+Pour expliquer une figure d’origine, choisissez **Explain figure** dans la barre d’outils PDF, puis encadrez la figure sur une page. Vérifiez l’aperçu, sélectionnez un modèle activé qui accepte les images et demandez l’explication. Les flèches numérotées sont facultatives. Un modèle de vision Ollama compatible sur cet appareil garde le recadrage en local. Seule la zone affichée est envoyée au modèle distant lorsque vous choisissez **Send crop and explain**. Les modèles texte seul n’apparaissent pas dans la liste. Si Ollama est occupé, annulez et réessayez quand il sera disponible. Les documents exclus de l’IA sont bloqués ; les règles de traitement exclusivement local interdisent les modèles distants.
+
+### Profils de langue facultatifs
+
+Si l’apprentissage des langues est activé, les réglages du profil sont repliés dans le plan. Choisissez **None** et enregistrez pour dissocier le profil du plan. Pour masquer ces options dans tous les plans, désactivez **Show language-learning tools in readers** dans **Paramètres → Apprentissage des langues**.
 
 ---
 

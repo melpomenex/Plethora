@@ -1148,6 +1148,44 @@ Después de terminar una tarea de lectura, haga clic en **Finalizar lectura → 
 - **Remediación dirigida**: las brechas de aprendizaje no satisfechas aparecen automáticamente como elementos de remediación en su cola de estudio, vinculándose a conceptos de requisitos previos o al pasaje relevante.
 - **Elegibilidad de evaluación**: realice un seguimiento de la preparación para las evaluaciones formales del plan de estudio según las políticas **guiadas**, **abiertas** o **de prueba**.
 
+### Lecciones y punto de partida
+
+Abre un plan en borrador o publicado, elige un tema y selecciona **Start lesson** (iniciar lección). La lección se abre en un espacio amplio. Si hay material vinculado, puedes abrirlo con **View source** o fijarlo con **Pin source**. Escribe tu razonamiento o elige **Practice with choices** cuando esté disponible. Las preguntas se adaptan al tema y al objetivo. **Check starting point** es opcional: evalúa un requisito previo si lo hay, o el tema actual. Si detecta una laguna en tu razonamiento, el tutor explica la idea y te propone otro problema sin pistas. Acertar por azar no demuestra comprensión. Las comprobaciones pendientes y las evidencias quedan en este dispositivo y pueden orientar futuras prácticas, sin cambiar notas oficiales ni marcar el tema como completado. Si la comprobación no se abre, revisa el modelo configurado y la fuente vinculada. Vuelve a intentarlo o elige **Keep studying**. Si el modelo no responde a tiempo, espera a que esté libre o prueba otro modelo configurado.
+
+
+Después de la explicación, elige **Try a variation** para aplicar la idea a una situación nueva y sin pistas. Si aún hay una laguna, elige **Practice this prerequisite** o **Practice this idea**. Si tu razonamiento demuestra comprensión, Plethora propone el siguiente requisito vinculado o **Continue to the lesson** para volver a la pregunta original. No hace falta abrir el tutor contextual.
+Para la tutoría de texto en los planes de estudio, Plethora recuerda tu autorización en este dispositivo si no cambian el modelo, el punto de conexión ni el presupuesto de la solicitud. Esto incluye los pasajes permitidos y el razonamiento que envíes para recibir comentarios. Si cambias de modelo o punto de conexión, tendrás que autorizarlo una vez. Puedes borrar la autorización en **Check starting point → Forget saved lesson model approvals**.
+
+**Repaso mixto.** Las comprobaciones del punto de partida añaden ideas a la cola local del plan. Una idea no resuelta vuelve al día siguiente; demostrar que la recuerdas amplía el intervalo. Inicia el repaso desde la página de inicio del plan o el editor cuando haya temas pendientes. El problema nuevo pide una respuesta razonada sin nombrar el concepto. El modelo solo se usa al solicitar un problema o enviar tu respuesta. Puedes retomar un problema generado o aplazarlo hasta mañana. El repaso no cambia las notas ni los límites de privacidad.
+
+**Requisitos previos personales.** En el plan, abre **Esquema curricular → Gráfico**, selecciona un tema y despliega **Requisitos previos personales**. Pide sugerencias, revisa la justificación y el pasaje de apoyo, y guarda o descarta cada enlace. Los enlaces guardados aparecen en el gráfico y orientan las comprobaciones iniciales junto con la evidencia de otras lecciones del mismo plan. Puedes quitarlos en ese panel. El currículo, las calificaciones y otros dispositivos no cambian. Los planes basados en la biblioteca requieren fuentes vigentes; las sugerencias basadas solo en el modelo se marcan como no verificadas. Las sugerencias tienen su propia autorización en la nube porque incluyen títulos de otros temas. Las comprobaciones iniciales y los repasos mixtos comparten autorización cuando coinciden el modelo, el destino y el presupuesto.
+
+**Empezar desde un objetivo.** Describe lo que quieres entender y abre una lección que coincida en el plan. El objetivo no se envía ni se guarda. En la comprobación inicial puedes elegir un enfoque cuando haya varios requisitos. Si detecta una carencia que las fuentes pueden aclarar, la lección puede ofrecer una comprobación breve y opcional antes de probar otra variante.
+
+**Razonamiento de lecciones anteriores.** Tras superar una variante basada en fuentes, guarda la afirmación, tus pasos de razonamiento y el pasaje de apoyo. En una lección posterior, revisa la nota o solicita conectarla con el tema actual. Si lo permites, se puede usar en otros planes con la misma fuente verificada. Se conserva en este dispositivo y no cambia las calificaciones.
+
+**Práctica independiente y preguntas secundarias.** Selecciona un tema en el gráfico para resolver problemas abiertos sin alterar las notas ni el calendario de repaso mixto. Puedes revisar lo dictado antes de enviarlo y señalar tu confianza de forma opcional. Cada paso tiene una conversación separada; no se envían las claves de respuesta. Las preguntas secundarias en la nube necesitan su propia autorización.
+
+**Aprender desde un objetivo libre.** Abre una sesión de aprendizaje libre en Planes de estudio y describe lo que quieres aprender. Puedes pegar material. Revisa o modifica la ruta antes de seguirla. La sesión no modifica planes ni calificaciones. El conocimiento generado no equivale a una fuente de la biblioteca verificada.
+
+**Ampliar el gráfico de razonamiento.** Si lo activas, las comprobaciones acertadas y respaldadas por fuentes amplían un gráfico local que vincula el razonamiento, las afirmaciones y los pasajes. No se hacen llamadas adicionales al modelo por guardar estos vínculos. Puedes revisar o eliminar notas y decidir si se reutilizan con la misma fuente verificada en otros planes.
+
+**Dictado en Linux.** El AppImage usa la captura de PipeWire y un modelo Whisper local instalado. Conecta un micrófono y selecciónalo como entrada del sistema. Si faltan las herramientas de audio o un modelo local, el dictado no estará disponible. El audio permanece en el dispositivo y puedes revisar el texto antes de enviarlo.
+
+### Practicar un pasaje
+
+Selecciona el texto en el lector, elige **Practice this passage** (o **Practice** en la barra compacta) y luego **Generate practice**. Haz una predicción, lee la explicación y prueba una variante. Si el PDF incluye texto ajeno en la selección, reduce el fragmento. Si el modelo no puede respaldar el ejercicio, selecciona un pasaje más largo y pertinente. Si se solicita permiso para usar la nube, revisa los datos y el presupuesto de ejecución. Puedes recordar el permiso para ese modelo y ese servidor en este dispositivo, o retirarlo con **Forget saved model approval**. Este permiso no cubre el envío de tu razonamiento escrito opcional para recibir comentarios. Pulsa **Esc** o haz clic fuera del cuadro para volver al lector.
+
+### Diagramas en respuestas y figuras de PDF
+
+Haz una pregunta normal en **Assistant**, **Document Q&A** o un tutor compatible de un plan. El modelo puede añadir un diagrama sin que lo pidas, pero no todas las respuestas lo necesitan. **Expand diagram** amplía la vista. Se admiten secuencias, gráficos de relaciones, diagramas de fuerzas en planos inclinados, gráficas cuadráticas y algunas moléculas (agua, etanol, benceno y cafeína). No todos los modelos devuelven un diagrama útil. Comprueba las figuras y las ecuaciones con la fuente.
+
+Para explicar una figura original de un PDF, selecciona **Explain figure** en la barra del PDF y encierra la figura en un rectángulo dentro de una página. Revisa el recorte, elige un modelo activado que acepte imágenes y solicita la explicación. Las flechas numeradas son opcionales. Un modelo de visión compatible de Ollama en este dispositivo mantiene el recorte aquí. El modelo en la nube solo recibe el recorte de la vista previa al pulsar **Send crop and explain**. Los modelos de solo texto no aparecen en la lista. Si Ollama está cargando o está ocupado, cancela y reintenta cuando esté libre. Los documentos excluidos de la IA están bloqueados; las reglas de uso solo local impiden recurrir a la nube.
+
+### Perfiles de idioma opcionales
+
+Si el aprendizaje de idiomas está activado, los controles del perfil están plegados en el plan. Elige **None** y guarda para desvincular el perfil. Para ocultar estos controles en todos los planes, desactiva **Show language-learning tools in readers** en **Configuración → Aprendizaje de idiomas**.
+
 ---
 
 ## Análisis y seguimiento del progreso

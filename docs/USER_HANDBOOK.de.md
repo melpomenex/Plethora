@@ -1148,6 +1148,44 @@ Nachdem Sie eine Leseaufgabe abgeschlossen haben, klicken Sie auf **Lesung beend
 - **Gezielte Korrektur**: Nicht geschlossene Lernlücken werden automatisch als Korrekturelemente in Ihrer Studienwarteschlange angezeigt und verweisen auf die erforderlichen Konzepte oder die entsprechende Passage.
 - **Bewertungsberechtigung**: Verfolgen Sie die Bereitschaft für formelle Studienplanbewertungen gemäß den Richtlinien **Geführt**, **Offen** oder **Test-Out**.
 
+### Lektionen und Einstiegstest
+
+Öffne einen Entwurf oder einen veröffentlichten Plan, wähle ein Thema und klicke auf **Start lesson** (Lektion starten). Die Lektion öffnet sich in einer breiten Ansicht. Verknüpftes Material kannst du über **View source** anzeigen oder über **Pin source** anheften. Schreibe deine Begründung oder nutze, falls angeboten, **Practice with choices**. Die Fragen richten sich nach Thema und Lernziel. Mit **Check starting point** kannst du freiwillig eine Voraussetzung oder, falls keine verfügbar ist, das aktuelle Thema prüfen. Erkennt der Tutor eine Lücke in deiner Begründung, erklärt er das Konzept und stellt eine neue Aufgabe ohne Hinweise. Richtiges Raten reicht nicht als Verständnisnachweis. Unfertige Tests und Lernnachweise bleiben auf diesem Gerät und können künftige Übungen beeinflussen. Sie ändern weder offizielle Bewertungen noch den Abschlussstatus eines Themas. Lässt sich der Test nicht öffnen, prüfe das konfigurierte Modell und die verknüpfte Quelle. Versuche es erneut oder gehe mit **Keep studying** zur Lektion zurück. Bei einer Zeitüberschreitung versuche es später erneut oder wähle ein anderes konfiguriertes Modell.
+
+
+Wähle nach der Erklärung **Try a variation**, um das Gelernte ohne Hinweise auf eine neue Situation anzuwenden. Besteht noch eine Lücke, wähle **Practice this prerequisite** oder **Practice this idea**. Wenn deine Begründung zeigt, dass du das Konzept verstanden hast, schlägt Plethora die nächste verknüpfte Voraussetzung vor oder kehrt mit **Continue to the lesson** zur ursprünglichen Aufgabe zurück. Dafür musst du den themenbezogenen Tutor nicht öffnen.
+Für textbasierte Betreuung in Lernplänen merkt sich Plethora deine Zustimmung auf diesem Gerät, solange Modell, Endpunkt und Anfragebudget gleich bleiben. Das gilt für freigegebene Lektionstexte und Begründungen, die du für Feedback absendest. Ein anderes Modell oder ein anderer Endpunkt erfordert eine neue Zustimmung. Unter **Check starting point** kannst du gespeicherte Zustimmungen mit **Forget saved lesson model approvals** löschen.
+
+**Gemischte Wiederholung.** Tests zum Ausgangspunkt legen Themen auf diesem Gerät in die Warteschlange des Lernplans. Offene Themen kommen am nächsten Tag zurück; bei erfolgreichem Abruf wächst der Abstand. Starte die gemischte Wiederholung in der Planübersicht oder im Editor, wenn Themen fällig sind. Eine neue Aufgabe fragt nach deiner Antwort und Begründung, ohne das Konzept zu nennen. Das Modell wird erst beim Erstellen eines Problems oder beim Absenden der Antwort aufgerufen. Du kannst eine Aufgabe später fortsetzen oder morgen wiederholen. Noten und Datenschutzeinstellungen bleiben unverändert.
+
+**Persönliche Voraussetzungen.** Öffne im Lernplan **Lehrplanübersicht → Graph**, wähle ein Thema und klappe **Persönliche Voraussetzungen** auf. Fordere Vorschläge an, prüfe Begründung und Belegstelle und behalte sinnvolle Verbindungen. Gespeicherte Verbindungen erscheinen im Graphen und helfen bei Einstiegschecks; Ergebnisse anderer Lektionen desselben Plans können wiederverwendet werden. Du kannst die Verbindungen jederzeit entfernen. Lehrplan, Noten und andere Geräte bleiben unverändert. Bibliotheksbasierte Pläne benötigen aktuelle Quellen; Vorschläge aus reinem Modellwissen sind als ungeprüft gekennzeichnet. Graphvorschläge benötigen eine eigene Zustimmung für die Cloud, da sie weitere Thementitel enthalten. Einstiegschecks und gemischte Wiederholungen teilen die Zustimmung bei gleichem Modell, Endpunkt und Budget.
+
+**Mit einem Ziel beginnen.** Beschreibe im Lernplan, was du verstehen möchtest, und öffne eine passende Lektion. Das Ziel wird weder gespeichert noch gesendet. Unter **Einstieg prüfen** kannst du bei mehreren Voraussetzungen einen Schwerpunkt wählen. Bei einer belegbaren Lücke kann die Lektion vor einer neuen Variante einen freiwilligen Kurzcheck zum fehlenden Konzept anbieten.
+
+**Argumentation aus früheren Lektionen.** Nach einer erfolgreichen quellenbasierten Variante kannst du eine Aussage, deine Begründungsschritte und die Belegstelle speichern. Öffne in einer späteren Lektion **Argumentation aus früheren Lektionen**, um sie anzusehen oder gezielt einzubeziehen. Wenn du es erlaubst, kann die Notiz in anderen Plänen mit derselben verifizierten Quelle erscheinen. Sie bleibt auf diesem Gerät und ändert keine Noten.
+
+**Eigenständiges Üben und Nebenfragen.** Wähle im Graphen ein Thema für offene Übungsfragen, ohne Noten oder Wiederholungstermine zu ändern. Diktierte Antworten kannst du vor dem Absenden prüfen. Deine Sicherheitseinschätzung ist freiwillig. Nebenfragen haben pro Schritt ein eigenes Gespräch; der Lösungsschlüssel wird nicht gesendet. Für Cloud-Nebenfragen ist eine eigene Zustimmung erforderlich.
+
+**Mit einem freien Lernziel beginnen.** Öffne die freie Lerneinheit in den Lernplänen und beschreibe, was du lernen möchtest. Du kannst Material einfügen und den vorgeschlagenen Lernweg prüfen oder überarbeiten. Bestehende Lernpläne und Noten bleiben unverändert. Modellwissen ist nicht dasselbe wie eine geprüfte Bibliotheksquelle.
+
+**Den Argumentationsgraphen erweitern.** Du kannst erlauben, dass erfolgreiche quellenbasierte Checks den Graphen auf diesem Gerät erweitern. Begründungen bleiben mit Aussagen und Belegstellen verbunden. Dadurch wird keine zusätzliche Modellanfrage ausgelöst. Du kannst Einträge prüfen, löschen oder für andere Pläne mit derselben geprüften Quelle freigeben.
+
+**Diktieren unter Linux.** Das AppImage verwendet die Audioaufnahme von PipeWire und ein installiertes lokales Whisper-Modell. Wähle ein Mikrofon als Systemeingang. Fehlen die Audio-Werkzeuge oder ein lokales Sprachmodell, ist Diktieren nicht verfügbar. Der Ton bleibt auf dem Gerät; du prüfst den Text vor dem Absenden.
+
+### Eine Textstelle üben
+
+Markiere im Reader eine passende Textstelle und wähle **Practice this passage** (in der kompakten Leiste **Practice**), danach **Generate practice**. Sage das Ergebnis voraus, lies die Erklärung und löse eine Variante. Markiert das PDF fremden Text mit, wähle einen kleineren Ausschnitt. Fehlen Belege für die Übung, wähle eine längere, passendere Stelle. Prüfe vor einer Cloud-Freigabe die übermittelten Daten und das Ausführungsbudget. Du kannst die Freigabe für dieses Modell und diesen Endpunkt auf diesem Gerät speichern oder über **Forget saved model approval** widerrufen. Sie deckt nicht das Senden deiner optionalen schriftlichen Begründung für Rückmeldungen ab. **Esc** oder ein Klick außerhalb des Dialogs führt zum Reader zurück.
+
+### Diagramme in Antworten und PDF-Abbildungen
+
+Stell im **Assistant**, in **Document Q&A** oder bei einem unterstützten Tutor im Lernplan eine normale Frage. Das Modell kann von sich aus ein Diagramm ergänzen; nicht jede Antwort braucht eines. **Expand diagram** vergrößert es. Möglich sind Abläufe, Beziehungsgraphen, Kraftdiagramme für schiefe Ebenen, quadratische Funktionsgraphen und einige Moleküle (Wasser, Ethanol, Benzol, Koffein). Nicht jedes Modell liefert eine brauchbare Darstellung. Prüfe Diagramme und Gleichungen anhand der Quelle.
+
+Wähle in der PDF-Werkzeugleiste **Explain figure** und ziehe auf einer Seite einen Rahmen um die Originalabbildung. Prüfe den Ausschnitt, wähle ein aktiviertes Modell mit Bildverarbeitung und fordere die Erklärung an. Nummerierte Pfeile sind optional. Ein unterstütztes Ollama-Bildmodell auf dem Gerät hält den Ausschnitt lokal. Beim Klick auf **Send crop and explain** erhält das Cloud-Modell nur den gezeigten Ausschnitt. Reine Textmodelle werden nicht angeboten. Ist Ollama noch beschäftigt, brich ab und versuche es später erneut. Von KI ausgeschlossene Dokumente sind gesperrt; Nur-lokal-Regeln blockieren Cloud-Modelle.
+
+### Optionale Sprachprofile
+
+Bei aktiviertem Sprachenlernen sind die Sprachprofil-Einstellungen im Plan zunächst eingeklappt. Wähle **None** und speichere, um das Profil vom Plan zu trennen. Zum Ausblenden in allen Plänen deaktiviere **Show language-learning tools in readers** unter **Einstellungen → Sprachenlernen**.
+
 ---
 
 ## Analysen und Fortschrittsverfolgung
