@@ -384,6 +384,7 @@ export const ASSISTANT_MIN_WIDTH = 300;
 export const ASSISTANT_MAX_WIDTH = 800;
 export const READER_MIN_WIDTH = 320;
 const MAX_STORED_MESSAGES = 200;
+const ASSISTANT_DRAFT_SAVE_MS = 500;
 const MAX_ATTACHED_IMAGES = 4;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB raw file limit
 const CARD_CREATION_TOOL_NAMES = new Set(["create_qa_card", "create_cloze_card", "batch_create_cards"]);
@@ -1231,7 +1232,39 @@ export function AssistantPanel({
   const lastContextSignatureRef = useRef<string | null>(null);
   const activeConversationKeyRef = useRef<string>("general");
   const historyDraftRef = useRef("");
-  const publishConversationTimerRef = useRef<number | null>(null);
+  const draftSaveTimerRef = useRef<number | null>(null);
+  const pendingDraftSaveRef = useRef<{ key: string; input: string } | null>(null);
+  const lastPersistedTranscriptRef = useRef<{
+    key: string; messages: Message[]; scope: AssistantScope;
+    agentDraft: AgentDraftArtifact | undefined; chatId: string | undefined;
+  } | null>(null);
+  const flushDraftSave = useCallback(() => {
+    if (draftSaveTimerRef.current !== null) {
+      window.clearTimeout(draftSaveTimerRef.current);
+      draftSaveTimerRef.current = null;
+    }
+    const draft = pendingDraftSaveRef.current;
+    pendingDraftSaveRef.current = null;
+    if (!draft) return;
+    const conversations = readStoredConversations();
+    const current = conversations[draft.key];
+    // Reuse the latest transcript. A background podcast reply or remote
+    // conversation update may have landed since the user started typing.
+    if (!current || current.input === draft.input) return;
+    conversations[draft.key] = { ...current, input: draft.input, updatedAt: Date.now() };
+    writeStoredConversations(conversations);
+  }, []);
+
+  // Flush the previous conversation before passive hydration reads the new
+  // one; the callback uses the captured key, never the new active key.
+  useLayoutEffect(() => {
+    window.addEventListener("pagehide", flushDraftSave);
+    return () => {
+      window.removeEventListener("pagehide", flushDraftSave);
+      flushDraftSave();
+      lastPersistedTranscriptRef.current = null;
+    };
+  }, [sessionKey, ownerProfileId, flushDraftSave]);
   const [historyIndex, setHistoryIndex] = useState<number | null>(null);
   const [activeMobileChatId, setActiveMobileChatId] = useState<string | undefined>(undefined);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
@@ -1577,8 +1610,22 @@ export function AssistantPanel({
   }, [sessionKey, isMobileSession, isInputFocused, panelStorageReady]);
 
   useEffect(() => {
-    const key = activeConversationKeyRef.current;
     if (hydratedSessionKey !== sessionKey) return;
+    const key = activeConversationKeyRef.current;
+    const chatId = isMobileSession ? activeMobileChatId : undefined;
+    const last = lastPersistedTranscriptRef.current;
+    if (!isMobileSession && last?.key === key && last.messages === messages &&
+        last.scope === scope && last.agentDraft === agentDraft && last.chatId === chatId) {
+      pendingDraftSaveRef.current = { key, input };
+      if (draftSaveTimerRef.current !== null) window.clearTimeout(draftSaveTimerRef.current);
+      draftSaveTimerRef.current = window.setTimeout(flushDraftSave, ASSISTANT_DRAFT_SAVE_MS);
+      return;
+    }
+
+    // A transcript/action change still saves immediately with the latest draft.
+    if (draftSaveTimerRef.current !== null) window.clearTimeout(draftSaveTimerRef.current);
+    draftSaveTimerRef.current = null;
+    pendingDraftSaveRef.current = null;
     const conversations = readStoredConversations();
     conversations[key] = {
       messages: messages.slice(-MAX_STORED_MESSAGES),
@@ -1586,24 +1633,11 @@ export function AssistantPanel({
       input,
       updatedAt: Date.now(),
       agentDraft,
-      ...(isMobileSession && activeMobileChatId ? { chatId: activeMobileChatId } : {}),
+      ...(chatId ? { chatId } : {}),
     };
     writeStoredConversations(conversations);
-
-    // Cross-device sync: publish this conversation to the shared Yjs doc so the
-    // same chat appears beside the item on every device in the room. Debounced
-    // (500ms trailing) so a burst of UI updates — typing in the input, a tool
-    // call resolving — collapses to one publish rather than one per keystroke.
-    // Images are stripped by the entity before they hit the wire.
-    if (isTauri() && !isMobileSession) {
-      if (publishConversationTimerRef.current !== null) {
-        window.clearTimeout(publishConversationTimerRef.current);
-      }
-      publishConversationTimerRef.current = window.setTimeout(() => {
-        publishConversationTimerRef.current = null;
-      }, 500);
-    }
-  }, [messages, input, scope, agentDraft, activeMobileChatId, hydratedSessionKey, sessionKey, isMobileSession]);
+    lastPersistedTranscriptRef.current = { key, messages, scope, agentDraft, chatId };
+  }, [messages, input, scope, agentDraft, activeMobileChatId, hydratedSessionKey, sessionKey, isMobileSession, flushDraftSave]);
 
   // When a conversation arrives from another device, reload the active
   // conversation from localStorage (the entity already wrote it there) so the
@@ -5487,7 +5521,7 @@ Do NOT output flashcards as plain JSON arrays, markdown, or anything other than 
               onChange={(e) => handleInputChange(e.target.value)}
               onKeyDown={handleKeyDown}
               onFocus={() => { setIsInputFocused(true); setSectionsArmed(true); }}
-              onBlur={() => setIsInputFocused(false)}
+              onBlur={() => { setIsInputFocused(false); flushDraftSave(); }}
               placeholder={
                 composerMode === "agent"
                   ? t("assistant.agent.placeholder")
