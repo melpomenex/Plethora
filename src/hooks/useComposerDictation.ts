@@ -5,7 +5,7 @@ import { DICTATION_LIMITS, type DictationCapability } from "../lib/speech/contra
 export function insertDictation(text: string, selectionStart: number, selectionEnd: number, transcript: string) {
   return text.slice(0, selectionStart) + transcript + text.slice(selectionEnd);
 }
-export function useComposerDictation(options: { active: boolean; resetKey: unknown; text: string; setText: (text: string) => void; inputRef: RefObject<HTMLTextAreaElement | null>; requireOnDevice: boolean }) {
+export function useComposerDictation(options: { active: boolean; resetKey: unknown; text: string; setText: (text: string) => void; inputRef: RefObject<HTMLTextAreaElement | null>; requireOnDevice: boolean; maxLength?: number }) {
   const latest = useRef(options); latest.current = options;
   const adapter = useRef<ReturnType<typeof createDictationAdapter> | null>(null);
   const generation = useRef(0);
@@ -30,7 +30,11 @@ export function useComposerDictation(options: { active: boolean; resetKey: unkno
       const result = await dictationCoordinator.stop(id);
       if (generation.current !== epoch || session.current !== id || !latest.current.active || latest.current.text !== saved.current.text) return;
       session.current = null; generation.current++;
-      latest.current.setText(insertDictation(saved.current.text, saved.current.start, saved.current.end, result.text));
+      const { text,start,end } = saved.current;
+      const max = latest.current.maxLength ?? Infinity;
+      const keptLength = text.length-(end-start);
+      const transcript = result.text.slice(0,Math.max(0,max-keptLength));
+      latest.current.setText(insertDictation(text,start,end,transcript));
     } catch (error) {
       if (generation.current === epoch) setError(`${String(error)}. Type or use your keyboard's dictation, or try again.`);
     } finally { if (generation.current === epoch || session.current === null) { session.current = null; setPhase("idle"); } }
@@ -43,7 +47,7 @@ export function useComposerDictation(options: { active: boolean; resetKey: unkno
     try {
       const cap = capability ?? await transport.status(navigator.language || "en-US");
       if (generation.current !== epoch || !latest.current.active) return;
-      if (!cap.available || (latest.current.requireOnDevice && cap.processing !== "on-device")) { setError("App dictation is unavailable here. Type or use your keyboard's dictation."); return; }
+      if (!cap.available || (latest.current.requireOnDevice && cap.processing !== "on-device")) { setError(cap.reason ?? "App dictation is unavailable here. Type or use your keyboard's dictation."); return; }
       if (cap.processing !== "on-device" && !networkConsent) { setNeedsConsent(true); return; }
       setNeedsConsent(false);
       const field = latest.current.inputRef.current;

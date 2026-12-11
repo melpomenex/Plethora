@@ -2799,6 +2799,14 @@ pub fn run() {
             commands::podcast::split_audio_for_groq_mobile,
             commands::podcast::cleanup_mobile_audio_chunks,
             commands::podcast::transcribe_podcast_groq_chunks,
+            #[cfg(target_os = "linux")]
+            commands::linux_dictation::linux_dictation_status,
+            #[cfg(target_os = "linux")]
+            commands::linux_dictation::linux_dictation_start,
+            #[cfg(target_os = "linux")]
+            commands::linux_dictation::linux_dictation_stop,
+            #[cfg(target_os = "linux")]
+            commands::linux_dictation::linux_dictation_cancel,
             commands::podcast::transcribe_audio_file_groq,
             commands::podcast::transcribe_audio_file_on_device,
             commands::podcast::cancel_on_device_transcription,
@@ -3095,6 +3103,8 @@ pub fn run() {
                 if let Some(diag) = diagnostics::global_diagnostics() {
                     diag.shutdown();
                 }
+                #[cfg(target_os = "linux")]
+                commands::linux_dictation::stop_on_exit();
                 laya_runtime::stop_on_exit();
                 pocket_tts::stop_on_exit(app_handle);
             }

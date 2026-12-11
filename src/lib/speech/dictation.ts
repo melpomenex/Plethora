@@ -23,6 +23,13 @@ export function createDictationAdapter(platform = nativePlatform()?.toLowerCase(
       cancel: async sessionId => { await invoke(command("cancel"), payload({ sessionId })); },
     };
   }
+  if (native && platform === "linux") return {
+    finalizationMs: DICTATION_LIMITS.linuxFinalizationMs,
+    status: locale => invoke("linux_dictation_status", { locale }),
+    start: async ({sessionId,locale}) => { await invoke("linux_dictation_start", { request:{sessionId,locale} }); },
+    stop: sessionId => invoke("linux_dictation_stop", { sessionId }),
+    cancel: async sessionId => { await invoke("linux_dictation_cancel", { sessionId }); },
+  };
   if (!native) return new BrowserDictationAdapter();
   return {
     status: async locale => ({ platform: "unsupported", available: false, processing: "unknown", microphonePermission: "unknown", locale, reason: "Native dictation is unavailable. Type or use your keyboard's dictation." }),
@@ -54,7 +61,7 @@ export class DictationCoordinator {
   stop(id: string): Promise<DictationResult> {
     const owner = this.owner;
     if (!owner || owner.id !== id) return Promise.reject(new DictationError("cancelled"));
-    owner.stopped ??= deadline(owner.adapter.stop(id), DICTATION_LIMITS.finalizationMs).then(result => {
+    owner.stopped ??= deadline(owner.adapter.stop(id), owner.adapter.finalizationMs ?? DICTATION_LIMITS.finalizationMs).then(result => {
       if (this.owner !== owner) throw new DictationError("cancelled");
       if (!result.text.trim()) throw new DictationError("no-speech");
       return result;

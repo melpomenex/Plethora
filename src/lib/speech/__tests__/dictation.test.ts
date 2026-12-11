@@ -17,6 +17,22 @@ describe("native-first dictation contract", () => {
     expect(JSON.stringify(invoke.mock.calls)).toContain("opaque");
     if (platform === "ios") expect(JSON.stringify(invoke.mock.calls)).toContain("composer-dictation");
   });
+  it("routes Linux dictation through native IPC and sends no renderer-controlled execution details", async () => {
+    const linux = { ...cap, platform: "linux" as const };
+    const invoke = vi.fn().mockResolvedValue(linux);
+    const transport = createDictationAdapter("linux", true, invoke);
+    expect(await transport.status("en-US")).toEqual(linux);
+    expect(invoke.mock.calls).toEqual([["linux_dictation_status", { locale: "en-US" }]]);
+    await transport.start({ ...args, requireOnDevice: true, networkConsent: true });
+    await transport.stop("opaque");
+    await transport.cancel("opaque");
+    expect(invoke.mock.calls.slice(1)).toEqual([
+      ["linux_dictation_start", { request: { sessionId: "opaque", locale: "en-US" } }],
+      ["linux_dictation_stop", { sessionId: "opaque" }],
+      ["linux_dictation_cancel", { sessionId: "opaque" }],
+    ]);
+    expect(transport.finalizationMs).toBe(120_000);
+  });
   it("does not substitute browser capture on unsupported native platforms or native failure", async () => {
     const unavailable = createDictationAdapter("macos", true);
     expect((await unavailable.status("en-US")).available).toBe(false);

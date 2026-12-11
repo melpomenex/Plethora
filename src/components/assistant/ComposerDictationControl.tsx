@@ -11,7 +11,7 @@ function dictationStatusText(dictation: ComposerDictation): string {
       : dictation.phase === "listening"
         ? "Listening. Stop to insert text."
         : dictation.disabled
-          ? "Type or use your keyboard’s dictation."
+          ? (dictation.capability?.platform === "linux" && dictation.capability.reason) || "Type or use your keyboard’s dictation."
           : "");
 }
 

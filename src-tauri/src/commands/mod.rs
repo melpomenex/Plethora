@@ -50,6 +50,8 @@ pub mod learning_goals;
 pub mod learning_item;
 pub mod learning_sessions;
 pub mod legacy_import;
+#[cfg(target_os = "linux")]
+pub mod linux_dictation;
 pub mod llm;
 pub mod mcp;
 pub mod memory_scenario;
