@@ -174,7 +174,7 @@ impl MirageBackend for CactusMirageBackend {
             };
         }
 
-        // Probe library availability without keeping it loaded if model isn't cached yet
+        // Probe library availability without loading model weights.
         match CactusLibrary::load() {
             Ok(lib) => MirageStatus {
                 available: model_cached,

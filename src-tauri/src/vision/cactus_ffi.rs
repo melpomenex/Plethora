@@ -14,7 +14,7 @@
 
 use libloading::{Library, Symbol};
 use std::ffi::{c_char, c_int, c_ulonglong, CStr, CString};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 type FnCactusLoad = unsafe extern "C" fn(cact: *const u8, n: c_ulonglong) -> c_int;
 type FnCactusLastError = unsafe extern "C" fn() -> *const c_char;
@@ -43,6 +43,24 @@ pub struct CactusLibrary {
 
 unsafe impl Send for CactusLibrary {}
 unsafe impl Sync for CactusLibrary {}
+
+// Cactus registers process-exit callbacks in its shared object. On Linux,
+// unloading a status-only probe can leave a callback pointing at unmapped
+// code; the next normal quit then segfaults in libc's exit handlers.
+// Keep the mapping until process exit while still releasing each probe's
+// dlopen reference. This does not initialize or retain any model weights.
+unsafe fn open_cactus_library(path: &Path) -> Result<Library, libloading::Error> {
+    #[cfg(target_os = "linux")]
+    {
+        use libloading::os::unix::{Library as UnixLibrary, RTLD_LAZY, RTLD_LOCAL};
+        unsafe { UnixLibrary::open(Some(path), RTLD_LAZY | RTLD_LOCAL | libc::RTLD_NODELETE) }
+            .map(Into::into)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        unsafe { Library::new(path) }
+    }
+}
 
 impl CactusLibrary {
     /// Candidate shared-library filenames for the current OS.
@@ -85,7 +103,11 @@ impl CactusLibrary {
             }
         }
         for name in Self::platform_lib_names() {
-            candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bin").join(name));
+            candidates.push(
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("bin")
+                    .join(name),
+            );
         }
         if let Ok(cwd) = std::env::current_dir() {
             for name in Self::platform_lib_names() {
@@ -109,7 +131,7 @@ impl CactusLibrary {
             if path.is_absolute() && !path.exists() {
                 continue;
             }
-            match unsafe { Library::new(&path) } {
+            match unsafe { open_cactus_library(&path) } {
                 Ok(lib) => match Self::bind_symbols(lib, path.clone()) {
                     Ok(bound) => return Ok(bound),
                     Err(e) => errors.push(format!("{}: {}", path.display(), e)),
@@ -231,7 +253,10 @@ impl CactusLibrary {
                 .unwrap_or_else(|| format!("error code {rc}"));
             return Err(format!("cactus_describe failed: {detail}"));
         }
-        let nul_pos = out_buf.iter().position(|&b| b == 0).unwrap_or(out_buf.len());
+        let nul_pos = out_buf
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(out_buf.len());
         let json_str = String::from_utf8_lossy(&out_buf[..nul_pos]).into_owned();
         if json_str.trim().is_empty() {
             return Err("cactus_describe returned empty output".to_string());
@@ -254,5 +279,30 @@ mod tests {
         }
         let lib = CactusLibrary::load().expect("bundled libcactus should load and bind symbols");
         assert!(lib.path.exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn dropping_a_cactus_probe_keeps_exit_callbacks_mapped() {
+        let bundled = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("bin")
+            .join(CactusLibrary::platform_lib_names()[0]);
+        if !bundled.exists() {
+            return;
+        }
+        let canonical = bundled.canonicalize().expect("canonical Cactus path");
+        for _ in 0..3 {
+            let library = unsafe { open_cactus_library(&canonical) }.expect("open bundled Cactus");
+            let probe =
+                CactusLibrary::bind_symbols(library, canonical.clone()).expect("bind Cactus");
+            drop(probe);
+        }
+        let mappings = std::fs::read_to_string("/proc/self/maps").expect("read Linux mappings");
+        assert!(
+            mappings
+                .lines()
+                .any(|line| line.ends_with(canonical.to_str().unwrap())),
+            "Cactus must remain mapped after the last status probe is dropped"
+        );
     }
 }
