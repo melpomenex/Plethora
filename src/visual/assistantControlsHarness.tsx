@@ -1,5 +1,5 @@
 /** Composed fixture: the real AssistantPanel, theme, and sheet focus owner. */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../index.css";
 import { ThemeProvider } from "../contexts/ThemeContext";
@@ -16,6 +16,8 @@ import type { ThemeId } from "../types/theme";
 const params = new URLSearchParams(location.search);
 const readerFixture = params.has("reader-selection");
 const epubFixture = params.has("reader-epub");
+const practiceFixture = params.has("passage-practice");
+const pdfFixture = practiceFixture && params.has("reader-pdf");
 const mobile = params.has("mobile");
 const keyboard = params.has("keyboard");
 const pickerFixture = params.has("picker");
@@ -51,8 +53,8 @@ if (readerFixture) {
   const readerDocument: Document = {
     id: context.documentId,
     title: context.metadata.title,
-    filePath: epubFixture ? "reader-fixture.epub" : "reader-fixture.txt",
-    fileType: epubFixture ? "epub" : "other",
+    filePath: epubFixture ? "reader-fixture.epub" : pdfFixture ? "reader-fixture.pdf" : "reader-fixture.txt",
+    fileType: epubFixture ? "epub" : pdfFixture ? "pdf" : "other",
     content: context.content,
     tags: [],
     dateAdded: "2026-01-01",
@@ -64,16 +66,132 @@ if (readerFixture) {
     priorityScore: 0,
     isArchived: false,
     isFavorite: false,
+    ...(params.has("figure-excluded") ? { metadata: { isAiExcluded: true } } : {}),
+    ...(params.has("figure-local") ? { metadata: { isLocalOnly: true } } : {}),
   };
-  if (epubFixture) {
-    const { makeBook } = await import("./fixtures/study-reading-sources");
+  if (epubFixture || pdfFixture) {
+    const { makeBook, makePdf, first } = await import("./fixtures/study-reading-sources");
     const bookUrl = URL.createObjectURL(new Blob([Uint8Array.from(await makeBook())], { type: "application/epub+zip" }));
+    const pdf = pdfFixture
+      ? params.has("external-pdf")
+        ? new Uint8Array(await (await fetch("/__fixture__/external-selection.pdf")).arrayBuffer())
+        : makePdf(false, 2, params.has("mixed-pdf"))
+      : null;
+    const callbacks = new Map<number, (event: unknown) => void>();
+    const figureEvents = new Map<number, { event: string; handler: number }>();
+    let callbackId = 0;
+    let listenerId = 0;
+    const sendFigureEvent = (event: string, payload: Record<string, unknown>) => {
+      for (const [id, entry] of figureEvents) {
+        if (entry.event === event) callbacks.get(entry.handler)?.({ event, id, payload });
+      }
+    };
+    let localRequest: { id: string; complete: () => void } | null = null;
+    if (params.has("figure-local-stream")) {
+      Object.defineProperty(window, "__TAURI_EVENT_PLUGIN_INTERNALS__", {
+        value: { unregisterListener: (_event: string, id: number) => figureEvents.delete(id) },
+      });
+      window.addEventListener("fixture-complete-local-figure", () => {
+        if (!localRequest) return;
+        const requestId = localRequest.id;
+        sendFigureEvent("llm:stream:chunk", { requestId, content: JSON.stringify({
+          summary: "Local model finished the explanation.",
+          callouts: [{ x: 0.3, y: 0.4, label: "Local target", evidence: "A rectangle", explanation: "It marks the target." }],
+        }) });
+        sendFigureEvent("llm:stream:done", { requestId, finishReason: "stop" });
+        localRequest.complete();
+        localRequest = null;
+      });
+    }
     Object.defineProperty(window, "__TAURI_INTERNALS__", {
       configurable: true,
       value: {
-        invoke: async (command: string) => {
+        transformCallback: (callback: (event: unknown) => void) => {
+          callbacks.set(++callbackId, callback);
+          return callbackId;
+        },
+        invoke: async (command: string, input?: Record<string, unknown>) => {
+          if (params.has("figure-local-stream")) {
+            if (command === "plugin:event|listen") {
+              figureEvents.set(++listenerId, { event: String(input?.event), handler: Number(input?.handler) });
+              return listenerId;
+            }
+            if (command === "plugin:event|unlisten") return;
+            if (command === "llm_stream_chat" && input?.ollamaFigureJson === true) {
+              return new Promise<void>((complete) => {
+                localRequest = { id: String(input?.requestId), complete };
+                window.dispatchEvent(new CustomEvent("fixture-figure-model", { detail: input }));
+              });
+            }
+            if (command === "llm_cancel_stream" && localRequest?.id === input?.requestId) {
+              const request = localRequest!;
+              sendFigureEvent("llm:stream:error", { requestId: request.id, error: "Cancelled", code: "cancelled" });
+              document.documentElement.dataset.figureCancelled = "true";
+              request.complete();
+              localRequest = null;
+              return true;
+            }
+          }
+          if (command === "llm_chat" && params.has("pdf-figure") && JSON.stringify(input?.messages ?? []).includes("Explain this original PDF figure")) {
+            window.dispatchEvent(new CustomEvent("fixture-figure-model", { detail: input }));
+            if (params.has("figure-partial-reply")) return {
+              content: "Here is the explanation:\n" + "```json\n" +
+                JSON.stringify({ summary: "The two panels compare receptor binding.", callouts: [{ x: 9, y: 0.5 }] }) +
+                "\n```",
+            };
+            if (params.has("figure-truncated")) return { content: '{"summary":', finishReason: "length" };
+            if (params.has("figure-invalid")) return { content: '<svg onload="alert(1)"></svg>' };
+            return { content: JSON.stringify({
+              summary: "The darker shape identifies the selected feature.",
+              callouts: [{ x: 0.25, y: 0.5, label: "Visible feature", evidence: "Dark shape", explanation: "It distinguishes this part of the figure." }],
+            }) };
+          }
+          if (command === "llm_chat" && practiceFixture) {
+            window.dispatchEvent(new CustomEvent("fixture-passage-model", { detail: input?.messages }));
+            const messages = JSON.stringify(input?.messages);
+            if (messages.includes('learner reasoning') && messages.includes('reasoningQuote')) {
+              if (params.has("reasoning-unavailable")) return { content: '{}' };
+              const privacyAssumption = messages.includes('anonymous voting makes overlap optional');
+              return { content: JSON.stringify({
+                reasoningQuote: privacyAssumption ? 'anonymous voting makes overlap optional' : 'a voter can only join one group',
+                feedback: privacyAssumption
+                  ? 'Anonymity hides voter identities but does not change how many distinct people can fill the groups.'
+                  : 'The two groups are hypothetical selections; a voter can belong to both.',
+                transfer: {
+                  prompt: privacyAssumption
+                    ? 'Seven voters use secret ballots. Can two sets of four yes-voters be disjoint?'
+                    : 'From seven volunteers, two independent committees each choose four. Can they avoid sharing a volunteer?',
+                  options: ['Yes', 'No', 'Only if all vote yes'], correct: 1,
+                  feedback: 'Two disjoint sets of four need eight distinct people.',
+                },
+              }) };
+            }
+            return { content: JSON.stringify({
+              title: "Intersecting voting groups", sourceIndex: 0, quote: first,
+              question: { prompt: "Can two majorities of five voters avoid sharing a member?",
+                options: ["Yes, always", "No, not if both have three voters", "Only if the voting is anonymous"],
+                correct: 1, feedback: "Three plus three exceeds the total of five voters, so someone must be counted in both groups.",
+                choiceFeedback: ["Compare the sum of the two group sizes with the total.", "Good.", "Names do not change how many voters are available."] },
+              transfer: { prompt: "There are nine voters. Can two groups of five be disjoint?",
+                options: ["Yes", "Only on a tie", "No"], correct: 2,
+                feedback: "Two disjoint groups of five would require ten distinct voters." },
+              hints: [{ text: "Try allocating different people to each group." }],
+            }) };
+          }
+          if (pdf && command === "read_document_file") return pdf.buffer.slice(0);
+          if (pdf && command === "get_pdf_document_source_info") {
+            return { documentId: readerDocument.id, size: pdf.length, identity: "fixture", fingerprint: "fixture", maxChunkSize: 65536 };
+          }
+          if (pdf && command === "read_pdf_document_range") {
+            return pdf.slice(Number(input?.offset), Number(input?.offset) + Number(input?.length)).buffer;
+          }
           if (command === "get_epub_stream_url") return bookUrl;
-          if (command === "get_document") return readerDocument;
+          if (command === "get_document") {
+            if (params.has("figure-freshly-excluded") && document.querySelector("dialog[open]")?.textContent?.includes("Explain PDF figure")) {
+              return { ...readerDocument, metadata: { isAiExcluded: true } };
+            }
+            return readerDocument;
+          }
           if (command === "find_session_by_document_id" || command === "get_document_position") return null;
           return [];
         },
@@ -102,6 +220,23 @@ useLLMProvidersStore.setState({ providers: [{
   id: "fixture", provider: "openai", name: "OpenAI", model: "gpt-4o",
   apiKey: "fixture-never-submitted", enabled: true, temperature: 0.7, maxTokens: 1024,
 }] });
+const openRouterFigureModel = params.get("figure-openrouter-model");
+if (openRouterFigureModel) {
+  useLLMProvidersStore.setState({ providers: [{
+    id: "figure-openrouter", provider: "openrouter", name: "OpenRouter", model: openRouterFigureModel,
+    apiKey: "fixture-never-submitted", enabled: true, temperature: 0.2, maxTokens: 3000,
+  }] });
+}
+if (params.has("figure-local-stream")) {
+  useLLMProvidersStore.setState({ providers: [{
+    id: "figure-ollama", provider: "ollama", name: "Ollama", model: "lfm3-vl:latest",
+    apiKey: "", enabled: true, temperature: 0.2, maxTokens: 3000,
+  }] });
+}
+if (params.has("figure-unsupported")) {
+  useLLMProvidersStore.setState({ providers: [{ id: "text-only", provider: "deepseek", name: "DeepSeek", model: "deepseek-chat",
+    apiKey: "fixture-never-submitted", enabled: true, temperature: 0.2, maxTokens: 1024 }] });
+}
 if (pickerFixture) {
   useLLMProvidersStore.setState({ providers: [
     { id: "openai", provider: "openai", name: "OpenAI", model: "gpt-4o", apiKey: "fixture", enabled: true, temperature: 0.7, maxTokens: 1024 },
@@ -114,13 +249,22 @@ await loadLocale(locale);
 
 declare global {
   interface Window {
-    assistantControlsFixture: { openAgent: () => void; back: () => boolean };
+    assistantControlsFixture: { openAgent: () => void; back: () => boolean; switchDocument?: () => void; closeAssistant?: () => void };
   }
 }
 window.assistantControlsFixture = { openAgent: () => { requestLearningAgentMode(); }, back: () => requestOverlayBack() };
 
 function Harness() {
   const [open, setOpen] = useState(true);
+  const [otherDocument, setOtherDocument] = useState(false);
+  useEffect(() => {
+    window.assistantControlsFixture.switchDocument = () => setOtherDocument(value => !value);
+    window.assistantControlsFixture.closeAssistant = () => setOpen(false);
+    return () => {
+      delete window.assistantControlsFixture.switchDocument;
+      delete window.assistantControlsFixture.closeAssistant;
+    };
+  }, []);
   const [partial, setPartial] = useState(params.has("partial"));
   const [readerSelection, setReaderSelection] = useState("");
   const readerClearSelectionRef = useRef<() => void>(null);
@@ -129,6 +273,9 @@ function Harness() {
   const viewportHeight = "var(--harness-viewport-height, 100dvh)";
   const available = keyboard ? `calc(${viewportHeight} - 280px)` : viewportHeight;
   if (!open) return <p>Assistant closed</p>;
+  if (practiceFixture && Reader) return <div className="fixed inset-0">
+    <Reader documentId={context.documentId} embedded />
+  </div>;
   return <div style={{ minHeight: viewportHeight }} className="flex flex-col bg-background text-foreground">
     {Reader && <div className="fixed inset-y-0 left-0 w-1/2">
       <Reader documentId={context.documentId} clearSelectionRef={readerClearSelectionRef} onSelectionChange={setReaderSelection} embedded />
@@ -148,10 +295,10 @@ function Harness() {
         }}
         className="min-h-0 overflow-hidden"
       >
-        <AssistantPanel context={Reader ? { ...context, selection: readerSelection } : context}
+        <AssistantPanel context={otherDocument ? { ...context, documentId: "controls-other" } : Reader ? { ...context, selection: readerSelection } : context}
           onClearSelection={() => readerClearSelectionRef.current?.()}
           position={position} fillContainer appendContextMessages={false}
-          conversationKey="controls-fixture"
+          conversationKey={otherDocument ? "controls-other" : "controls-fixture"}
           mobilePresentation={mobile ? { visible: true, actionsSuppressed: keyboard, sheet: {
             detent: partial ? "partial" : "expanded", hasPartial: true,
             onClose: () => setOpen(false), onToggleDetent: () => setPartial((value) => !value), closeRef,

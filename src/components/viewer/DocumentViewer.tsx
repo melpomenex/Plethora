@@ -120,6 +120,7 @@ import { useToast } from "../common/Toast";
 import { tourAnchor } from "../onboarding/tour/anchors";
 import { CreateExtractDialog } from "../extracts/CreateExtractDialog";
 import { QACreatorPopup } from "../extracts/QACreatorPopup";
+import { ReaderVisualLessonDialog } from "../study-plans/lessons/ReaderVisualLessonDialog";
 import { SocraticMarginThread } from "./SocraticMarginThread";
 import { isEditableEventTarget } from "../queue/EndOfItemTriageBar";
 import { EditExtractDialog } from "../extracts/EditExtractDialog";
@@ -1583,6 +1584,8 @@ export function DocumentViewer({
   const [isExtractDialogOpen, setIsExtractDialogOpen] = useState(false);
   const [flashcardStudioSeed, setFlashcardStudioSeed] = useState<{ key: string; documentId?: string | null; excerpt?: string; initialQuestion?: string; initialAnswer?: string; draftCardType?: "qa" | "cloze" | "multiple-choice" | "image-occlusion" | null; imageAssetId?: string; resetDraftCards?: boolean; autoEditDraft?: boolean; extractId?: string; deckTag?: string | null; languageProvenance?: { profileId?: string; sourceAnchor?: unknown; sourceFingerprint?: string; origin?: string } } | null>(null);
   const [isDockedQAOpen, setIsDockedQAOpen] = useState(false);
+  const [visualSelection, setVisualSelection] = useState<{ documentId: string; passage: string } | null>(null);
+  useEffect(() => { setVisualSelection(null); }, [documentId, isDocumentView, isTabActive]);
   const [isSocraticMarginOpen, setIsSocraticMarginOpen] = useState(false);
 
   useEffect(() => {
@@ -3497,6 +3500,15 @@ export function DocumentViewer({
         // Registry/menu drift must surface in development, never silently.
         console.warn(`[DocumentViewer] No context-menu builder for selection action "${action.id}"`);
       }
+    }
+
+    if (currentDocument && selectedText.trim()) {
+      items.push({
+        id: "practice-passage",
+        label: "Practice this passage",
+        icon: <Lightbulb className="w-4 h-4" />,
+        onClick: () => setVisualSelection({ documentId: currentDocument.id, passage: selectedText.trim() }),
+      });
     }
 
     if (isPdfSelectionContext(effectiveContext) && isValidPdfSelection(selectedText, effectiveContext)) {
@@ -9647,6 +9659,10 @@ export function DocumentViewer({
           void dispatchPriorityCommit({ kind: "document", id: currentDocument.id }, nextSlider);
         }}
         onOpenSocraticMargin={() => setIsSocraticMarginOpen(true)}
+        onWorkThrough={currentDocument ? () => {
+          const passage = selectionController.readySelection?.text?.trim() || window.getSelection()?.toString().trim() || selectionController.readySelection?.passage;
+          if(passage?.trim()) setVisualSelection({documentId:currentDocument.id,passage});
+        } : undefined}
         onChainedCloze={() => {
           const text = activeExtractSelection?.trim() || window.getSelection()?.toString().trim() || "";
           if (!text || !documentId) return;
@@ -9983,6 +9999,9 @@ export function DocumentViewer({
         />
       )}
 
+      {visualSelection && isReaderActive && currentDocument?.id===visualSelection.documentId && (
+        <ReaderVisualLessonDialog documentId={visualSelection.documentId} title={currentDocument.title} passage={visualSelection.passage} onClose={()=>setVisualSelection(null)}/>
+      )}
       <SocraticMarginThread
         isOpen={isSocraticMarginOpen}
         documentId={currentDocument.id}

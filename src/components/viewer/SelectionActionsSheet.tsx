@@ -76,6 +76,7 @@ import {
   type PassageResult,
 } from "../../lib/ai/passageAI";
 import { LearnThisProposalSheet } from "../learn/LearnThisProposalSheet";
+import { ReaderVisualLessonDialog } from "../study-plans/lessons/ReaderVisualLessonDialog";
 import { TutorSheet } from "../tutor/TutorSheet";
 import { requestDestinationAction } from "../../commandPalette/destinationActions";
 import { openLibrarySource } from "../../utils/openLibrarySource";
@@ -344,6 +345,8 @@ export function SelectionActionsSheet({
   const [showCloudRetry, setShowCloudRetry] = useState(false);
   const [running, setRunning] = useState(false);
   const [showLearnThis, setShowLearnThis] = useState(false);
+  const [showVisualLesson, setShowVisualLesson] = useState(false);
+  useEffect(()=>{setShowVisualLesson(false);},[open, text, learnThis?.documentId]);
   const [showTutor, setShowTutor] = useState(false);
   const [prereqRunning, setPrereqRunning] = useState(false);
   const [prereqError, setPrereqError] = useState<string | null>(null);
@@ -377,6 +380,7 @@ export function SelectionActionsSheet({
   // make every adapter throw `invalid_argument`. A palette handoff may carry
   // no selection at all and supplies its own document-context passage.
   const sourcePassage = (passage || text || initialContextPassage || "").trim();
+  const practicePassage = (text.trim() || passage || "").trim();
 
   const reset = useCallback(() => {
     abortRef.current?.abort();
@@ -967,6 +971,10 @@ export function SelectionActionsSheet({
     );
   }
 
+  if (open && showVisualLesson && learnThis?.documentId && practicePassage) {
+    return <ReaderVisualLessonDialog documentId={learnThis.documentId} title={learnThis.documentTitle||"Passage practice"} passage={practicePassage} onClose={()=>setShowVisualLesson(false)}/>;
+  }
+
   // Socratic tutoring takes over the sheet surface (task 7.3 entry).
   if (showTutor) {
     return (
@@ -1180,6 +1188,9 @@ export function SelectionActionsSheet({
             </p>
 
             {coreActions.map(renderSheetAction)}
+            {!!learnThis?.documentId && !!practicePassage && <button type="button" className={mobileSheetItemClass} onClick={()=>setShowVisualLesson(true)}>
+              <Lightbulb className="w-5 h-5" aria-hidden="true"/> Practice this passage
+            </button>}
 
             {aiSectionActions.length > 0 && (
               <>

@@ -36,6 +36,7 @@ import {
   FileText,
   List,
   Scan,
+  FrameCorners,
   SlidersHorizontal,
   TextAa,
   X,
@@ -129,6 +130,8 @@ import { useDocumentOutlineStore } from "../../stores/documentOutlineStore";
 import type { StoredHighlight } from "./HighlightLayer";
 import { SelectionPopup, type HighlightColor } from "./SelectionPopup";
 import { OcrRegionSelector } from "./OcrRegionSelector";
+import { PdfFigureDialog } from "./PdfFigureDialog";
+import { cropPdfFigure, type PdfFigureCrop } from "../../lib/pdf/figureTutoring";
 import { OcrProgressOverlay } from "./OcrProgressOverlay";
 import { OcrTextPreview } from "./OcrTextPreview";
 import { usePdfOcrManager } from "./PdfOcrManager";
@@ -776,6 +779,22 @@ export function PDFViewer({
 
   // OCR mode manager
   const ocr = usePdfOcrManager();
+  const figureToolbarButton = useRef<HTMLButtonElement>(null);
+  const [figureSelection, setFigureSelection] = useState<{ documentId: string; page: number } | null>(null);
+  const [figurePreview, setFigurePreview] = useState<{ crop: PdfFigureCrop; documentId: string; page: number } | null>(null);
+  const [figureCaptureError, setFigureCaptureError] = useState<string | null>(null);
+  const selectingFigure = isReaderActive && mobilePdfMode === "fixed" && figureSelection?.documentId === documentId && figureSelection.page === pageNumber;
+
+  useEffect(() => {
+    setFigureSelection(null);
+    setFigurePreview(null);
+    setFigureCaptureError(null);
+  }, [documentId, isReaderActive]);
+
+  useEffect(() => {
+    setFigureSelection(null);
+    setFigureCaptureError(null);
+  }, [pageNumber, mobilePdfMode]);
 
   // Reset OCR mode when page changes or document unloads
   useEffect(() => {
@@ -2719,7 +2738,7 @@ export function PDFViewer({
   applyResizeAnchorRef.current = () => {
     const anchor = pendingResizeAnchorRef.current;
     const container = scrollContainerRef.current;
-    if (!anchor || !container) return;
+    if (!anchor || !container?.clientWidth || !container.clientHeight) return;
     if (!navigationOwnerRef.current.owns(anchor.ticket) || activeNavTokenRef.current !== null) {
       pendingResizeAnchorRef.current = null;
       return;
@@ -3135,7 +3154,8 @@ export function PDFViewer({
       if (!nextCaret) return;
       if (
         nextCaret.pageNumber === drag.focus.pageNumber &&
-        nextCaret.charIndex === drag.focus.charIndex
+        nextCaret.charIndex === drag.focus.charIndex &&
+        nextCaret.lineIndex === drag.focus.lineIndex
       ) {
         return;
       }
@@ -4153,6 +4173,7 @@ export function PDFViewer({
       onPageChange?.(effectiveEndPage);
     } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "o") {
       e.preventDefault();
+      setFigureSelection(null);
       if (ocr.flowState === "idle") {
         ocr.enterOcrMode();
       } else {
@@ -4308,6 +4329,8 @@ export function PDFViewer({
     if (offsetsUpdateRafRef.current !== null) return;
     offsetsUpdateRafRef.current = requestAnimationFrame(() => {
       offsetsUpdateRafRef.current = null;
+      const container = scrollContainerRef.current;
+      if (!container?.clientWidth || !container.clientHeight) return;
       pageOffsetsRef.current = cachedPageOffsets.slice(0, numPages).map((offset, index) => pageContainerRefs.current[index]?.offsetTop ?? offset);
     });
   }, [cachedPageOffsets, numPages]);
@@ -4335,17 +4358,18 @@ export function PDFViewer({
   }, [numPages, shouldVirtualize, virtualEndPage, virtualStartPage, notifyTextLayersChange]);
 
   useEffect(() => {
-    if (numPages <= 0) return;
+    if (!isReaderActive || numPages <= 0) return;
     recomputePageOffsets();
     // Recompute again shortly to catch late layout (fonts, text layer, etc).
     const t = setTimeout(() => recomputePageOffsets(), 150);
     return () => clearTimeout(t);
-  }, [numPages, recomputePageOffsets]);
+  }, [isReaderActive, numPages, recomputePageOffsets]);
 
   // Sync scroll position
   const handleScroll = () => {
     const container = scrollContainerRef.current;
-    if (container) scrollPositionRef.current = { x: -container.scrollLeft, y: -container.scrollTop };
+    if (!isReaderActive || !container?.clientWidth || !container.clientHeight) return;
+    scrollPositionRef.current = { x: -container.scrollLeft, y: -container.scrollTop };
 
     // Dismiss selection popup on scroll to prevent floating overlapping menus.
     // The persisted overlay stays — the committed selection survives scrolling.
@@ -4353,11 +4377,11 @@ export function PDFViewer({
       hideSelectionPopup();
     }
 
-    if (!container || scrollRafRef.current !== null) return;
+    if (scrollRafRef.current !== null) return;
 
     scrollRafRef.current = requestAnimationFrame(() => {
       scrollRafRef.current = null;
-      if (isProgrammaticScrollRef.current) return;
+      if (!container.clientWidth || !container.clientHeight || isProgrammaticScrollRef.current) return;
       if (navigationOwnerRef.current.state === "initial-restoration") markUserScrollOwnership("user-scroll");
 
       // User scrolled. If we're still trying to restore, don't snap them back later.
@@ -4436,6 +4460,17 @@ export function PDFViewer({
       onKeyDown={handleKeyDown}
       tabIndex={0}
     >
+      {isReaderActive && doc && figurePreview?.documentId === documentId && (
+        <PdfFigureDialog
+          crop={figurePreview.crop}
+          doc={doc}
+          pageNumber={figurePreview.page}
+          onClose={() => {
+            setFigurePreview(null);
+            figureToolbarButton.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
       {readerState.phase === "password-required" && (
         <form
           className="m-4 rounded-lg border border-border bg-card p-4 text-foreground"
@@ -4642,6 +4677,7 @@ export function PDFViewer({
 
               <button
                 onClick={() => {
+                  setFigureSelection(null);
                   if (ocr.flowState === "idle") ocr.enterOcrMode();
                   else ocr.exitOcrMode();
                 }}
@@ -4653,6 +4689,32 @@ export function PDFViewer({
               >
                 <Scan className="w-4 h-4 md:w-4 md:h-4" />
               </button>
+
+              {pdf && doc && mobilePdfMode === "fixed" && (
+                <button
+                  type="button"
+                  ref={figureToolbarButton}
+                  aria-label="Explain PDF figure"
+                  title="Explain PDF figure: draw a box around the figure"
+                  aria-pressed={selectingFigure}
+                  className={cn(
+                    "flex items-center justify-center gap-1.5 rounded-md p-2 text-xs min-w-[36px] min-h-[36px]",
+                    selectingFigure ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted",
+                  )}
+                  onClick={() => {
+                    setFigureCaptureError(null);
+                    if (selectingFigure) {
+                      setFigureSelection(null);
+                    } else {
+                      ocr.exitOcrMode();
+                      setFigureSelection({ documentId, page: pageNumber });
+                    }
+                  }}
+                >
+                  <FrameCorners className="h-4 w-4" aria-hidden="true" />
+                  <span className="hidden xl:inline">Explain figure</span>
+                </button>
+              )}
 
               <div className="hidden md:block h-6 w-px bg-border mx-2" />
 
@@ -4747,6 +4809,12 @@ export function PDFViewer({
             </div>
           </div>
 
+          {selectingFigure && (
+            <div className="flex items-center justify-between gap-3 border-y border-border bg-card px-3 py-1 text-sm">
+              <span role="status">{figureCaptureError ?? "Drag a box around the figure on this page, then preview it."}</span>
+              <button type="button" className="rounded border border-border px-2 py-1" onClick={() => setFigureSelection(null)}>Cancel figure selection</button>
+            </div>
+          )}
           {/* Canvas Container */}
           <ReaderTapZones
             onPrevPage={handlePrevPage}
@@ -4861,13 +4929,14 @@ export function PDFViewer({
                       pdf={pdf}
                       documentId={documentId}
                       scrollContainerRef={scrollContainerRef}
+                      isReaderActive={isReaderActive}
                       pageIndex={index}
                       scale={pageScales[index] ?? scale}
                       rotation={fixedView.rotation}
                       eventBus={eventBusRef.current!}
                       highlights={getHighlightsForPage(pageNum)}
                       selectionPdfRects={selectionPdfRectsByPage?.get(pageNum) ?? null}
-                      ocrActive={ocr.flowState !== "idle" && pageNum === pageNumber}
+                      ocrActive={(selectingFigure || ocr.flowState !== "idle") && pageNum === pageNumber}
                       onTextLayerReady={handleTextLayerReady}
                       onViewportChange={handleViewportChange}
                       onSlotRef={handleSlotRef}
@@ -4893,8 +4962,29 @@ export function PDFViewer({
                             />
                           );
                         })() : null}
+                      {selectingFigure && pageNum === pageNumber && (
+                        <OcrRegionSelector
+                          key={"figure:" + pageNum}
+                          getCanvas={() => canvasRefs.current[index]}
+                          isActive={true}
+                          purpose="figure"
+                          onCancel={() => setFigureSelection(null)}
+                          onRegionSelected={(rect) => {
+                            const canvas = canvasRefs.current[index];
+                            if (!canvas) return;
+                            try {
+                              const crop = cropPdfFigure(canvas, rect);
+                              setFigureSelection(null);
+                              setFigureCaptureError(null);
+                              setFigurePreview({ crop, documentId, page: pageNum });
+                            } catch {
+                              setFigureCaptureError("Couldn’t capture that area. Try selecting a different-sized box.");
+                            }
+                          }}
+                        />
+                      )}
                       {/* OCR region selection and overlays - only on current page */}
-                      {ocr.flowState !== "idle" && pageNum === pageNumber && (
+                      {!selectingFigure && ocr.flowState !== "idle" && pageNum === pageNumber && (
                         <>
                           {ocr.flowState === "selecting" && (
                             <OcrRegionSelector

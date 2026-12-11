@@ -73,6 +73,7 @@ export interface SelectionActionBarProps {
   onChainedCloze?: () => void;
   /** Open selection-anchored Socratic Margin thread (Cmd/Ctrl + J). */
   onOpenSocraticMargin?: () => void;
+  onWorkThrough?: () => void;
 }
 
 function Chip({
@@ -122,6 +123,7 @@ export function SelectionActionBar({
   onNudgePriority,
   onChainedCloze,
   onOpenSocraticMargin,
+  onWorkThrough,
 }: SelectionActionBarProps) {
   const { t } = useI18n();
   const { reducedMotion } = usePresentation();
@@ -239,6 +241,7 @@ export function SelectionActionBar({
           <span>Cloze</span>
         </button>
       )}
+      {onWorkThrough && <button type="button" aria-label="Practice this passage" onMouseDown={event=>event.preventDefault()} onClick={onWorkThrough} className="px-2 py-1 text-xs hover:bg-muted rounded">Practice</button>}
       {onOpenSocraticMargin && (
         <button
           type="button"

@@ -10,8 +10,10 @@ export interface SelectionRect {
 }
 
 interface OcrRegionSelectorProps {
-  canvasRef: React.RefObject<HTMLCanvasElement | null>;
+  canvasRef?: React.RefObject<HTMLCanvasElement | null>;
+  getCanvas?: () => HTMLCanvasElement | null | undefined;
   isActive: boolean;
+  purpose?: "ocr" | "figure";
   onRegionSelected: (rect: SelectionRect) => void;
   onCancel: () => void;
 }
@@ -20,7 +22,9 @@ const MIN_SELECTION_CSS_PX = 15;
 
 export function OcrRegionSelector({
   canvasRef,
+  getCanvas,
   isActive,
+  purpose = "ocr",
   onRegionSelected,
   onCancel,
 }: OcrRegionSelectorProps) {
@@ -36,8 +40,8 @@ export function OcrRegionSelector({
       if (!overlay) return null;
       const rect = overlay.getBoundingClientRect();
       return {
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top,
+        x: Math.min(rect.width, Math.max(0, e.clientX - rect.left)),
+        y: Math.min(rect.height, Math.max(0, e.clientY - rect.top)),
       };
     },
     []
@@ -45,12 +49,14 @@ export function OcrRegionSelector({
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
+      if (!e.isPrimary || e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
 
       const point = getRelativePoint(e);
       if (!point) return;
 
+      e.currentTarget.setPointerCapture?.(e.pointerId);
       startPointRef.current = point;
       setIsDragging(true);
       setSelection(null);
@@ -80,20 +86,21 @@ export function OcrRegionSelector({
 
   const handlePointerUp = useCallback(
     (e: React.PointerEvent) => {
-      if (!isDragging) return;
+      const start = startPointRef.current;
+      if (!start) return;
       e.preventDefault();
       e.stopPropagation();
 
+      const end = getRelativePoint(e);
       setIsDragging(false);
       startPointRef.current = null;
-
-      // Discard tiny selections
-      if (selection && (selection.w < MIN_SELECTION_CSS_PX || selection.h < MIN_SELECTION_CSS_PX)) {
-        setSelection(null);
-        return;
-      }
+      if (!end) return;
+      const w = Math.abs(end.x - start.x);
+      const h = Math.abs(end.y - start.y);
+      setSelection(w < MIN_SELECTION_CSS_PX || h < MIN_SELECTION_CSS_PX
+        ? null : { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), w, h });
     },
-    [isDragging, selection]
+    [getRelativePoint]
   );
 
   const handleKeyDown = useCallback(
@@ -122,21 +129,21 @@ export function OcrRegionSelector({
 
   if (!isActive) return null;
 
-  const canvas = canvasRef.current;
-  if (!canvas) return null;
-
-  // Selection is in CSS pixels relative to the canvas/overlay.
-  // Convert to canvas buffer pixels for the capture step.
-  const canvasCssWidth = canvas.getBoundingClientRect().width;
-  const cssScale = canvas.width / canvasCssWidth;
+  if (!getCanvas && !canvasRef?.current) return null;
 
   const toCanvasRect = (sel: typeof selection): SelectionRect | null => {
-    if (!sel) return null;
+    const canvas = getCanvas?.() ?? canvasRef?.current;
+    if (!canvas) return null;
+    const overlayBounds = overlayRef.current?.getBoundingClientRect();
+    const canvasBounds = canvas.getBoundingClientRect();
+    if (!sel || !overlayBounds || !canvasBounds.width || !canvasBounds.height) return null;
+    const sx = canvas.width / canvasBounds.width;
+    const sy = canvas.height / canvasBounds.height;
     return {
-      x: sel.x * cssScale,
-      y: sel.y * cssScale,
-      width: sel.w * cssScale,
-      height: sel.h * cssScale,
+      x: (sel.x + overlayBounds.left - canvasBounds.left) * sx,
+      y: (sel.y + overlayBounds.top - canvasBounds.top) * sy,
+      width: sel.w * sx,
+      height: sel.h * sy,
     };
   };
 
@@ -144,10 +151,12 @@ export function OcrRegionSelector({
     <div
       ref={overlayRef}
       className="absolute inset-0"
-      style={{ zIndex: 50, cursor: "crosshair" }}
+      data-pdf-region-purpose={purpose}
+      style={{ zIndex: 50, cursor: "crosshair", touchAction: "none" }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={() => { startPointRef.current = null; setIsDragging(false); setSelection(null); }}
     >
       {selection && (
         <>
@@ -176,13 +185,14 @@ export function OcrRegionSelector({
               className="absolute flex items-center gap-2 bg-background/95 backdrop-blur-sm border border-border rounded-lg shadow-lg px-3 py-2"
               style={{
                 left: selection.x + selection.w / 2,
-                top: selection.y + selection.h + 8,
+                top: purpose === "figure" && selection.y > 62 ? selection.y - 58 : selection.y + selection.h + 8,
                 transform: "translateX(-50%)",
               }}
               onPointerDown={(e) => e.stopPropagation()}
               onPointerUp={(e) => e.stopPropagation()}
             >
               <button
+                type="button"
                 onClick={() => {
                   const canvasRect = toCanvasRect(selection);
                   if (canvasRect) onRegionSelected(canvasRect);
@@ -190,10 +200,11 @@ export function OcrRegionSelector({
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded-md hover:bg-blue-700 transition-colors"
               >
                 <Scan className="w-3.5 h-3.5" />
-                OCR this region
+                {purpose === "figure" ? "Preview selected figure" : "OCR this region"}
               </button>
               <button
-                onClick={() => setSelection(null)}
+                type="button"
+                onClick={() => purpose === "figure" ? onCancel() : setSelection(null)}
                 className="flex items-center gap-1.5 px-2 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-colors"
               >
                 <X className="w-3.5 h-3.5" />
