@@ -135,6 +135,10 @@ export function shouldUseDisplayMode(expression: string): boolean {
 export interface LatexRenderOptions {
   /** Force display mode (true) or inline mode (false). When omitted, auto-detects. */
   displayMode?: boolean;
+  /** Omit KaTeX HTML layout when the host blocks inline CSS. */
+  output?: "mathml";
+  /** Untrusted chat formulas must not run KaTeX commands that emit URLs or HTML classes. */
+  trust?: boolean;
   /** When true and display mode is auto-detected, wrap in block-level container. */
   wrapBlock?: boolean;
   /** Optional macro expander for \newcommand / \DeclareMathOperator support. */
@@ -168,7 +172,8 @@ export function latexToHTML(latex: string, options?: LatexRenderOptions): string
     const html = katex.renderToString(normalized, {
       throwOnError: false,
       strict: false,
-      trust: true,
+      trust: options?.trust ?? true,
+      output: options?.output,
       displayMode,
     });
 
@@ -177,7 +182,8 @@ export function latexToHTML(latex: string, options?: LatexRenderOptions): string
       const retryHtml = katex.renderToString(normalized, {
         throwOnError: false,
         strict: false,
-        trust: true,
+        trust: options?.trust ?? true,
+        output: options?.output,
         displayMode: true,
       });
       if (!retryHtml.includes("katex-error")) {
@@ -194,12 +200,12 @@ export function latexToHTML(latex: string, options?: LatexRenderOptions): string
     if (html.includes("katex-error")) {
       const errorMatch = html.match(/data-latex-error="([^"]*)"/);
       const errorMsg = errorMatch ? errorMatch[1] : "unknown";
-      return `<span class="math-expression-fallback" data-latex-fallback="true" data-latex-error="${escapeHtmlAttr(errorMsg)}" title="LaTeX error: ${escapeHtmlAttr(errorMsg)}">${normalized}</span>`;
+      return `<span class="math-expression-fallback" data-latex-fallback="true" data-latex-error="${escapeHtmlAttr(errorMsg)}" title="LaTeX error: ${escapeHtmlAttr(errorMsg)}">${escapeHtmlAttr(normalized)}</span>`;
     }
 
     return wrapped;
   } catch {
-    return `<span class="math-expression-fallback" data-latex-fallback="true">${normalized}</span>`;
+    return `<span class="math-expression-fallback" data-latex-fallback="true">${escapeHtmlAttr(normalized)}</span>`;
   }
 }
 

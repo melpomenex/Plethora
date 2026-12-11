@@ -7,6 +7,15 @@
 
 export type LLMProvider = "openai" | "anthropic" | "gemini" | "deepseek" | "ollama" | "openrouter";
 
+// OpenRouter model cards declare image input for these exact slugs, even
+// though their names do not advertise vision. Keep this offline and narrow:
+// other variants from the same publisher may be text-only.
+const OPENROUTER_VERIFIED_IMAGE_MODELS = new Set([
+  "meta/muse-ember-1.1:free",
+  "qwen/qwen3.8-flash",
+  "nvidia/nemotron-3.5-super-vl:free",
+]);
+
 /**
  * Check whether a given provider/model combination likely supports vision inputs.
  *
@@ -29,6 +38,8 @@ export function supportsVision(provider: string, model: string): boolean {
 
   // OpenRouter: check model ID prefix or known vision indicators
   if (provider === "openrouter") {
+    model = model.trim();
+    if (OPENROUTER_VERIFIED_IMAGE_MODELS.has(model)) return true;
     const visionPrefixes = [
       "openai/gpt-4o",
       "anthropic/claude",

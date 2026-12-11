@@ -4999,6 +4999,7 @@ const commandHandlers: Record<string, CommandHandler> = {
             maxTokens: args.maxTokens as number | undefined,
             apiKey: args.apiKey as string | undefined,
             baseUrl: args.baseUrl as string | undefined,
+            pinEndpoint: args.pinEndpoint === true,
             policy: args.policy as import('../api/llm').LlmRequestPolicy | undefined,
         });
     },

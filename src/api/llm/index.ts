@@ -72,6 +72,8 @@ export interface LLMRequest {
   /** The task runner owns the single corrective attempt. Disable hidden transport recovery. */
   taskManagedRecovery?: boolean;
   pinEndpoint?: boolean;
+  /** Opt-in JSON response without extended thinking on a pinned Ollama stream. */
+  ollamaFigureJson?: boolean;
 }
 
 export interface LLMResponse {
@@ -388,6 +390,9 @@ export async function streamChatWithLLM(
     );
     unlisteners.push(errorUnlisten);
 
+    if (options.signal?.aborted) {
+      throw Object.assign(new Error("Model stream was cancelled."), { code: "cancelled" });
+    }
     await invokeCommand(request.context ? "llm_stream_chat_with_context" : "llm_stream_chat", {
       provider: request.provider,
       model: request.model,
@@ -399,6 +404,7 @@ export async function streamChatWithLLM(
       requestId,
       policy: request.policy,
       pinEndpoint: request.pinEndpoint,
+      ollamaFigureJson: request.ollamaFigureJson,
       context: request.context,
     });
     if (options.signal?.aborted && !terminal) {

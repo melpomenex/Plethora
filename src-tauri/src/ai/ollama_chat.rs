@@ -72,8 +72,8 @@ pub fn ollama_show_url(base_url: &str) -> String {
     format!("{}/api/show", normalize_ollama_base_url(base_url))
 }
 
-/// Build the native `/api/chat` JSON body. `messages` is already OpenAI-shaped
-/// (`[{role, content}, ...]`).
+/// Build the native `/api/chat` JSON body. `messages` is already Ollama-shaped
+/// (`[{role, content, images?}, ...]`).
 pub fn build_ollama_chat_body(
     model: &str,
     messages: &Value,

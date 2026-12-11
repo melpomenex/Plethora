@@ -462,8 +462,42 @@ fn policy_or_default(
 }
 
 fn ollama_messages_json(messages: Vec<LLMMessage>) -> Result<serde_json::Value, String> {
-    serde_json::to_value(map_openai_messages(messages)?)
-        .map_err(|e| format!("Failed to serialize Ollama messages: {e}"))
+    let messages = messages
+        .into_iter()
+        .map(|message| {
+            let mut images = Vec::new();
+            let content = match message.content {
+                LLMMessageContent::Text(text) => text,
+                LLMMessageContent::Parts(parts) => {
+                    let mut text_parts = Vec::new();
+                    for part in parts {
+                        match part {
+                            LLMMessageContentPart::Text { text } => text_parts.push(text),
+                            LLMMessageContentPart::ImageUrl { image_url } => {
+                                let (mime, data) = parse_data_url(&image_url).ok_or_else(|| {
+                                    "Ollama image inputs must be provided as data URLs".to_string()
+                                })?;
+                                if !matches!(
+                                    mime.as_str(),
+                                    "image/png" | "image/jpeg" | "image/webp"
+                                ) {
+                                    return Err("Ollama image format is unsupported".to_string());
+                                }
+                                images.push(data);
+                            }
+                        }
+                    }
+                    text_parts.join("\n")
+                }
+            };
+            let mut native = serde_json::json!({ "role": message.role, "content": content });
+            if !images.is_empty() {
+                native["images"] = serde_json::json!(images);
+            }
+            Ok(native)
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(serde_json::Value::Array(messages))
 }
 
 fn resolve_policy_from_context(
@@ -783,6 +817,7 @@ pub async fn llm_stream_chat_with_context(
         request_id,
         Some(policy),
         pin_endpoint,
+        None,
     )
     .await
 }
@@ -801,7 +836,8 @@ pub async fn llm_stream_chat(
     base_url: Option<String>,
     request_id: Option<String>,
     policy: Option<LlmRequestPolicy>,
-    #[allow(unused_variables)] pin_endpoint: Option<bool>,
+    pin_endpoint: Option<bool>,
+    ollama_figure_json: Option<bool>,
 ) -> Result<(), String> {
     // Every frontend caller supplies an id so events can be correlated even
     // when several windows or chat surfaces stream at the same time.
@@ -895,6 +931,7 @@ pub async fn llm_stream_chat(
                     temperature,
                     &policy,
                     &base_url,
+                    pin_endpoint == Some(true) && ollama_figure_json == Some(true),
                 )
                 .await
             }
@@ -1321,9 +1358,14 @@ async fn stream_ollama(
     temperature: f64,
     policy: &LlmRequestPolicy,
     base_url: &str,
+    figure_json: bool,
 ) -> Result<(), String> {
     let messages_json = ollama_messages_json(messages)?;
-    let request = build_ollama_chat_body(model, &messages_json, true, policy, temperature);
+    let mut request = build_ollama_chat_body(model, &messages_json, true, policy, temperature);
+    if figure_json {
+        request["think"] = serde_json::Value::Bool(false);
+        request["format"] = serde_json::Value::String("json".to_string());
+    }
     log_ollama_send("ollama", model, policy, 0);
 
     let emit_sanitized = |error: &str| {
@@ -3366,6 +3408,28 @@ mod tests {
         );
         assert_eq!(kind, OllamaErrorKind::ContextOverflow);
         assert_ne!(kind, OllamaErrorKind::TransientEof);
+    }
+
+    #[test]
+    fn ollama_native_chat_keeps_selected_image_and_text_separate() {
+        let result = ollama_messages_json(vec![LLMMessage {
+            role: "user".to_string(),
+            content: LLMMessageContent::Parts(vec![
+                LLMMessageContentPart::Text {
+                    text: "Explain this".to_string(),
+                },
+                LLMMessageContentPart::ImageUrl {
+                    image_url: "data:image/png;base64,YWJj".to_string(),
+                },
+            ]),
+        }])
+        .unwrap();
+        assert_eq!(
+            result,
+            serde_json::json!([
+                {"role": "user", "content": "Explain this", "images": ["YWJj"]}
+            ])
+        );
     }
 
     #[test]

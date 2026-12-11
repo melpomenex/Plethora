@@ -146,9 +146,11 @@ export class CloudProvider implements AIProvider {
   protected readonly transport: CloudProviderTransport;
   /** Frozen config when constructed pinned (PinnedCloudProvider). */
   protected readonly pinnedConfig?: LLMProviderConfig;
+  protected readonly pinnedLocalJsonStream: boolean;
 
-  constructor(transport: CloudProviderTransport = {}, pinnedConfig?: LLMProviderConfig) {
+  constructor(transport: CloudProviderTransport = {}, pinnedConfig?: LLMProviderConfig, pinnedLocalJsonStream = false) {
     this.pinnedConfig = pinnedConfig;
+    this.pinnedLocalJsonStream = pinnedLocalJsonStream;
     this.transport = {
       chat: transport.chat ?? ((request) => chatWithLLM(request)),
       streamChat: transport.streamChat ?? streamChatWithLLM,
@@ -212,7 +214,7 @@ export class CloudProvider implements AIProvider {
       policy: buildCloudRequestPolicy(config, req.maxOutputTokens ?? config.maxTokens),
     };
 
-    if (opts.stream === false || (opts.stream !== true && !opts.onChunk)) {
+    if (!this.pinnedLocalJsonStream && (opts.stream === false || (opts.stream !== true && !opts.onChunk))) {
       // Non-streaming path (chat command) — still emitted whole to onChunk so
       // UI consumers see a uniform stream.
       try {
@@ -260,7 +262,11 @@ export class CloudProvider implements AIProvider {
     signal?.addEventListener("abort", cancel, { once: true });
 
     try {
-      await this.transport.streamChat!(request, {
+      await this.transport.streamChat!({
+        ...request,
+        requestId: req.requestId,
+        ...(this.pinnedLocalJsonStream ? { pinEndpoint: true, ollamaFigureJson: true } : {}),
+      }, {
         signal,
         onChunk: (chunk) => {
           if (aborted || signal?.aborted) return;
@@ -390,10 +396,10 @@ async function defaultCancelStream(requestId: string): Promise<void> {
 export class PinnedCloudProvider extends CloudProvider {
   override readonly id: string = `${CLOUD_PROVIDER_ID}:unset`;
 
-  constructor(config: LLMProviderConfig, transport: CloudProviderTransport = {}) {
+  constructor(config: LLMProviderConfig, transport: CloudProviderTransport = {}, pinnedLocalJsonStream = false) {
     // Snapshot the config at construction: later store edits (or mutations of
     // the caller's object) never alter what this instance serves.
-    super(transport, { ...config, modelContextWindows: { ...config.modelContextWindows }, apiKey: config.apiKey });
+    super(transport, { ...config, modelContextWindows: { ...config.modelContextWindows }, apiKey: config.apiKey }, pinnedLocalJsonStream);
     this.id = `${CLOUD_PROVIDER_ID}:${config.id}`;
   }
 }

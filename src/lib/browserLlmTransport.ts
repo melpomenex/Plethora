@@ -8,7 +8,7 @@ import {
 import type { LLMMessage, LLMRequest, LLMResponse, StreamOptions } from "../api/llm";
 
 interface BrowserLLMArgs extends Pick<LLMRequest,
-  "provider" | "model" | "messages" | "temperature" | "maxTokens" | "apiKey" | "baseUrl" | "policy"> {}
+  "provider" | "model" | "messages" | "temperature" | "maxTokens" | "apiKey" | "baseUrl" | "policy" | "pinEndpoint"> {}
 
 interface BrowserContextArgs extends BrowserLLMArgs {
   context: {
@@ -41,7 +41,27 @@ const DEFAULTS: Record<string, { url: string; model: string }> = {
   anthropic: { url: "https://api.anthropic.com/v1", model: "claude-3-5-sonnet-20241022" },
 };
 
+function embeddedImage(imageUrl: string) {
+  const image = /^data:(image\/(?:png|jpe?g|webp));base64,([a-z0-9+/]+={0,2})$/i.exec(imageUrl);
+  if (!image) throw new Error("Image must be embedded in the request.");
+  return { media_type: image[1], data: image[2] };
+}
+
 function makeBrowserRequest(request: BrowserLLMArgs, streaming: boolean): BrowserRequestShape {
+  if (request.provider === "ollama" && request.pinEndpoint && !streaming) {
+    const base = (request.baseUrl?.trim() || "http://localhost:11434").replace(/\/(?:v1\/?)?$|\/+$/g, "");
+    return {
+      url: base + "/api/chat", headers: { "Content-Type": "application/json" }, provider: "ollama",
+      body: {
+        model: request.model, stream: false,
+        messages: request.messages.map(({ role, content }) => typeof content === "string" ? { role, content } : {
+          role, content: content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n"),
+          images: content.flatMap((part) => part.type === "image_url" ? [embeddedImage(part.imageUrl).data] : []),
+        }),
+        options: { temperature: request.temperature, num_predict: request.maxTokens },
+      },
+    };
+  }
   const config = DEFAULTS[request.provider];
   if (!config) {
     throw new Error(
@@ -74,7 +94,8 @@ function makeBrowserRequest(request: BrowserLLMArgs, streaming: boolean): Browse
         stream: streaming,
         messages: request.messages.filter((message) => message.role !== "system").map((message) => ({
           role: message.role,
-          content: message.content,
+          content: typeof message.content === "string" ? message.content : message.content.map((part) =>
+            part.type === "text" ? part : { type: "image", source: { type: "base64", ...embeddedImage(part.imageUrl) } }),
         })),
         system: request.messages
           .filter((message) => message.role === "system")
@@ -97,7 +118,11 @@ function makeBrowserRequest(request: BrowserLLMArgs, streaming: boolean): Browse
     provider: request.provider,
     body: {
       model,
-      messages: request.messages.map((message) => ({ role: message.role, content: message.content })),
+      messages: request.messages.map((message) => ({
+        role: message.role,
+        content: typeof message.content === "string" ? message.content : message.content.map((part) =>
+          part.type === "text" ? part : { type: "image_url", image_url: { url: part.imageUrl } }),
+      })),
       temperature,
       max_tokens: maxTokens,
       stream: streaming,
@@ -111,12 +136,18 @@ export async function browserChatCompletion(request: BrowserLLMArgs): Promise<LL
     method: "POST",
     headers: built.headers,
     body: JSON.stringify(built.body),
+    ...(request.pinEndpoint ? { redirect: "error", referrerPolicy: "no-referrer", credentials: "omit" } : {}),
   });
   if (!response.ok) {
+    if (request.pinEndpoint) throw new Error("Pinned model request failed.");
     const errorText = await response.text();
     throw new Error(`${built.provider} API error (${response.status}): ${errorText}`);
   }
   const data: unknown = await response.json();
+  if (built.provider === "ollama") {
+    const completion = object(data);
+    return normalizeLLMResponse({ content: object(completion.message).content, finishReason: completion.done_reason });
+  }
   return built.provider === "anthropic" ? parseAnthropicCompletion(data) : parseOpenAICompletion(data);
 }
 
