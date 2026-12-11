@@ -50,6 +50,8 @@ export interface StudyPlanGraphInspectorProps {
   onOpenEditDrawer: (nodeId: string) => void;
   onStartLesson: (nodeId: string) => void;
   onStartPractice?: (nodeId: string) => void;
+  onStartIndependentPractice?: (nodeId: string) => void;
+  canStartIndependentPractice?: (nodeId: string) => boolean;
   readingActionLabel?: (nodeId: string, documentId?: string) => string | undefined;
   onOpenReading?: (nodeId: string, documentId?: string) => void;
   readingBusy?: boolean;
@@ -101,6 +103,8 @@ export const StudyPlanGraphInspector: React.FC<StudyPlanGraphInspectorProps> = (
   onOpenEditDrawer,
   onStartLesson,
   onStartPractice,
+  onStartIndependentPractice,
+  canStartIndependentPractice,
   readingActionLabel,
   onOpenReading,
   readingBusy,
@@ -380,6 +384,12 @@ export const StudyPlanGraphInspector: React.FC<StudyPlanGraphInspectorProps> = (
             </Button>
           )}
 
+          {onStartIndependentPractice && canStartIndependentPractice?.(selectedNode.nodeId) && (
+            <Button variant="tonal" size="sm" className="min-h-11 min-w-0"
+              onClick={() => onStartIndependentPractice(selectedNode.nodeId)}>
+              {t('studyPlans.independent.start')}
+            </Button>
+          )}
           {onStartPractice && (
             <button
               type="button"

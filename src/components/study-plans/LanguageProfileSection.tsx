@@ -6,7 +6,9 @@
  * entirely optional; standalone (non-language) study plans are unaffected.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, type ReactNode } from 'react';
+import { useSettingsStore } from '../../stores/settingsStore';
+import { useLanguageProfileStore } from '../../stores/languageProfileStore';
 import { getLanguageProfiles } from '../../api/languageProfiles';
 import type { LanguageProfile } from '../../types/languageProfile';
 import type { StudyPlanLanguageFocus } from '../../types/learningPaths';
@@ -22,6 +24,35 @@ export const EMPTY_LANGUAGE_LINKAGE: StudyPlanLanguageLinkage = {
   targetProficiency: null,
   languageFocus: null,
 };
+
+/**
+ * Hide plan-only language controls when the global feature is off. The small
+ * disclosure preserves discoverability without mounting the form or fetching
+ * any profile data until the learner opens it.
+ */
+export function PlanLanguageDisclosure({ profileId, children }: {
+  profileId: string | null; children: ReactNode;
+}) {
+  const enabled = useSettingsStore((s) => s.settings.languageLearning?.enabled === true);
+  if (!enabled) return null;
+  return <EnabledPlanLanguageDisclosure profileId={profileId}>{children}</EnabledPlanLanguageDisclosure>;
+}
+
+function EnabledPlanLanguageDisclosure({ profileId, children }: {
+  profileId: string | null; children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const profileName = useLanguageProfileStore((s) => s.profiles.find((p) => p.id === profileId)?.name);
+  return (
+    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}
+      className="rounded-xl px-1 text-surface-600 dark:text-surface-300 open:border open:border-surface-200 open:bg-surface-50 open:px-4 dark:open:border-surface-700 dark:open:bg-surface-800">
+      <summary className="w-fit cursor-pointer py-2 text-xs font-medium">
+        {profileId ? 'Language profile: ' + (profileName ?? 'Linked') : 'Link a language profile'}
+      </summary>
+      {open && <div className="space-y-3 pb-3 pt-1">{children}</div>}
+    </details>
+  );
+}
 
 const PROFICIENCY_OPTIONS = [
   { value: 'beginner', label: 'Beginner' },
@@ -84,7 +115,7 @@ export const LanguageProfileSection: React.FC<LanguageProfileSectionProps> = ({
           <select
             value={value.languageProfileId ?? ''}
             onChange={(e) =>
-              onChange({ ...value, languageProfileId: e.target.value || null })
+              onChange(e.target.value ? { ...value, languageProfileId: e.target.value } : EMPTY_LANGUAGE_LINKAGE)
             }
             className={selectClass}
             disabled={disabled || isLoadingProfiles}
@@ -92,6 +123,9 @@ export const LanguageProfileSection: React.FC<LanguageProfileSectionProps> = ({
             <option value="">
               {isLoadingProfiles ? 'Loading…' : 'None'}
             </option>
+            {!selectedProfile && value.languageProfileId && (
+              <option value={value.languageProfileId}>{isLoadingProfiles ? 'Linked profile' : 'Linked profile unavailable'}</option>
+            )}
             {profiles.map((profile) => (
               <option key={profile.id} value={profile.id}>
                 {profile.name} ({profile.targetLanguage})
@@ -112,7 +146,7 @@ export const LanguageProfileSection: React.FC<LanguageProfileSectionProps> = ({
               onChange({ ...value, targetProficiency: e.target.value || null })
             }
             className={selectClass}
-            disabled={disabled}
+            disabled={disabled || !value.languageProfileId}
           >
             <option value="">Not specified</option>
             {PROFICIENCY_OPTIONS.map((opt) => (
@@ -137,7 +171,7 @@ export const LanguageProfileSection: React.FC<LanguageProfileSectionProps> = ({
             })
           }
           placeholder="e.g. daily conversation, business vocabulary"
-          disabled={disabled}
+          disabled={disabled || !value.languageProfileId}
           className={selectClass}
         />
       </label>

@@ -1,0 +1,63 @@
+import { expect, test } from '@playwright/test';
+test.use({viewport:{width:320,height:640},launchOptions:{executablePath:process.env.PLETHORA_TEST_CHROMIUM}});
+const fixture='/src/visual/entries/study-plans-mobile-harness.html?published&model-only&view=editor&adaptive-study&muse-fixture';
+
+test('a lesson side exchange stays on the current step, never sends the main draft and survives reopening',async({page})=>{
+  test.setTimeout(80_000);
+  await page.goto(fixture);
+  const start=page.getByRole('button',{name:'Start lesson for the selected topic'});
+  await start.click();
+  const lesson=page.getByRole('dialog');
+  await lesson.getByRole('textbox',{name:/reasoning/i}).fill('never send my unfinished main draft');
+  await lesson.getByRole('button',{name:/Ask about this step/}).click();
+  const panel=lesson.getByRole('region',{name:'Ask about this step'});
+  await expect(page.locator('body')).not.toHaveAttribute('data-side-calls',/./);
+  await panel.getByRole('textbox',{name:'Your question'}).fill('How do I start?');
+  await panel.getByRole('button',{name:'Ask side question'}).click();
+  const approve=panel.getByRole('button',{name:'Continue with this model'});
+  await expect(approve).toBeVisible();
+  await expect(page.locator('body')).not.toHaveAttribute('data-side-calls',/./);
+  for(const box of await panel.getByRole('checkbox').all())await box.check();
+  await approve.click();
+  const answer='Consider the component perpendicular to the slope first.';
+  await expect(panel.getByText(answer)).toBeVisible();
+  await expect(page.locator('body')).toHaveAttribute('data-side-leaks','false');
+  expect(await panel.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  await expect(lesson.getByRole('textbox',{name:/reasoning/i})).toHaveValue('never send my unfinished main draft');
+  await page.reload();
+  await start.click();
+  await lesson.getByRole('button',{name:/Ask about this step/}).click();
+  await expect(panel.getByText(answer)).toBeVisible();
+  await expect(page.locator('body')).not.toHaveAttribute('data-side-calls',/./);
+  await panel.getByRole('button',{name:'Clear this conversation'}).click();
+  await expect(panel.getByText(answer)).toHaveCount(0);
+});
+
+test('a prediction side thread gets the prompt without options or answer key and is separate from the explanation',async({page})=>{
+  test.setTimeout(80_000);
+  await page.goto(fixture);
+  await page.getByRole('button',{name:'Start lesson for the selected topic'}).click();
+  const lesson=page.getByRole('dialog');
+  await lesson.getByRole('button',{name:'Check starting point'}).click();
+  await lesson.getByRole('button',{name:'Generate starting-point check'}).click();
+  const approve=async()=>{
+    const button=lesson.getByRole('button',{name:'Continue with this model'});
+    await expect(button).toBeVisible();
+    for(const box of await lesson.getByRole('checkbox').all())await box.check();
+    await button.click();
+  };
+  await approve();
+  await expect(lesson.getByRole('heading',{name:'Make a prediction'})).toBeVisible();
+  await lesson.getByRole('button',{name:'Ask about this step',exact:true}).click();
+  const panel=lesson.getByRole('region',{name:'Ask about this step'});
+  await panel.getByRole('textbox',{name:'Your question'}).fill('What should I think about first?');
+  await panel.getByRole('button',{name:'Ask side question'}).click();
+  await approve();
+  await expect(panel.getByText('Consider the component perpendicular to the slope first.')).toBeVisible();
+  await expect(page.locator('body')).toHaveAttribute('data-side-leaks','false');
+  await lesson.getByRole('radio',{name:'Along the slope',exact:true}).check();
+  await lesson.getByRole('button',{name:'Check prediction',exact:true}).click();
+  await expect(lesson.getByRole('heading',{name:'Why this works'})).toBeVisible();
+  await lesson.getByRole('button',{name:'Ask about this step',exact:true}).click();
+  await expect(panel.getByText('What should I think about first?')).toHaveCount(0);
+});

@@ -4,13 +4,14 @@ import { t as translateRecentFeature, useI18n } from "../../lib/i18n";
 
 export interface GenerationPrivacySummaryProps {
   preflight: StudyAiPreflight | null;
-  purpose?: 'curriculum' | 'assessment' | 'rubric' | 'lesson';
+  purpose?: 'curriculum' | 'assessment' | 'rubric' | 'lesson' | 'passage-practice' | 'passage-reasoning' | 'recall' | 'recall-answer' | 'adaptive-graph' | 'lesson-side' | 'reasoning-bridge' | 'freeform-goal';
   indexedSourceCount?: number | null;
   cloudDisclosureAccepted?: boolean;
   onCloudDisclosureChange?: (accepted: boolean) => void;
   costConsentAccepted?: boolean;
   onCostConsentChange?: (accepted: boolean) => void;
   disabled?: boolean;
+  rememberLessonModel?: boolean;
 }
 
 const localityNames: Record<string, string> = {
@@ -30,6 +31,7 @@ export function GenerationPrivacySummary({
   costConsentAccepted,
   onCostConsentChange,
   disabled,
+  rememberLessonModel,
 }: GenerationPrivacySummaryProps) {
         useI18n();
         if (!preflight) return null;
@@ -39,6 +41,14 @@ export function GenerationPrivacySummary({
   const offDevice = preflight.sendsSourceOffDevice || remoteEmbedding;
   const providerName = model?.provider ?? preflight.providerId;
   const payload = purpose === 'rubric' ? translateRecentFeature("studyPlans.ui.submitted-written-answers-co.3e864e6d")
+    : purpose === "freeform-goal" ? translateRecentFeature("studyPlans.freeformGoal.payload", "Your goal, optional pasted text, revision request, and previous route and active step titles")
+    : purpose === "lesson-side" ? translateRecentFeature("studyPlans.sideQuestion.payload")
+    : purpose === "reasoning-bridge" ? translateRecentFeature("studyPlans.reasoning.payload", "The selected reasoning note and its supporting passage, and the current lesson topic, objective, and excerpt")
+    : purpose === "adaptive-graph" ? translateRecentFeature("studyPlans.adaptiveGraph.payload")
+    : purpose === 'recall' ? 'The review topic, learning objective and eligible source excerpts'
+    : purpose === 'recall-answer' ? 'Your submitted answer, the review problem and its verified supporting quote'
+    : purpose === 'passage-reasoning' ? 'Your prediction, written reasoning, current exercise, and selected passage'
+    : purpose === 'passage-practice' ? 'The document title and selected passage'
     : purpose === 'lesson' ? translateRecentFeature("studyPlans.lesson.aiPayload")
     : purpose === 'assessment' ? translateRecentFeature("studyPlans.ui.assessment-topics-question-r.b2f72945")
     : translateRecentFeature("studyPlans.ui.your-learning-goal-selected-.67df2f23");
@@ -102,6 +112,7 @@ export function GenerationPrivacySummary({
           {remoteEmbedding && <p>{translateRecentFeature("studyPlans.ui.embedding-charges-are-separa.591d237e")}</p>}
         </div>
       </details>
+      {rememberLessonModel && <p>Plethora remembers approval for text tutoring you request with this exact model and endpoint. That includes eligible lesson passages, exercises, and written reasoning you submit for feedback. The displayed per-request limit still applies. Local-only and AI-excluded documents remain protected.</p>}
       {offDevice && onCloudDisclosureChange && (
         <label className="flex min-h-11 cursor-pointer items-center gap-3">
           <input type="checkbox" checked={cloudDisclosureAccepted} disabled={disabled}

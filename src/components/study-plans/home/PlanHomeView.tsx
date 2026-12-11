@@ -23,21 +23,27 @@ const contextMenuId = 'study-plan-home-context-menu';
 export interface PlanHomeViewProps {
   planDetail: StudyPlanDetail;
   dueReviewCount?: number | null;
+  deferredNodeIds?: ReadonlySet<string>;
+  lastLessonNodeId?: string | null;
   onContinue: (nodeId: string) => void;
   onOpenReview: () => void;
+  onStartLesson?: (nodeId: string) => void;
   onOpenPath: () => void;
 }
 
 export const PlanHomeView: React.FC<PlanHomeViewProps> = ({
   planDetail,
   dueReviewCount,
+  deferredNodeIds,
+  lastLessonNodeId,
   onContinue,
   onOpenReview,
+  onStartLesson,
   onOpenPath,
 }) => {
         useI18n();
         const contextMenu = useStudyPlanContextMenu(contextMenuId);
-  const projection = projectPlanHome(planDetail, { dueReviewCount });
+  const projection = projectPlanHome(planDetail, { dueReviewCount, deferredNodeIds, lastLessonNodeId });
   const { recommendation } = projection;
 
   return (
@@ -74,6 +80,9 @@ export const PlanHomeView: React.FC<PlanHomeViewProps> = ({
                 <span>{translateRecentFeature("studyPlans.ui.continue.41e55474")}</span>
                 <ArrowRight size={16} />
               </Button>
+              {onStartLesson && <Button variant="outlined" size="sm" onClick={() => onStartLesson(recommendation.nodeId!)}>
+                {translateRecentFeature("studyPlans.ui.start-lesson.a198f27f")}
+              </Button>}
               <Button variant="tonal" size="sm" onClick={onOpenPath}>
                 <span>{translateRecentFeature("studyPlans.ui.browse-path.993988b0")}</span>
               </Button>
@@ -90,7 +99,9 @@ export const PlanHomeView: React.FC<PlanHomeViewProps> = ({
           </>
         ) : (
           <p className="text-sm text-surface-600 dark:text-surface-300">
-            {translateRecentFeature(recommendation.reasonLabelKey)}
+            {recommendation.reasonKey === 'deferred'
+              ? 'Your remaining topics are skipped for now or set aside for practice. Restore one from Lesson progress to continue.'
+              : translateRecentFeature(recommendation.reasonLabelKey)}
           </p>
         )}
       </section>

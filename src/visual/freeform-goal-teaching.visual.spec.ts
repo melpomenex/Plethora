@@ -1,0 +1,40 @@
+import {expect,test} from '@playwright/test';
+test.use({viewport:{width:360,height:740},launchOptions:{executablePath:process.env.PLETHORA_TEST_CHROMIUM}});
+
+test('teach and revise from a new goal without an existing plan, with local work and gated answers',async({page})=>{
+  test.setTimeout(110000);
+  await page.goto('/src/visual/entries/study-plans-mobile-harness.html?adaptive-study&freeform-goal-fixture');
+  await page.getByText('Teach me something new',{exact:true}).click();
+  const panel=page.getByRole('region',{name:'Standalone teaching session'});
+  await panel.getByRole('textbox',{name:'What do you want to learn?'}).fill('Learn force diagrams from scratch');
+  await panel.getByRole('textbox',{name:'Supporting material (optional, pasted text)'}).fill(
+    'A force diagram shows which external forces act on the chosen object.');
+  await panel.getByRole('button',{name:'Draft a route'}).click();
+  const approve=panel.getByRole('button',{name:'Continue with this model'});
+  await expect(approve).toBeVisible();
+  await expect(page.locator('body')).not.toHaveAttribute('data-freeform-calls',/./);
+  for(const checkbox of await panel.getByRole('checkbox').all())await checkbox.check();
+  await approve.click();
+  await expect(panel.getByRole('heading',{name:'Force diagrams from scratch'})).toBeVisible();
+  await expect(panel.getByText('Builds on: Isolate an object')).toBeVisible();
+  await expect(panel.getByText('The book is the system. The table is not part of it.')).toHaveCount(0);
+  await panel.getByRole('button',{name:'Accept route and begin'}).click();
+  await panel.getByRole('textbox',{name:/For a book/}).fill('PRIVATE LOCAL WORK');
+  await panel.getByRole('button',{name:'Compare with reference answer'}).click();
+  await expect(panel.getByText('The book is the system. The table is not part of it.')).toBeVisible();
+  await panel.getByRole('button',{name:'Finish this step'}).click();
+  await expect(panel.getByText('Step 2 of 2')).toBeVisible();
+  await panel.getByRole('textbox',{name:'What should change in this route?'}).fill('Use a hanging block');
+  await panel.getByRole('button',{name:'Draft revision'}).click();
+  await expect(panel.getByRole('heading',{name:'Force diagrams revised'})).toBeVisible();
+  await expect(page.locator('body')).toHaveAttribute('data-freeform-draft-leaked','false');
+  await panel.getByRole('button',{name:'Accept revised route'}).click();
+  await expect(panel.getByText('Step 2 of 2')).toBeVisible();
+  await expect(panel.getByRole('textbox',{name:'Which forces act on the hanging block?'})).toBeVisible();
+  await page.reload();
+  await page.getByText('Resume teaching session',{exact:true}).click();
+  await expect(panel.getByText('Step 2 of 2')).toBeVisible();
+  await expect(panel.getByText('Weight and tension act on the hanging block.')).toHaveCount(0);
+  await panel.getByText('My completed work').click();
+  await expect(panel.getByText('PRIVATE LOCAL WORK')).toBeVisible();
+});

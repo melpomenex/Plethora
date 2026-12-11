@@ -1,0 +1,44 @@
+import { expect, test } from '@playwright/test';
+test.use({viewport:{width:360,height:740},launchOptions:{executablePath:process.env.PLETHORA_TEST_CHROMIUM}});
+const base='/src/visual/entries/study-plans-mobile-harness.html?published&view=editor&adaptive-study&adaptive-library';
+
+test('verified independent transfer grows the opted-in graph on-device and can be removed',async({page})=>{
+  test.setTimeout(85_000);
+  await page.goto(base);
+  const start=page.getByRole('button',{name:'Start lesson for the selected topic'});
+  await start.click();
+  const lesson=page.getByRole('dialog');
+  await lesson.getByRole('button',{name:'Reasoning from earlier lessons'}).click();
+  await lesson.getByText('Automatic graph growth for this plan',{exact:true}).click();
+  const preference=lesson.getByRole('checkbox',{name:'Automatically retain verified reasoning on this device'});
+  await expect(preference).not.toBeChecked();
+  await preference.check();
+  await expect(lesson.getByRole('checkbox',{name:/Let other plans/})).not.toBeChecked();
+  await expect(page.locator('body')).not.toHaveAttribute('data-adaptive-calls',/./);
+
+  await lesson.getByRole('button',{name:'Check starting point'}).click();
+  const check=lesson.getByRole('region',{name:'Starting-point self-check'});
+  await check.getByRole('button',{name:'Generate starting-point check'}).click();
+  const approve=check.getByRole('button',{name:'Continue with this model'});
+  await expect(approve).toBeVisible();
+  for(const box of await check.getByRole('checkbox').all())await box.check();
+  await approve.click();
+  await check.getByRole('radio',{name:'Along the slope',exact:true}).check();
+  await check.getByRole('button',{name:'Check prediction',exact:true}).click();
+  await check.getByRole('button',{name:'Try a variation'}).click();
+  await check.getByRole('radio',{name:'Down along the surface'}).check();
+  await check.getByRole('textbox',{name:/why/i}).fill('the normal force cancels the perpendicular component leaving the parallel net force.');
+  await check.getByRole('button',{name:'Check transfer answer'}).click();
+  await expect(check.getByRole('heading',{name:'Understanding demonstrated in this problem'})).toBeVisible();
+  await expect(page.locator('body')).toHaveAttribute('data-adaptive-calls','2');
+  await check.getByRole('button',{name:'Continue to the lesson'}).click();
+  await page.reload();
+  await start.click();
+  await lesson.getByRole('button',{name:'Reasoning from earlier lessons'}).click();
+  await expect(lesson.getByText(/Captured after a supported check/)).toBeVisible();
+  await expect(page.locator('body')).not.toHaveAttribute('data-adaptive-calls',/./);
+  await lesson.getByText('Automatic graph growth for this plan',{exact:true}).click();
+  await lesson.getByRole('button',{name:'Clear automatically captured reasoning'}).click();
+  await lesson.getByRole('button',{name:'Delete captured notes from this device'}).click();
+  await expect(lesson.getByText(/Captured after a supported check/)).toHaveCount(0);
+});

@@ -36,8 +36,8 @@ export interface AITaskBuiltInput {
 export interface AISchemaDescriptor {
   /** Canonical schema name (PascalCase, matches the Kotlin envelope). */
   name: string;
-  /** Native wire name for schema-compiled structured output. */
-  nativeName: string;
+  /** Native wire name, omitted for prompt-only JSON schemas. */
+  nativeName?: string;
   /** Compact JSON shape for strict-JSON prompt mode. */
   json: string;
 }
@@ -109,6 +109,8 @@ export interface AITaskDefinition<I = unknown, O = unknown> {
   validate?(output: unknown, input: I): ValidationOutcome<O>;
   /** Output-token ceiling. */
   maxOutputTokens: number;
+  /** Keep corrective retries inside the initial output cap, even for truncated replies. */
+  fixedRepairBudget?: boolean;
   /** Hard wall-clock timeout for the whole run. */
   timeoutMs: number;
   /** Task executed instead when no reasoning-capable provider exists (D3). */

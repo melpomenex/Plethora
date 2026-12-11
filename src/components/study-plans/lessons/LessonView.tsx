@@ -8,7 +8,7 @@
  * model-only lessons use a local unverified surface with no retrieval.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, SpinnerGap, Warning, Sparkle, ChatsCircle } from '@phosphor-icons/react';
 import { Button } from '../../md3/Button';
 import type { StudyPlanDetail } from '../../../types/learningPaths';
@@ -20,11 +20,23 @@ import {
   type StudyPlanLesson,
   type CreateStudyPlanLessonInput,
 } from '../../../api/study-lessons';
+import { readLessonDraft, rememberLessonDraft, type TopicDisposition } from '../../../lib/study-plans/lessonContinuity';
 import { StudyTutorHost } from '../tutoring/StudyTutorHost';
 import { studyErrorMessage } from '../../../lib/study-plans/studyErrorMessage';
 import { t as translateRecentFeature, useI18n } from "../../../lib/i18n";
 import { runTutorTurn } from '../../../lib/ai/tasks/definitions/tutorTask';
+import { lessonModelApprovalKey } from '../../../lib/study-plans/lessonModelApproval';
 import { prepareLessonHelp } from '../../../lib/study-plans/lessonHelp';
+import { readAdaptiveMemory } from "../../../lib/study-plans/adaptiveLesson";
+import { AdaptiveStartingPoint } from "./AdaptiveStartingPoint";
+import { SourceVisualLesson } from "./SourceVisualLesson";
+import { preparePlanVisual } from "../../../lib/study-plans/visualLessonSource";
+import { VisualLessonFrame } from "./VisualLessonFrame";
+import { LessonIllustration } from "./LessonIllustration";
+import { parseLessonVisual } from "../../../lib/ai/schemas/lessonVisual";
+import { ReasoningMemoryPanel } from './ReasoningMemoryPanel';
+import { LessonSideQuestions } from './LessonSideQuestions';
+import { LessonReasoningTools, type LessonConfidence } from './LessonReasoningTools';
 import { GenerationPrivacySummary } from '../GenerationPrivacySummary';
 
 
@@ -35,6 +47,7 @@ export interface LessonViewProps {
   onClose: () => void;
   /** Hands off to an explicitly chosen independent assessment route. */
   onHandoff?: () => void;
+  onStartingPointChoice?: (choice: TopicDisposition) => void;
 }
 
 const MAX_HINTS = 3;
@@ -56,6 +69,7 @@ export const LessonView: React.FC<LessonViewProps> = ({
   objectiveIndex = 0,
   onClose,
   onHandoff,
+  onStartingPointChoice,
 }) => {
   useI18n();
   const node = planDetail.version.nodes.find((n) => n.nodeId === nodeId);
@@ -70,8 +84,17 @@ export const LessonView: React.FC<LessonViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
+  const [confidence, setConfidence] = useState<LessonConfidence>(undefined);
   const [saving, setSaving] = useState(false);
+  const [showVisual, setShowVisual] = useState(false);
   const [showTutor, setShowTutor] = useState(false);
+  const [showStartingPoint, setShowStartingPoint] = useState(false);
+  const lessonReasoning = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => setConfidence(undefined), [nodeId,objectiveIndex]);
+  const savedStartingPoint = useMemo(() => node && !showStartingPoint && onStartingPointChoice
+    ? readAdaptiveMemory(planDetail,node,objectiveIndex) : undefined,
+    [node,showStartingPoint,planDetail,objectiveIndex,Boolean(onStartingPointChoice)]);
+
   const [helpRequest, setHelpRequest] = useState<{ action: HelpAction; prepared: PreparedHelp } | null>(null);
   const [helpAction, setHelpAction] = useState<HelpAction | null>(null);
   const [approveTransfer, setApproveTransfer] = useState(false);
@@ -99,7 +122,7 @@ export const LessonView: React.FC<LessonViewProps> = ({
       };
       const created = await createStudyPlanLesson(input);
       setLesson(created);
-      setDraft(created.answerDraft);
+      setDraft(readLessonDraft(planDetail, created));
     } catch (e) {
       setError(studyErrorMessage(e, translateRecentFeature("studyPlans.ui.could-not-start-the-lesson.6f721045")));
     } finally {
@@ -151,11 +174,6 @@ export const LessonView: React.FC<LessonViewProps> = ({
     [lesson, draft, prompt]
   );
 
-  const handleSkip = () => {
-    if (!lesson) return;
-    void checkpoint({ turnCount: lesson.turnCount + 1 }, `skip_${Date.now()}`);
-  };
-
   const handleSaveDraft = () => {
     if (!lesson) return;
     void checkpoint({ answerDraft: draft }, `draft_${Date.now()}`);
@@ -193,12 +211,23 @@ export const LessonView: React.FC<LessonViewProps> = ({
   }));
   const sourceRefs = Object.values(sources).map((resolution) => resolution.ref);
   const turnState = safeTurnState(lesson);
+  const visual = sourceChanged ? undefined : parseLessonVisual(turnState.visual);
+  const availableSources = !isModelOnly && !sourceChanged ? sourceRefs.filter(ref => ref.excerpt?.trim()) : [];
+  const canPractice = !sourceChanged && (isModelOnly || availableSources.length > 0);
+  const sourceContext = availableSources.length > 0 ? <>{availableSources.map(ref => (
+    <section key={ref.id} className="mb-3"><h3>{ref.documentTitle || "Linked document"}</h3>
+      <p className="whitespace-pre-wrap">{ref.excerpt?.slice(0, 1800)}</p></section>
+  ))}</> : undefined;
   const hints = Array.isArray(turnState.hints)
     ? turnState.hints.filter((hint): hint is string => typeof hint === 'string' && !!hint.trim()).slice(0, MAX_HINTS)
     : [];
   const explanation = typeof turnState.explanation === 'string' ? turnState.explanation : '';
   const busy = saving || helpAction !== null;
   const helpPreflight = helpRequest?.prepared.preflight;
+  const startingPointStatus = savedStartingPoint?.attempt && savedStartingPoint.attempt.phase!=='review'
+    ? 'Resume in progress' : Object.values(savedStartingPoint?.evidence??{}).some(row=>row.status==='gap')
+      ? 'Prerequisite to revisit' : '';
+
 
   const requestHelp = async (action: HelpAction, confirm = false) => {
     if (savingRef.current || helpController.current || (action === 'hint' && hints.length >= MAX_HINTS)) return;
@@ -209,7 +238,7 @@ export const LessonView: React.FC<LessonViewProps> = ({
     try {
       if (sourceChanged) throw new Error('study_generation.error.source_changed');
       const approval = confirm && helpRequest
-        ? { route: helpRequest.prepared.route, transfer: approveTransfer, cost: approveCost }
+        ? { route: helpRequest.prepared.route, transfer: approveTransfer, cost: approveCost, signal: controller.signal }
         : undefined;
       const prepared = await prepareLessonHelp(planDetail.version, sources, approval);
       if (controller.signal.aborted) return;
@@ -241,6 +270,7 @@ export const LessonView: React.FC<LessonViewProps> = ({
         turnStateJson: JSON.stringify({
           ...turnState,
           hints: nextHints,
+          visual: result.output.visual ?? turnState.visual,
           explanation: action === 'explain' ? content : explanation,
         }),
       }, `help_${crypto.randomUUID()}`);
@@ -254,19 +284,37 @@ export const LessonView: React.FC<LessonViewProps> = ({
     }
   };
 
+  if (showVisual && canPractice) {
+    return <SourceVisualLesson
+      key={lesson.id+':'+scopeSnapshot(planDetail)}
+      topic={node?.title ?? prompt}
+      preview={availableSources[0]?.excerpt}
+      context={{objective,visual,style:lesson.style}}
+      modelOnly={isModelOnly}
+      prepare={preparePlanVisual(planDetail.version,sources)}
+      saved={turnState.visualExercise}
+      onBack={()=>setShowVisual(false)}
+      onSave={(state)=>checkpoint({turnStateJson:JSON.stringify({...turnState,visualExercise:state})},`visual_${crypto.randomUUID()}`)}
+    />;
+  }
+
   return (
-    <div className="w-full min-w-0 max-w-3xl mx-auto p-4 sm:p-6 space-y-4">
+    <VisualLessonFrame heading={<h1>{node?.title ?? translateRecentFeature("i18nAudit.ui.lesson.e576e3fa")}</h1>}
+      breadcrumb={translateRecentFeature("palette.destination.studyPlans")} source={sourceContext}>
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3 pb-3 border-b border-surface-200 dark:border-surface-700">
         <Button variant="text" size="iconSm" onClick={onClose} aria-label={translateRecentFeature("studyPlans.ui.close-lesson.69113ec3")}>
           <ArrowLeft size={18} />
         </Button>
         <div className="min-w-0 flex-1">
-          <h2 className="text-base font-bold text-surface-900 dark:text-surface-100 break-words sm:truncate">
-            {node?.title ?? translateRecentFeature("i18nAudit.ui.lesson.e576e3fa")}
-          </h2>
           <p className="text-xs text-surface-500">
             {isModelOnly ? translateRecentFeature("studyPlans.ui.ai-knowledge-only-unverified.d562ef98") : translateRecentFeature("studyPlans.ui.library-backed-pinned-author.322190e1")}{translateRecentFeature("studyPlans.ui.objective-var0.ac8c14a9", {var0: objectiveIndex + 1})}</p>
         </div>
+        {onStartingPointChoice && node && <Button
+          variant="text" size="sm" onClick={() => setShowStartingPoint(!showStartingPoint)}
+          aria-expanded={showStartingPoint} aria-controls="lesson-starting-point" disabled={busy}>
+          Check starting point{!sourceChanged && startingPointStatus && <span className="ml-1 text-muted-foreground">· {startingPointStatus}</span>}
+        </Button>}
         <div className="ml-auto flex items-center gap-2 shrink-0">
           <label className="text-xs text-surface-500" htmlFor="lesson-style">{translateRecentFeature("studyPlans.ui.style.8c1182dc")}</label>
           <select
@@ -297,6 +345,29 @@ export const LessonView: React.FC<LessonViewProps> = ({
         </div>
       )}
 
+      {showStartingPoint && onStartingPointChoice && node && <section
+        id="lesson-starting-point" aria-label="Starting-point self-check"
+        className="space-y-3 rounded-xl border border-border bg-surface-container-low p-4 text-sm">
+        <h2 className="font-semibold">Find your starting point</h2>
+        {!sourceChanged && <AdaptiveStartingPoint key={lesson.id+':'+planDetail.plan.revision}
+          detail={planDetail} node={node} objective={objectiveIndex} onReturn={()=>{
+            setShowStartingPoint(false);
+            requestAnimationFrame(()=>lessonReasoning.current?.focus());
+          }}/>}
+        {sourceChanged && <p>Reopen this lesson with current sources before running a diagnostic.</p>}
+        <details>
+        <summary className="cursor-pointer">Skip or schedule practice without a check</summary>
+        <h3 className="font-semibold">What can you already explain or do without help?</h3>
+        <ul className="list-disc pl-5">{node.learningObjectives.map((goal, i) => <li key={i}>{goal}</li>)}</ul>
+        <p>This is a self-check, not a score. Skipping won't mark this topic complete or change your assessments.</p>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="text" size="sm" disabled={busy} onClick={() => onStartingPointChoice('skip')}>I know this · Skip for now</Button>
+          <Button variant="text" size="sm" disabled={busy} onClick={() => onStartingPointChoice('review')}>Not yet · Practice later</Button>
+        </div>
+        </details>
+      </section>}
+
+      <div hidden={showStartingPoint} className={showStartingPoint ? undefined : "space-y-4"}>
       <div className="rounded-xl border border-surface-200 dark:border-surface-700 p-4 space-y-3">
         <div className="flex items-start gap-2 text-sm">
           <ChatsCircle size={18} className="text-primary-500 flex-shrink-0 mt-0.5" />
@@ -305,12 +376,21 @@ export const LessonView: React.FC<LessonViewProps> = ({
           </p>
         </div>
 
+        {visual && <LessonIllustration visual={visual}/>}
+        {canPractice && <Button variant="tonal" size="sm" disabled={busy} onClick={()=>setShowVisual(true)}>
+          {visual ? 'Practice with this diagram' : 'Practice with choices'}
+        </Button>}
         <label className="block space-y-1 text-xs">
           <span className="font-semibold text-surface-600 dark:text-surface-300">{translateRecentFeature("studyPlans.ui.your-reasoning.41a32f8e")}</span>
           <textarea
+            ref={lessonReasoning}
             value={draft}
             readOnly={busy}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              rememberLessonDraft(planDetail, lesson, e.target.value);
+            }}
+            maxLength={12000}
             rows={3}
             className="w-full px-3 py-2 text-sm rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 resize-none"
             aria-label={translateRecentFeature("studyPlans.ui.reasoning-answer.d70c281b")}
@@ -318,7 +398,18 @@ export const LessonView: React.FC<LessonViewProps> = ({
             placeholder={translateRecentFeature("studyPlans.ui.write-your-answer-or-reasoni.426627f7")}
           />
         </label>
+        <LessonReasoningTools text={draft} setText={text=>{
+          setDraft(text); rememberLessonDraft(planDetail,lesson,text);
+        }} inputRef={lessonReasoning} resetKey={lesson.id} active={!showStartingPoint&&!busy}
+          confidence={confidence} onConfidence={setConfidence} maxLength={12000} requireOnDevice={!isModelOnly}/>
       </div>
+      {!showStartingPoint && !sourceChanged && node && <ReasoningMemoryPanel
+        key={lesson.id} detail={planDetail} node={node} objectiveIndex={objectiveIndex}/>}
+      {!showStartingPoint && !sourceChanged && node && <LessonSideQuestions
+        detail={planDetail} node={node} sessionId={lesson.id}
+        stepId={'lesson:'+(explanation?'explanation':'prompt')}
+        context={[prompt,...hints,explanation].filter(Boolean).join('\n\n').slice(0,1800)}
+        hintOnly={!explanation}/>}
 
       <div aria-live="polite">
         {(hints.length > 0 || explanation) && (
@@ -346,6 +437,7 @@ export const LessonView: React.FC<LessonViewProps> = ({
         <div className="space-y-3">
           <GenerationPrivacySummary
             preflight={helpPreflight}
+            rememberLessonModel={!!lessonModelApprovalKey(helpPreflight)}
             purpose="lesson"
             cloudDisclosureAccepted={approveTransfer}
             onCloudDisclosureChange={setApproveTransfer}
@@ -381,9 +473,6 @@ export const LessonView: React.FC<LessonViewProps> = ({
         <Button variant="outlined" size="sm" onClick={() => void requestHelp('explain')} disabled={busy || !!helpRequest || !!explanation}>
           <span>{translateRecentFeature("studyPlans.ui.explain-directly.5b05b037")}</span>
         </Button>
-        <Button variant="text" size="sm" onClick={handleSkip} disabled={busy}>
-          <span>{translateRecentFeature("common.skip")}</span>
-        </Button>
         {onHandoff && (
           <Button variant="filled" size="sm" disabled={busy} onClick={async () => {
             if (draft !== lesson.answerDraft && !await checkpoint({ answerDraft: draft }, `draft_${crypto.randomUUID()}`)) return;
@@ -405,6 +494,8 @@ export const LessonView: React.FC<LessonViewProps> = ({
           {translateRecentFeature("studyPlans.ui.no-verified-references-on-th.baffa533")}</p>
       )}
 
+      </div>
+
       {showTutor && (
         <StudyTutorHost
           open={showTutor}
@@ -419,6 +510,7 @@ export const LessonView: React.FC<LessonViewProps> = ({
         />
       )}
     </div>
+    </VisualLessonFrame>
   );
 };
 

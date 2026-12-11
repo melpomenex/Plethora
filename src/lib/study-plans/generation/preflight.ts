@@ -18,6 +18,7 @@ import type { StudyAiPreflight } from './types';
 import { evaluateStudyPrivacy, type StudyPrivacyDocument } from './privacy';
 import { StudyApiError } from '../../../api/study-plans';
 import { chatWithLLM, PROVIDER_CONFIGS } from '../../../api/llm';
+import { resolveConfiguredContextForProvider } from '../../../api/llm/policy';
 import { useLLMProvidersStore, type LLMProviderConfig } from '../../../stores/llmProvidersStore';
 import { useSettingsStore } from '../../../stores/settingsStore';
 import { providerAllowsKeylessAccess } from '../../../utils/llmProviderUtils';
@@ -61,7 +62,7 @@ export function isUsableStudyModel(config: LLMProviderConfig): boolean {
 
 const pinnedConfigurations = new WeakMap<AITaskRoute['provider'], LLMProviderConfig>();
 
-function pinCloud(config: LLMProviderConfig): PinnedCloudProvider {
+function pinCloud(config: LLMProviderConfig, taskId: string): PinnedCloudProvider {
   let endpoint: URL;
   try {
     endpoint = new URL(config.baseUrl?.trim() || PROVIDER_CONFIGS[config.provider].baseUrl);
@@ -73,9 +74,25 @@ function pinCloud(config: LLMProviderConfig): PinnedCloudProvider {
     throw new StudyApiError({ code: 'invalid_input', messageKey: 'study_generation.error.invalid_endpoint', retryable: false });
   }
   const snapshot = { ...config, model: config.model.trim(), baseUrl: endpoint.href.replace(/\/$/, '') };
-  const provider = new PinnedCloudProvider(snapshot, {
+  const localAdaptive = (['adaptive-starting-point', 'adaptive-study-reasoning', 'study-delayed-recall', 'study-delayed-recall-grade', 'study-adaptive-graph', 'study-lesson-side-answer'].includes(taskId)) &&
+    snapshot.provider === 'ollama' &&
+    classifyCloudDestination({ provider: snapshot.provider, baseUrl: snapshot.baseUrl }).locality === 'loopback';
+  // These short text-only operations do not need the user's large chat KV cache.
+  // Keep the original route snapshot for consent/display and change only the
+  // serving limits for this pinned request, not the saved provider settings.
+  const serving = localAdaptive ? {
+    ...snapshot,
+    contextWindowPreset: 'custom' as const,
+    contextWindowTokens: Math.min(4096, resolveConfiguredContextForProvider(snapshot, snapshot.model, undefined)),
+    modelContextWindows: undefined,
+    maxTokens: Math.min(snapshot.maxTokens ?? 1400, 1400),
+    temperature: Math.min(snapshot.temperature ?? 0.2, 0.3),
+  } : snapshot;
+  const provider = new PinnedCloudProvider(serving, {
     chat: (request) => chatWithLLM({ ...request, pinEndpoint: true }),
-  });
+    // The local transport owns cancellation at the streaming IPC boundary.
+    ...(localAdaptive ? { cancelStream: async () => {} } : {}),
+  }, localAdaptive);
   pinnedConfigurations.set(provider, snapshot);
   return provider;
 }
@@ -97,14 +114,14 @@ export async function resolveStudyTaskRoute(
   if (selectedConfigId) {
     const config = useLLMProvidersStore.getState().providers.find((row) => row.id === selectedConfigId);
     return config && isUsableStudyModel(config)
-      ? resolveTaskRoute(task, { providers: [pinCloud(config)] })
+      ? resolveTaskRoute(task, { providers: [pinCloud(config, task.id)] })
       : null;
   }
   const activeConfig = getUsableStudyCloudConfig();
   const candidates = getRoutingProviders().flatMap((provider) => {
     if (provider.kind !== 'cloud') return [provider];
     if (authorizedProviderId && authorizedProviderId !== provider.id) return [];
-    return activeConfig ? [pinCloud(activeConfig)] : [];
+    return activeConfig ? [pinCloud(activeConfig, task.id)] : [];
   }).filter((provider) => !authorizedProviderId || provider.id === authorizedProviderId);
   return resolveTaskRoute(task, { providers: candidates });
 }
@@ -138,6 +155,11 @@ const ON_DEVICE_PROVIDER_IDS = new Set([
  * Classifies an active route's provider into a destination classification
  * without relying on providerKind or LlmRequestPolicy.
  */
+export function usesLocalAdaptiveStream(route: AITaskRoute): boolean {
+  return pinnedConfigurations.get(route.provider)?.provider === 'ollama' &&
+    classifyRouteDestination(route).locality === 'loopback';
+}
+
 export function classifyRouteDestination(route: AITaskRoute): DestinationClassification {
   const config = pinnedConfigurations.get(route.provider);
   if (config) return classifyCloudDestination({ provider: config.provider, baseUrl: config.baseUrl, hasApiKey: !!config.apiKey });
@@ -194,7 +216,7 @@ export async function performStudyAiPreflight(
     if (!config) {
       throw new StudyApiError({ code: 'provider_unavailable', messageKey: 'study_generation.error.no_provider_available', retryable: true });
     }
-    route = { ...route, provider: pinCloud(config) };
+    route = { ...route, provider: pinCloud(config, primaryTask.id) };
   }
 
   const generationDestination = classifyRouteDestination(route);

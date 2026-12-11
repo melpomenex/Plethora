@@ -532,7 +532,7 @@ async function generateWithFallbacks<I, O>(
 
   const useNativeStructured =
     task.outputKind === "structured" &&
-    !!task.schema &&
+    !!task.schema?.nativeName &&
     ctx.capabilities?.structuredGeneration === true &&
     (ctx.provider.id !== APPLE_FOUNDATION_PROVIDER_ID ||
       appleFmSupportsNativeSchema(task.schema.nativeName));
@@ -657,7 +657,7 @@ async function repairOnce<I, O>(
   const repairSystemInstruction = structuredSystemInstruction(task.systemInstruction, task.schema?.json);
   const repairText = ctx.built.text + suffix;
   let repairMaxOutputTokens = ctx.maxOutputTokens;
-  if (ctx.policy && (isTruncated || isEmptyOrReasoning)) {
+  if (ctx.policy && !task.fixedRepairBudget && (isTruncated || isEmptyOrReasoning)) {
     const repairInputTokens =
       estimateTokens(repairText) +
       estimateTokens(repairSystemInstruction) +

@@ -13,6 +13,7 @@ export type PlanRecommendationReason =
   | 'resume'
   | 'next-topic'
   | 'prerequisite-blocked'
+  | 'deferred'
   | 'no-sources'
   | 'all-complete';
 
@@ -38,7 +39,7 @@ const COMPLETE_ACTIVITY = new Set<NodeActivity>(['completed', 'skipped']);
 
 export function projectPlanHome(
   planDetail: StudyPlanDetail,
-  opts: { dueReviewCount?: number | null } = {}
+  opts: { dueReviewCount?: number | null; deferredNodeIds?: ReadonlySet<string>; lastLessonNodeId?: string | null } = {}
 ): PlanHomeProjection {
   const nodes = planDetail.version.nodes
     .filter((n) => n.included)
@@ -72,7 +73,10 @@ export function projectPlanHome(
     .map((n) => ({ nodeId: n.nodeId, title: n.title }));
 
   // 1. Resume the active objective if any.
-  const active = nodes.find((n) => activity[n.nodeId] === 'in-progress');
+  const eligible = nodes.filter(n => !opts.deferredNodeIds?.has(n.nodeId));
+  const active = eligible.find(n => n.nodeId === opts.lastLessonNodeId
+    && !COMPLETE_ACTIVITY.has(activity[n.nodeId] ?? 'not-started'))
+    ?? eligible.find(n => activity[n.nodeId] === 'in-progress');
   if (active) {
     return {
       recommendation: {
@@ -89,13 +93,14 @@ export function projectPlanHome(
   }
 
   // 2. First not-done topic in prerequisite order with an explainable reason.
-  const next = nodes.find((n) => !COMPLETE_ACTIVITY.has(activity[n.nodeId] ?? 'not-started'));
+  const next = eligible.find((n) => !COMPLETE_ACTIVITY.has(activity[n.nodeId] ?? 'not-started'));
   if (!next) {
+    const deferred = nodes.some(n => !COMPLETE_ACTIVITY.has(activity[n.nodeId] ?? 'not-started'));
     return {
       recommendation: {
         nodeId: null,
         title: '',
-        reasonKey: 'all-complete',
+        reasonKey: deferred ? 'deferred' : 'all-complete',
         reasonLabelKey: 'study_plan.home.reason.all_complete',
         blocked: false,
         blockedDependents: [],

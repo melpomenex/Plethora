@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { StudyPlanEditor } from '../StudyPlanEditor';
 import { useLearningPathsStore } from '../../../stores/learningPathsStore';
 import * as api from '../../../api/study-plans';
+import { saveStudyPlanGraphPrefs } from '../../../lib/study-plans/graph/persistence';
 import type { StudyPlanDetail } from '../../../types/learningPaths';
 
 vi.mock('../../../lib/tauri', async (importOriginal) => {
@@ -15,6 +16,11 @@ vi.mock('../../../lib/tauri', async (importOriginal) => {
     invokeCommand: vi.fn(),
   };
 });
+
+vi.mock('../../../api/languageProfiles', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../api/languageProfiles')>(),
+  getLanguageProfiles: vi.fn().mockResolvedValue([]),
+}));
 
 vi.mock('../../../api/study-plans', () => ({
   StudyApiError: class StudyApiError extends Error {},
@@ -92,6 +98,7 @@ describe('StudyPlanEditor', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useLearningPathsStore.getState().clearPaths();
+    saveStudyPlanGraphPrefs(mockDetail.plan.id, { outlineMode: 'list' });
   });
 
   it('opens untimed independent practice for the selected lesson topic', async () => {
@@ -216,7 +223,7 @@ describe('StudyPlanEditor', () => {
     expect(startLesson).toBeInTheDocument();
 
     fireEvent.click(startLesson);
-    expect(await screen.findByText(/Arithmetic Circuits/i)).toBeInTheDocument();
+    expect(await within(await screen.findByRole('dialog')).findByRole('heading', { name: 'Arithmetic Circuits' })).toBeInTheDocument();
     expect(lessonsApi.createStudyPlanLesson).toHaveBeenCalledWith(expect.objectContaining({
       planId: 'sp_1',
       planVersionId: 'spv_1',
@@ -234,7 +241,7 @@ describe('StudyPlanEditor', () => {
     expect(screen.getByRole('menuitem', { name: 'Start lesson' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('menuitem', { name: 'Start lesson' }));
-    expect(await screen.findByText(/Arithmetic Circuits/i)).toBeInTheDocument();
+    expect(await within(await screen.findByRole('dialog')).findByRole('heading', { name: 'Arithmetic Circuits' })).toBeInTheDocument();
     expect(lessonsApi.createStudyPlanLesson).toHaveBeenCalledWith(expect.objectContaining({ nodeId: 'n1' }));
   });
 

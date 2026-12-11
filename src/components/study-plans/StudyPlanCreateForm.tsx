@@ -1,3 +1,4 @@
+import { useSettingsStore } from "../../stores/settingsStore";
 /**
  * Study Plan Creation Form component.
  *
@@ -26,6 +27,7 @@ import { SourceScopePicker } from './SourceScopePicker';
 import { CurriculumGenerator } from './CurriculumGenerator';
 import {
   LanguageProfileSection,
+  PlanLanguageDisclosure,
   EMPTY_LANGUAGE_LINKAGE,
   type StudyPlanLanguageLinkage,
 } from './LanguageProfileSection';
@@ -78,6 +80,7 @@ export const StudyPlanCreateForm: React.FC<StudyPlanCreateFormProps> = ({
     tagIds: initialPrefill?.tagIds ?? [],
   });
 
+  const languageLearningEnabled = useSettingsStore((state) => state.settings.languageLearning?.enabled === true);
   const [languageLinkage, setLanguageLinkage] = useState<StudyPlanLanguageLinkage>(
     EMPTY_LANGUAGE_LINKAGE
   );
@@ -126,9 +129,9 @@ export const StudyPlanCreateForm: React.FC<StudyPlanCreateFormProps> = ({
         knowledgeAuthority: knowledgePolicy === 'model-only'
           ? { kind: 'model-only' }
           : { kind: 'library', policy: knowledgePolicy },
-        languageProfileId: languageLinkage.languageProfileId,
-        targetProficiency: languageLinkage.targetProficiency,
-        languageFocus: languageLinkage.languageFocus?.freeText?.trim()
+        languageProfileId: languageLearningEnabled ? languageLinkage.languageProfileId : null,
+        targetProficiency: languageLearningEnabled ? languageLinkage.targetProficiency : null,
+        languageFocus: languageLearningEnabled && languageLinkage.languageFocus?.freeText?.trim()
           ? { freeText: languageLinkage.languageFocus.freeText.trim() }
           : null,
       };
@@ -383,7 +386,9 @@ export const StudyPlanCreateForm: React.FC<StudyPlanCreateFormProps> = ({
         </fieldset>
 
         {/* Optional Language Profile Linkage */}
-        <LanguageProfileSection value={languageLinkage} onChange={setLanguageLinkage} />
+        <PlanLanguageDisclosure profileId={languageLinkage.languageProfileId}>
+          <LanguageProfileSection value={languageLinkage} onChange={setLanguageLinkage} />
+        </PlanLanguageDisclosure>
 
         {/* Material Scope */}
         {knowledgePolicy === 'model-only' ? (

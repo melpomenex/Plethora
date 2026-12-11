@@ -11,10 +11,16 @@ import { LessonView } from "../LessonView";
 import type { StudyPlanDetail } from "../../../../types/learningPaths";
 import { createStudyPlanLesson, saveStudyPlanLessonCheckpoint, type StudyPlanLesson } from "../../../../api/study-lessons";
 import { prepareLessonHelp } from "../../../../lib/study-plans/lessonHelp";
+import { runVisualLesson } from "../../../../lib/ai/tasks/definitions/visualLessonTask";
 import { runTutorTurn } from "../../../../lib/ai/tasks/definitions/tutorTask";
 
 vi.mock("../../../../lib/study-plans/lessonHelp", () => ({ prepareLessonHelp: vi.fn() }));
 vi.mock("../../../../lib/ai/tasks/definitions/tutorTask", () => ({ runTutorTurn: vi.fn() }));
+
+vi.mock("../../../../lib/ai/tasks/definitions/visualLessonTask", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../../lib/ai/tasks/definitions/visualLessonTask")>(),
+  runVisualLesson: vi.fn(),
+}));
 
 const savedLesson = vi.hoisted((): StudyPlanLesson => ({
   id: "spl_1", planId: "sp_1", planVersionId: "spv_1", nodeId: "n1", objectiveIndex: 0,
@@ -99,6 +105,29 @@ describe("LessonView authority surface", () => {
     })));
   });
 
+  it("restores a bounded illustration while keeping the saved answer", async () => {
+    vi.mocked(createStudyPlanLesson).mockResolvedValueOnce({
+      ...savedLesson, answerDraft: "My work",
+      turnStateJson: JSON.stringify({visual:{kind:"sequence",labels:["Observe", "Compare"]}}),
+    });
+    render(<LessonView planDetail={libraryPlan()} nodeId="n1" onClose={vi.fn()} />);
+    expect(await screen.findByText("AI-generated illustration")).toBeVisible();
+    expect(screen.getByText("Compare")).toBeVisible();
+    expect(screen.getByRole("textbox", {name:/reasoning/i})).toHaveValue("My work");
+    expect(screen.getByRole("button",{name:"View source"})).toBeVisible();
+  });
+
+  it("withholds stale source context and stale diagrams", async () => {
+    vi.mocked(createStudyPlanLesson).mockResolvedValueOnce({
+      ...savedLesson, sourceRevisionSnapshot:"doc_1:previous",
+      turnStateJson: JSON.stringify({visual:{kind:"sequence",labels:["Observe", "Compare"]}}),
+    });
+    render(<LessonView planDetail={libraryPlan()} nodeId="n1" onClose={vi.fn()} />);
+    await screen.findByRole("textbox", {name:/reasoning/i});
+    expect(screen.queryByText("AI-generated illustration")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"View source"})).not.toBeInTheDocument();
+  });
+
   it("asks a topic question when the objective is blank", async () => {
     const plan = modelOnlyPlan();
     plan.version.nodes[0].learningObjectives = [" "];
@@ -177,7 +206,7 @@ describe("LessonView authority surface", () => {
     fireEvent.click(generate);
     expect(await screen.findByText("Start with the main idea.")).toBeInTheDocument();
     expect(prepareLessonHelp).toHaveBeenLastCalledWith(expect.anything(), {}, {
-      route: remote.route, transfer: true, cost: true,
+      route: remote.route, transfer: true, cost: true, signal: expect.any(AbortSignal),
     });
     expect(runTutorTurn).toHaveBeenCalledWith(expect.objectContaining({
       lessonAuthority: "model-only", selectedMaterial: "",
@@ -215,4 +244,36 @@ describe("LessonView authority surface", () => {
     fireEvent.click(await screen.findByRole("button", { name: /practice independently/i }));
     expect(onHandoff).toHaveBeenCalledTimes(1);
   });
+});
+
+it("offers diagram practice below the published lesson illustration and keeps its objective", async () => {
+  const plan = libraryPlan();
+  plan.version.state = "published";
+  plan.version.nodes[0].learningObjectives = ["Predict the direction of acceleration"];
+  const visual = { kind: "incline", angle: 30, forces: "none" } as const;
+  vi.mocked(createStudyPlanLesson).mockResolvedValueOnce({
+    ...savedLesson, sourceRevisionSnapshot: "doc_1:r1", turnStateJson: JSON.stringify({ visual }),
+  });
+  const quote = "On a smooth ramp the block accelerates along the slope.";
+  vi.mocked(prepareLessonHelp).mockResolvedValueOnce({
+    excerpts:[quote],route:{provider:{id:"local"}},preflight:{featureAllowed:true},
+  } as Awaited<ReturnType<typeof prepareLessonHelp>>);
+  vi.mocked(runVisualLesson).mockResolvedValueOnce({output:{
+    title:"Forces on a ramp", visual, sourceIndex:0, quote,
+    question:{prompt:"Which way does the block accelerate?",options:["Down the ramp", "Straight down", "Up the ramp"],correct:0,feedback:"Along the ramp."},
+    transfer:{prompt:"What if the slope is gentler?",options:["Weaker acceleration", "Stronger acceleration", "No change"],correct:0,feedback:"The gravity component is smaller."},
+    hints:[{text:"Consider where the block is free to move."}],
+  }} as Awaited<ReturnType<typeof runVisualLesson>>);
+  render(<LessonView planDetail={plan} nodeId="n1" onClose={vi.fn()} />);
+  const diagram = await screen.findByRole("img",{name:"Ramp at 30 degrees rising to the right"});
+  const open = screen.getByRole("button",{name:"Practice with this diagram"});
+  expect(diagram.compareDocumentPosition(open) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(open);
+  expect(runVisualLesson).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Generate visual lesson"}));
+  expect(await screen.findByRole("radio",{name:"Down the ramp"})).toBeVisible();
+  expect(runVisualLesson).toHaveBeenCalledWith({
+    topic:"Topic",excerpts:[quote],context:{objective:"Predict the direction of acceleration",visual,style:"guided"},
+  },expect.anything());
+  expect(createStudyPlanLesson).toHaveBeenCalledWith(expect.objectContaining({planVersionId:"spv_1",nodeId:"n1"}));
 });

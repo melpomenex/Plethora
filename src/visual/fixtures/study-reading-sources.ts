@@ -18,7 +18,7 @@ export async function makeBook(ambiguous = false) {
   return zip.generateAsync({ type: 'uint8array' });
 }
 
-export function makePdf(scanned = false, pageCount = 2) {
+export function makePdf(scanned = false, pageCount = 2, mixedLayout = false) {
   const page = (content: number) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${content} 0 R >>`;
   const text = (lines: string[]) => {
     const value = `BT /F1 16 Tf 55 700 Td ${lines.map((line) => `(${line}) Tj 0 -22 Td`).join(' ')} ET`;
@@ -26,6 +26,16 @@ export function makePdf(scanned = false, pageCount = 2) {
   };
   const pages = Array.from({ length: pageCount }, (_, index) => page(4 + pageCount + index));
   const contents = Array.from({ length: pageCount }, (_, index) => {
+    if (index===0 && mixedLayout) {
+      const value=[
+        "BT /F1 15 Tf 1 0 0 1 260 717 Tm (Unrelated figure label) Tj",
+        "1 0 0 1 55 700 Tm (Adjacent paragraph one) Tj",
+        "1 0 0 1 260 700 Tm (A quorum can intersect) Tj",
+        "1 0 0 1 55 682 Tm (Adjacent paragraph two) Tj",
+        "1 0 0 1 260 682 Tm (across two majorities.) Tj ET",
+      ].join(" ");
+      return `<< /Length ${value.length} >>\nstream\n${value}\nendstream`;
+    }
     if (index === 0) return text(scanned ? [] : ['A quorum can intersect', 'across two majorities.']);
     return text([index === pageCount - 1 ? last : `Filler page ${index + 1}`]);
   });

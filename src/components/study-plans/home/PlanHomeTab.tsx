@@ -7,6 +7,10 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft } from '@phosphor-icons/react';
 import { Button } from '../../md3/Button';
 import { StudyPlansScrollContainer } from '../StudyPlansScrollContainer';
+import { DelayedPracticePanel } from '../lessons/DelayedPracticePanel';
+import { LessonContinuityPanel } from '../lessons/LessonContinuityPanel';
+import { continuationTopic, loadContinuity, saveContinuity } from '../../../lib/study-plans/lessonContinuity';
+import { orderStudyPlan } from '../../../lib/study-plans/topology';
 import { PlanHomeView } from './PlanHomeView';
 import { getWorkloadData } from '../../../api/analytics';
 import type { StudyPlanDetail } from '../../../types/learningPaths';
@@ -17,6 +21,7 @@ export interface PlanHomeTabProps {
   planDetail: StudyPlanDetail;
   onBack: () => void;
   onContinue: (nodeId: string) => void;
+  onStartLesson?: (nodeId: string) => void;
   onOpenPath: () => void;
   onOpenReview: () => void;
 }
@@ -29,11 +34,18 @@ export const PlanHomeTab: React.FC<PlanHomeTabProps> = ({
   planDetail,
   onBack,
   onContinue,
+  onStartLesson,
   onOpenPath,
   onOpenReview,
 }) => {
     useI18n();
     const [dueReviewCount, setDueReviewCount] = useState<number | null>(null);
+  const [updatedRouting, setUpdatedRouting] = useState<{
+    detail: StudyPlanDetail; state: ReturnType<typeof loadContinuity>; error: boolean;
+  } | null>(null);
+  const state = updatedRouting?.detail === planDetail ? updatedRouting.state : loadContinuity(planDetail);
+  const order = orderStudyPlan(planDetail.version.nodes, planDetail.version.prerequisites);
+  const topics = order.ok ? order.value.orderedNodes : planDetail.version.nodes.filter(node => node.included);
 
   useEffect(() => {
     let stale = false;
@@ -62,10 +74,22 @@ export const PlanHomeTab: React.FC<PlanHomeTabProps> = ({
           <p className="text-xs text-surface-500">{translateRecentFeature("studyPlans.ui.plan-home-today.1c76014c")}</p>
         </div>
       </div>
+      <DelayedPracticePanel key={planDetail.version.id} detail={planDetail} />
+      {onStartLesson && <LessonContinuityPanel
+        state={state} topics={topics} resume={continuationTopic(planDetail, topics, state)}
+        onOpen={onStartLesson} error={updatedRouting?.detail === planDetail && updatedRouting.error}
+        onRestore={nodeId => {
+          const changed = { ...state, topics: { ...state.topics } };
+          delete changed.topics[nodeId];
+          setUpdatedRouting({ detail: planDetail, state: changed, error: !saveContinuity(planDetail, changed) });
+        }} />}
       <PlanHomeView
         planDetail={planDetail}
         dueReviewCount={dueReviewCount}
+        deferredNodeIds={new Set(Object.keys(state.topics))}
+        lastLessonNodeId={state.last}
         onContinue={onContinue}
+        onStartLesson={onStartLesson}
         onOpenReview={onOpenReview}
         onOpenPath={onOpenPath}
       />

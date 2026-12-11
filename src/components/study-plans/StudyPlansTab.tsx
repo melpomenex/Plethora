@@ -10,6 +10,7 @@ import React, { useState } from 'react';
 import { isTauri } from '../../lib/tauri';
 import { StudyPlanStateNotice } from './StudyPlanStateNotice';
 import { StudyPlanList } from './StudyPlanList';
+import { GoalTeachingSession } from './lessons/GoalTeachingSession';
 import { StudyPlanCreateForm } from './StudyPlanCreateForm';
 import { StudyPlanEditor } from './StudyPlanEditor';
 import { AssessmentBuilder } from './assessments/AssessmentBuilder';
@@ -46,7 +47,7 @@ export type StudyPlansView =
         pendingSource?: StudySourceRefInput;
       };
     }
-  | { name: 'plan'; planId: string; versionId?: string; nodeId?: string }
+  | { name: 'plan'; planId: string; versionId?: string; nodeId?: string; openLesson?: boolean }
   | { name: 'plan-home'; planId: string }
   | { name: 'assessment-builder'; planId?: string; versionId?: string; blueprintRevisionId?: string; initialConfig?: AssessmentConfigV1; initialTitle?: string; returnContext?: ReassessmentReturnContext | null }
   | { name: 'attempt-runner'; attemptId: string; fromHistory?: boolean; planId?: string; returnContext?: ReassessmentReturnContext | null }
@@ -181,6 +182,8 @@ export const StudyPlansTab: React.FC<StudyPlansTabProps> = ({ initialView, onOpe
           void selectPlanAction(view.planId);
           setView({ name: 'plan', planId: view.planId, nodeId });
         }}
+        onStartLesson={activePlanDetail.version.state === 'published' ? (nodeId) =>
+          setView({ name: 'plan', planId: view.planId, nodeId, openLesson: true }) : undefined}
         onOpenPath={() => setView({ name: 'plan', planId: view.planId })}
         onOpenReview={() => {
           // Enter the Review destination; the create-card action is the only
@@ -221,6 +224,7 @@ export const StudyPlansTab: React.FC<StudyPlansTabProps> = ({ initialView, onOpe
         <StudyPlanEditor
           planDetail={activePlanDetail}
           initialNodeId={view.nodeId}
+          openLessonInitially={view.openLesson}
           onBack={() => setView({ name: 'home' })}
           onOpenSource={onOpenSource}
           onOpenPlanHome={() => setView({ name: 'plan-home', planId: activePlanDetail.plan.id })}
@@ -281,10 +285,13 @@ export const StudyPlansTab: React.FC<StudyPlansTabProps> = ({ initialView, onOpe
   }
 
   return (
+    <>
+    <div className="mx-auto w-full max-w-5xl px-3 pt-3 sm:px-6"><GoalTeachingSession/></div>
     <StudyPlanList
       onCreateClick={() => setView({ name: 'create' })}
       onOpenPlan={handleOpenPlan}
       onOpenAssessmentHistory={() => setView({ name: 'assessment-history' })}
     />
+    </>
   );
 };
