@@ -74,4 +74,9 @@ describe("handbookContent", () => {
     for(const label of labels)expect(rendered.has(label),label).toBe(true);
   });
 
+  it.each(['en', 'de', 'es', 'fr', 'ja', 'zh'] as const)('shows the compound lookup workflow in the %s handbook', locale => {
+    const markdown = getHandbookMarkdown(locale);
+    expect(markdown.split('\n').some(line => line.includes('**Look up structure**') && line.includes('PubChem'))).toBe(true);
+  });
+
 });

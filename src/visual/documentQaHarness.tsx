@@ -49,7 +49,13 @@ function seed(scenario: string) {
   const past = createSession({ title: "Memory and attention", selectedDocumentId: docs[0].id, documentName: docs[0].title,
     draft: { text: "How does attention affect recall?", sections: [] }, messages: [] });
   const active = createSession({ selectedDocumentId: scenario === "missing-source" ? "deleted-document" : scenario === "section-picker" ? "qa-fixture-outline" : "",
-    messages: scenario === "incline-direction" ? [
+    messages: scenario === "compound-structure" ? [
+      { id:"fixture-aspirin-question",role:"user",content:"What does aspirin look like?",timestamp:1792022400000 },
+      { id:"fixture-aspirin-answer",role:"assistant",content:[
+        "Aspirin is acetylsalicylic acid.",
+        "```plethora-visual", '{"kind":"molecule","molecule":"aspirin"}', "```",
+      ].join("\n"),timestamp:1792022401000 },
+    ] : scenario === "incline-direction" ? [
       {id:"fixture-left-question",role:"user",content:"If I let go of a block on a smooth 30° ramp rising to the left, which way does it accelerate?",timestamp:1792022400000},
       {id:"fixture-left-reply",role:"assistant",content:"It accelerates down the slope, toward the right.",timestamp:1792022400500},
       {id:"fixture-left-followup",role:"user",content:"Yeah, but show me.",timestamp:1792022401000},
@@ -80,7 +86,7 @@ a = g\sin 30^\circ = 0.5g \approx 4.9\ \text{m/s}^2
   });
   saveSessions([active, past]); setActiveSessionId(active.id);
 }
-seed(params.has("incline-direction") ? "incline-direction" : params.has("math-superscripts") ? "math-superscripts" : params.has("sectionPicker") ? "section-picker" : "start");
+seed(params.has("compound-structure") ? "compound-structure" : params.has("incline-direction") ? "incline-direction" : params.has("math-superscripts") ? "math-superscripts" : params.has("sectionPicker") ? "section-picker" : "start");
 
 function Harness() {
   const { themes, setTheme } = useTheme();

@@ -5,7 +5,7 @@ const Molecule=lazy(()=>import('./MoleculeVisual'));
 
 export function LessonIllustration({ visual }: { visual: LessonVisual }) {
   return <figure className="vl-card">
-    <figcaption className="vl-prompt vl-kicker">AI-generated illustration</figcaption>
+    <figcaption className="vl-prompt vl-kicker">{visual.kind === 'molecule' ? 'Molecular structure' : 'AI-generated illustration'}</figcaption>
     {visual.kind === 'sequence' ? <ol className="vl-sequence">
       {visual.labels.map((label,i) => <li key={label}><span aria-hidden="true">{i+1}.</span> {label}</li>)}
     </ol> : <Suspense fallback={<p className="vl-prompt">Drawing diagram…</p>}>
