@@ -1,3 +1,4 @@
+import { INLINE_VISUAL_INSTRUCTION } from "../lib/ai/assistant/inlineVisuals";
 /** Development-only fixture: all documents and saved answers below are synthetic. */
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -42,14 +43,17 @@ const docs = [
 await Promise.all(docs.map((doc) => seedDocument({ id: doc.id, title: doc.title, file_type: doc.fileType, file_path: doc.filePath, content: doc.content })));
 useCollectionStore.setState({ activeCollectionId: "qa-fixture", collections: [] });
 
-function seed(scenario: string) {
+function seed(scenario: string, reply?: { question: string; answer: string }) {
   useDocumentQAStore.setState({ messages: [], isProcessing: false });
   useLibraryAskHandoffStore.getState().consumeAsk();
   useDocumentStore.setState({ documents: scenario === "empty-library" ? [] : docs, currentDocument: null, hasCompletedFirstLoad: true });
   const past = createSession({ title: "Memory and attention", selectedDocumentId: docs[0].id, documentName: docs[0].title,
     draft: { text: "How does attention affect recall?", sections: [] }, messages: [] });
   const active = createSession({ selectedDocumentId: scenario === "missing-source" ? "deleted-document" : scenario === "section-picker" ? "qa-fixture-outline" : "",
-    messages: scenario === "compound-structure" ? [
+    messages: reply ? [
+      { id: "fixture-live-question", role: "user", content: reply.question, timestamp: 1792022400000 },
+      { id: "fixture-live-answer", role: "assistant", content: reply.answer, timestamp: 1792022401000 },
+    ] : scenario === "compound-structure" ? [
       { id:"fixture-aspirin-question",role:"user",content:"What does aspirin look like?",timestamp:1792022400000 },
       { id:"fixture-aspirin-answer",role:"assistant",content:[
         "Aspirin is acetylsalicylic acid.",
@@ -94,6 +98,8 @@ function Harness() {
   const pendingTheme = useRef("obsidian-noir");
   useEffect(() => { if (themes.some((theme) => theme.id === pendingTheme.current)) setTheme(pendingTheme.current); }, [themes, setTheme]);
   window.qaHarness = {
+    diagramInstruction: () => INLINE_VISUAL_INSTRUCTION,
+    replayDiagramAnswer: (reply) => { seed("diagram-baseline", reply); setVersion((value) => value + 1); },
     scenario: (name) => { seed(name); setVersion((value) => value + 1); },
     setTheme: (name) => { pendingTheme.current = name; setTheme(name); },
     openedTabs: () => useTabsStore.getState().tabs.map((tab) => ({ type: tab.type, data: tab.data })),
@@ -103,6 +109,8 @@ function Harness() {
 
 declare global {
   interface Window { qaHarness: {
+    diagramInstruction: () => string;
+    replayDiagramAnswer: (reply: { question: string; answer: string }) => void;
     scenario: (name: string) => void; setTheme: (name: string) => void;
     openedTabs: () => { type: string; data?: Record<string, unknown> }[];
   }; }

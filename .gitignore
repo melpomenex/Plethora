@@ -200,6 +200,7 @@ browser_extension/tests/*
 
 scratch/
 .playwright/
+playwright-report/
 
 # gauntlet diagnostics (temporary)
 debug/
