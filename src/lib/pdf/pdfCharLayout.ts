@@ -69,6 +69,8 @@ export interface PdfCharLine {
   baselineY: number;
   /** Median font height on this line. */
   fontHeight: number;
+  /** Non-horizontal runs such as rotated figure credits do not connect body lines. */
+  horizontal?: boolean;
   /** True when a paragraph break follows this line. */
   paragraphBreakAfter: boolean;
 }
@@ -297,7 +299,10 @@ export function buildPdfPageCharLayout(
     for (let i = rawLines.length - 1; i >= Math.max(0, rawLines.length - 6); i -= 1) {
       const candidate = rawLines[i];
       if (candidate.horizontal !== ch.horizontal) continue;
-      const tol = Math.max(candidate.fontHeight, ch.fontHeight) * 0.45;
+      // A drop cap or heading can be several body lines tall, but only
+      // belongs at its own baseline. Using the larger size collapsed nearby
+      // rows (including the column on the other side of an illustration).
+      const tol = Math.min(candidate.fontHeight, ch.fontHeight) * 0.45;
       const dist = Math.abs(ch.baselineY - candidate.baselineY);
       if (dist <= tol && dist < bestDist) {
         bestDist = dist;
@@ -342,6 +347,7 @@ export function buildPdfPageCharLayout(
     return {
       baselineY: line.baselineY,
       fontHeight: median(deduped.map((c) => c.fontHeight), line.fontHeight),
+      horizontal: line.horizontal,
       chars: deduped,
     };
   });
@@ -428,6 +434,7 @@ export function buildPdfPageCharLayout(
       y1: lineY1,
       baselineY: seg.baselineY,
       fontHeight: seg.fontHeight,
+      horizontal: seg.horizontal,
       paragraphBreakAfter,
     });
   }
@@ -435,7 +442,7 @@ export function buildPdfPageCharLayout(
   return { pageNumber, chars, lines };
 }
 
-type CharSegment = { baselineY: number; fontHeight: number; chars: RawChar[] };
+type CharSegment = { baselineY: number; fontHeight: number; horizontal: boolean; chars: RawChar[] };
 
 /** Split visible gutters before assigning whole segments to reading columns.
  *  A page-wide column boundary must never cut through a caption or body run. */
@@ -451,6 +458,7 @@ function orderColumnSegments(lines: CharSegment[]): CharSegment[] {
     }
     return groups.map(chars => ({
       baselineY: median(chars.map(ch => ch.baselineY), line.baselineY),
+      horizontal: line.horizontal,
       fontHeight: median(chars.map(ch => ch.fontHeight), line.fontHeight),
       chars,
       left: Math.min(...chars.map(ch => ch.x0)),
@@ -782,36 +790,70 @@ function compareCarets(a: PdfCaretPosition, b: PdfCaretPosition): number {
   return a.charIndex - b.charIndex;
 }
 
-/** Choose an aligned, uninterrupted set of visual runs for same-column mouse drags. */
-function contiguousVisualRun(layout: PdfPageCharLayout, a: PdfCaretPosition, b: PdfCaretPosition): Array<{ from: number; to: number }> | null {
-  if (a.lineIndex===undefined || b.lineIndex===undefined || a.lineIndex===b.lineIndex) return null;
-  const lineA=layout.lines[a.lineIndex], lineB=layout.lines[b.lineIndex];
-  if (!lineA||!lineB) return null;
-  const font=Math.max(lineA.fontHeight,lineB.fontHeight,1);
-  if (Math.abs(lineA.fontHeight-lineB.fontHeight)>font*0.3 || !horizontalOverlapRatio(lineA,lineB)) return null;
-  const alignmentTolerance=Math.max(5,font*0.9);
-  const leftAligned=Math.abs(lineA.x0-lineB.x0)<=alignmentTolerance;
-  const rightAligned=Math.abs(lineA.x1-lineB.x1)<=alignmentTolerance;
-  if (!leftAligned&&!rightAligned) return null;
-  const [top,bottom]=lineA.baselineY>lineB.baselineY?[lineA,lineB]:[lineB,lineA];
-  const [start,end]=top===lineA?[a,b]:[b,a];
-  const edge=leftAligned?'x0':'x1';
-  const reference=(top[edge]+bottom[edge])/2;
-  const candidates=layout.lines.filter(line=>
-    line!==top && line!==bottom && line.baselineY<top.baselineY-font*0.35 && line.baselineY>bottom.baselineY+font*0.35 &&
-    Math.abs(line[edge]-reference)<=alignmentTolerance &&
-    Math.abs(line.fontHeight-font)<=font*0.3 &&
-    horizontalOverlapRatio(top,line) && horizontalOverlapRatio(bottom,line)
-  ).sort((x,y)=>y.baselineY-x.baselineY);
-  const chain=[top,...candidates,bottom];
-  if (chain.slice(1).some((line,i)=>{
-    const step=chain[i].baselineY-line.baselineY;
-    return step<font*0.44||step>font*1.9;
-  })) return null;
-  return chain.map((line,i)=>({
-    from:i===0?clamp(start.charIndex,line.startChar,line.endChar):line.startChar,
-    to:i===chain.length-1?clamp(end.charIndex,line.startChar,line.endChar):line.endChar,
-  })).filter(range=>range.to>range.from);
+type VisualSlice = { from: number; to: number; paragraphBreakAfter?: boolean };
+
+/**
+ * Follow local line-to-line continuity rather than a fixed left/right edge.
+ * Wrapped text can move sideways around a figure and finish on a short,
+ * centered line. Rows in another column can be between these rows in the
+ * page's flat order but have no overlapping continuation in this lane.
+ */
+function contiguousVisualRun(
+  layout: PdfPageCharLayout,
+  a: PdfCaretPosition,
+  b: PdfCaretPosition,
+): VisualSlice[] | null {
+  if (a.lineIndex === undefined || b.lineIndex === undefined || a.lineIndex === b.lineIndex) return null;
+  const lineA = layout.lines[a.lineIndex], lineB = layout.lines[b.lineIndex];
+  if (!lineA || !lineB || lineA.horizontal === false || lineB.horizontal === false) return null;
+  const [top, bottom] = lineA.baselineY > lineB.baselineY ? [lineA, lineB] : [lineB, lineA];
+  const [start, end] = top === lineA ? [a, b] : [b, a];
+  const font = Math.max(top.fontHeight, bottom.fontHeight, 1);
+  if (Math.abs(top.fontHeight - bottom.fontHeight) > font * 0.3 ||
+      top.baselineY - bottom.baselineY < font * 0.45) return null;
+
+  const rows = [top, ...layout.lines.filter(line =>
+    line.horizontal !== false && line.baselineY < top.baselineY &&
+    line.baselineY > bottom.baselineY && Math.abs(line.fontHeight - font) <= font * 0.3
+  ).sort((x, y) => y.baselineY - x.baselineY), bottom];
+  const costs = rows.map(() => Infinity);
+  const previous = rows.map(() => -1);
+  costs[0] = 0;
+
+  for (let i = 1; i < rows.length; i++) {
+    const line = rows[i];
+    for (let j = i - 1; j >= 0; j--) {
+      const prior = rows[j];
+      const step = (prior.baselineY - line.baselineY) / font;
+      if (step > 3.2) break;
+      if (step < 0.45 || !Number.isFinite(costs[j]) || !horizontalOverlapRatio(prior, line)) continue;
+      const edgeShift = Math.min(Math.abs(prior.x0 - line.x0), Math.abs(prior.x1 - line.x1)) / font;
+      const centerShift = Math.abs(prior.x0 + prior.x1 - line.x0 - line.x1) / (2 * font);
+      // Allow a paragraph gap only when the next run is still in this lane.
+      if (step > 1.95 && Math.min(edgeShift, centerShift) > 1.05) continue;
+      // Penalize skipped rows and sharply shifted edges; modest local shifts
+      // are normal around an illustration. Prefer following real baselines.
+      const score = costs[j] + 1.4 + step * step +
+        Math.min(edgeShift, centerShift) * 0.12 +
+        Math.abs(line.fontHeight - prior.fontHeight) / font;
+      if (score < costs[i]) {
+        costs[i] = score;
+        previous[i] = j;
+      }
+    }
+  }
+  if (previous.at(-1) === -1) return null;
+
+  const chain: PdfCharLine[] = [];
+  for (let i = rows.length - 1; i >= 0; i = previous[i]) chain.push(rows[i]);
+  chain.reverse();
+  const steps = chain.slice(1).map((line, i) => chain[i].baselineY - line.baselineY);
+  const typicalStep = median(steps.filter(step => step <= 1.95 * font), font * 1.3);
+  return chain.map((line, i) => ({
+    from: i === 0 ? clamp(start.charIndex, line.startChar, line.endChar) : line.startChar,
+    to: i === chain.length - 1 ? clamp(end.charIndex, line.startChar, line.endChar) : line.endChar,
+    paragraphBreakAfter: steps[i] > typicalStep * 1.45,
+  })).filter(range => range.to > range.from);
 }
 
 /**
@@ -838,7 +880,7 @@ export function resolveGeometricSelection(
     if (fromIdx >= toIdx) continue;
 
     const visualRun = anchor.pageNumber===focus.pageNumber ? contiguousVisualRun(layout,anchor,focus) : null;
-    const ranges = visualRun ?? [{ from: fromIdx, to: toIdx }];
+    const ranges: VisualSlice[] = visualRun ?? [{ from: fromIdx, to: toIdx }];
     const pdfRects: PdfRect[] = [];
     const lineChunks: Array<{
       lineIndex: number;
@@ -848,7 +890,7 @@ export function resolveGeometricSelection(
       paragraphBreakAfter: boolean;
     }> = [];
 
-    for (const {from,to} of ranges) {
+    for (const { from, to, paragraphBreakAfter } of ranges) {
       let idx = from;
       while (idx < to) {
         const lineIdx = layout.chars[idx].lineIndex;
@@ -886,7 +928,7 @@ export function resolveGeometricSelection(
             text: chunkText,
             firstChar,
             lastChar,
-            paragraphBreakAfter: !visualRun && line.paragraphBreakAfter,
+            paragraphBreakAfter: paragraphBreakAfter ?? line.paragraphBreakAfter,
           });
         }
       }

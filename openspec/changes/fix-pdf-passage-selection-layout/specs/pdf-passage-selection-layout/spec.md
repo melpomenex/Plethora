@@ -11,3 +11,9 @@ The PDF reader SHALL use visual line geometry to avoid selecting unrelated text 
 #### Scenario: Drag through a deliberate broader range
 - **WHEN** the user selects across columns or pages, or the endpoints do not resolve to a confident visual lane
 - **THEN** the reader retains ordinary document range behavior rather than silently clamping the selection
+
+#### Scenario: Select body text that curves around an inset figure
+- **WHEN** a user drags between lines of one visually connected flow whose margins move or whose final line is short
+- **THEN** the reader follows neighboring text runs in visual order, in either drag direction, without including a neighboring column or detached figure labels
+- **AND** large glyphs such as a drop cap in another column do not merge distinct body-text baselines
+- **AND** selection geometry and the text passed to reading actions describe the same passage

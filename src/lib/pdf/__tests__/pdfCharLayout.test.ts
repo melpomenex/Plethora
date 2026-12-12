@@ -264,6 +264,33 @@ describe("pdfCharLayout", () => {
     }
   });
 
+  it.each([-1, 1])("follows a changing text lane around a figure on either side (%s)", side => {
+    const lane = [
+      item("The first line wraps", 349, 700, 85, 10),
+      item("a little farther inward", 376, 687, 87, 10),
+      item("before widening again", 362, 674, 105, 10),
+      item("and ends here.", 401, 661, 53, 10),
+    ];
+    const transform = (row: ReturnType<typeof item>) =>
+      side === 1 ? row : { ...row, transform: [row.height, 0, 0, row.height, 600 - row.transform[4] - row.width, row.transform[5]] };
+    const layout = buildPdfPageCharLayout(1, {items:[
+      ...lane.map(transform),
+      ...lane.map(row => transform(item("Separate column", 35, row.transform[5], 76, 10))),
+      transform(item("D", 16, 672, 22, 60)), // Drop cap must not swallow neighboring baselines.
+      transform(item("Inset label", 276, 682, 42, 8)),
+      transform(item("Inset marker", 412, 681, 34, 10)), // Same size, but not on the body-text rhythm.
+    ]});
+    const [first, last] = [transform(lane[0]), transform(lane.at(-1)!)];
+    const start = hitTestPdfChar(layout, first.transform[4], 704)!;
+    const end = hitTestPdfChar(layout, last.transform[4] + last.width, 665)!;
+    for (const [a,b] of [[start,end],[end,start]]) {
+      const result = resolveGeometricSelection(new Map([[1,layout]]),a,b);
+      expect(result?.text).toBe("The first line wraps a little farther inward before widening again and ends here.");
+      expect(result?.pages[0].pdfRects).toHaveLength(4);
+      expect(result?.pages[0].pdfRects.every(rect => side === 1 ? rect.x1 > 340 : rect.x2 < 260)).toBe(true);
+    }
+  });
+
   it("keeps intentional cross-column and cross-page drags broad", () => {
     const layout = buildPdfPageCharLayout(1, {items:Array.from({length:4},(_,i)=>[
       item("Left row", 40, 710-i*14, 57, 10), item("Right row", 280, 710-i*14, 67, 10),
