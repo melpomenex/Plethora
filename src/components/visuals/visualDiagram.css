@@ -115,6 +115,15 @@
   height: auto;
 }
 
+/* Standalone SVGs use a white export canvas. Match that in dark mode for
+   transparent artwork and currentColor, without overriding authored paints.
+   Set this on the SVG frame, not the whole card or canvas: interactive diagrams,
+   specialty renderers and photos keep their own presentation. */
+:root[data-theme="dark"] .uv-raw-svg {
+  background-color: #fff;
+  color: #0f172a;
+}
+
 .uv-placeholder {
   min-height: 180px;
   display: flex;

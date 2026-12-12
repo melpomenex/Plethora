@@ -142,7 +142,7 @@ export function ExpandedDiagramDialog({
         }}
       >
         <div
-          className="uv-dialog-figure"
+          className={artifact.payload.kind === "svg" ? "uv-dialog-figure uv-raw-svg" : "uv-dialog-figure"}
           style={{
             transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
             transformOrigin: "center center",

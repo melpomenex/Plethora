@@ -252,7 +252,7 @@ export function UniversalDiagramCard({
           </div>
         ) : (
           <div
-            className="uv-svg-frame"
+            className={resolvedArtifact.payload.kind === "svg" ? "uv-svg-frame uv-raw-svg" : "uv-svg-frame"}
             role="img"
             aria-label={resolvedArtifact.description || resolvedArtifact.title}
             dangerouslySetInnerHTML={{ __html: resolvedArtifact.sanitizedSvg }}

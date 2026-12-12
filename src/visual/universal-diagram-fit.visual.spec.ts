@@ -56,3 +56,53 @@ for (const { id, svg } of [{ id: 'viewbox-only', svg: simpleSvg }, ...examples])
     });
   }
 }
+
+for (const { name, paint } of [
+  { name: 'transparent', paint: '' },
+  { name: 'authored-dark', paint: '<rect width="240" height="150" fill="#172554"/>' },
+]) {
+  test(name + ' SVG stays readable across app themes without altering its artwork', async ({ page }) => {
+    await page.goto('/src/visual/fixtures/document-qa.html');
+    await expect.poll(() => page.evaluate(() => Boolean(window.qaHarness))).toBe(true);
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 150">' +
+      paint + '<path d="M20 80 H210" stroke="currentColor"/><text x="20" y="42" fill="' +
+      (paint ? '#ffffff' : 'currentColor') + '" font-size="16">Diagram label</text></svg>';
+    const setTheme = (theme: 'light' | 'dark') => page.evaluate((mode) => {
+      document.documentElement.dataset.theme = mode;
+    }, theme);
+    await setTheme('light');
+    await page.evaluate((markup) => window.qaHarness.replayDiagramAnswer({
+      question: 'Explain the diagram',
+      answer: 'Here is the diagram.\n\n```plethora-svg\n' + markup + '\n```',
+    }), svg);
+    const inline = page.locator('.uv-viewport .uv-raw-svg');
+    await expect(inline.locator('svg text')).toHaveText('Diagram label');
+    await expect(inline).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+
+    await setTheme('dark');
+    await expect(inline).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(inline.locator('text')).toHaveCSS('fill', paint ? 'rgb(255, 255, 255)' : 'rgb(15, 23, 42)');
+    if (paint) await expect(inline.locator('rect')).toHaveCSS('fill', 'rgb(23, 37, 84)');
+
+    await page.getByRole('button', { name: 'Expand', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    const expanded = dialog.locator('.uv-raw-svg');
+    await expect(expanded).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(expanded.locator('text')).toHaveCSS('fill', paint ? 'rgb(255, 255, 255)' : 'rgb(15, 23, 42)');
+    if (paint) await expect(expanded.locator('rect')).toHaveCSS('fill', 'rgb(23, 37, 84)');
+
+    const downloadPromise = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Export SVG' }).click();
+    const download = await downloadPromise;
+    const saved = readFileSync((await download.path())!, 'utf8');
+    expect(saved).toContain('stroke="currentColor"');
+    expect(saved).not.toContain('background-color');
+    if (paint) expect(saved).toContain('fill="#172554"');
+    else expect(saved).not.toContain('<rect');
+
+    await setTheme('light');
+    await expect(expanded).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(inline).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  });
+}

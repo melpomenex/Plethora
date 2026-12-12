@@ -512,6 +512,7 @@ export function buildUniversalVisualInstruction(
     "Include a relevant inline visual in the first answer when it makes a spatial, quantitative, structural, or procedural concept clearer. Do not wait for an explicit request to draw. Respect requests for text only or for no spoilers, and omit a visual that would be guesswork or unsupported by the active sources.",
     "Use at most 4 visuals per response. Choose the simplest format that accurately conveys the concept:",
     "1) Direct SVG in a fenced block tagged `plethora-svg` (`<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 400\">...</svg>`, max 256 KB, no <script> or external URLs).",
+    "Use strongly contrasting labels and strokes. Transparent SVGs are shown on white; if you draw light marks, put an explicit solid dark background behind them.",
     "2) Structured diagram JSON in a fenced block tagged `plethora-diagram`: `{ \"kind\": \"scene\" | \"interactive\" | \"specialized\", ... }` or `{ \"op\": \"patch\", \"targetId\": \"...\", ... }` to update an existing diagram.",
     `3) Legacy compact visual in a fenced block tagged \`plethora-visual\`: ${LESSON_VISUAL_PROMPT.replace('Optional field "visual": ', "Each block must contain ")}`,
     "Keep ordinary ```svg``` or ```json``` code examples in standard language tags so they remain code blocks.",

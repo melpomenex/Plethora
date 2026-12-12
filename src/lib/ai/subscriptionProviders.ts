@@ -116,7 +116,7 @@ export async function drawWithSubscription(provider: SubscriptionProvider, model
   const response = await completeWithSubscription(provider, {
     provider, model, requestId, maxTokens: 4500,
     messages: [
-      { role: "system", content: "Draw a single accurate educational diagram. Return only a fenced svg block with a viewBox, readable labels, and no external resources, scripts, or tools." },
+      { role: "system", content: "Draw a single accurate educational diagram. Return only a fenced svg block with a viewBox, readable labels, and no external resources, scripts, or tools. Use contrasting labels and strokes; if drawing light marks, include an explicit solid dark background." },
       { role: "user", content: question },
     ],
   }, signal);
