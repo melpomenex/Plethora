@@ -1,11 +1,12 @@
 ## ADDED Requirements
 
 ### Requirement: Session lifecycle tracking and unclean exit classification
-The diagnostics system SHALL persist a `SessionRecord` on startup and update it on clean shutdown, distinguishing `clean_shutdown`, `unexpected_termination`, `recorded_panic`, `frontend_fatal_error`, `recorded_hang`, and `unknown_termination` without mislabeling every unclean exit as a crash.
+The diagnostics system SHALL persist a session record at startup and distinguish clean shutdown, unexpected termination, recorded panic, frontend fatal error, recorded hang, and unknown termination without mislabeling every unclean exit as a crash.
 
-#### Scenario: Previous session ended unexpectedly
+#### Scenario: Previous session ended without a clean marker
 - **WHEN** Plethora launches and finds a prior active session without a clean shutdown marker
-- **THEN** it classifies the prior session as `unexpected_termination` (or `recorded_hang`/`recorded_panic` if recorded) and surfaces a dismissible recovery notification
+- **THEN** the diagnostics system SHALL continue to classify and record that session for local inspection and export
+- **AND** an unexpected termination, unknown termination, or recorded hang alone SHALL NOT surface a startup notification
 
 ### Requirement: Incident recording with pre-incident chronological timeline
 Upon detecting a hang, panic, fatal error, or severe degradation, the backend SHALL persist an `IncidentRecord` containing up to 120 seconds of preceding bounded events, active tasks, pending IPC, metrics, and explicit uncertainty metadata.
@@ -15,8 +16,8 @@ Upon detecting a hang, panic, fatal error, or severe degradation, the backend SH
 - **THEN** the persisted incident contains a chronological timeline of those preceding sanitized events
 
 ### Requirement: Non-repeating previous-session notification
-The application SHALL show a dismissible notification on launch when an unacknowledged previous-session incident exists, offering `View incident`, `Export diagnostics`, and `Dismiss`, and SHALL NOT show it again after dismissal.
+The application SHALL show a dismissible startup notification only for an unacknowledged recorded native panic or frontend fatal error, offering View incident, Export diagnostics, and Dismiss without blocking access to the app.
 
-#### Scenario: User dismisses previous-session notice
-- **WHEN** the user clicks `Dismiss` on the previous-session notification
-- **THEN** the incident is marked acknowledged and the notification does not reappear on subsequent launches
+#### Scenario: User dismisses a confirmed error notice
+- **WHEN** the learner dismisses the previous-session notification
+- **THEN** the session SHALL be acknowledged and that notification SHALL NOT reappear

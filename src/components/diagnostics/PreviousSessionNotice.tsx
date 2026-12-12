@@ -20,7 +20,12 @@ export const PreviousSessionNotice: React.FC<PreviousSessionNoticeProps> = ({
   useEffect(() => {
     let active = true;
     void getPreviousSessionInterruption().then((prev) => {
-      if (active && prev) {
+      // An absent shutdown marker is common when the OS reclaims a
+      // background app. Even a recorded hang may have recovered. Keep
+      // these in Incident History without implying a crash at startup.
+      if (active && prev && !prev.acknowledged &&
+        (prev.exit_classification === "recorded_panic" ||
+         prev.exit_classification === "frontend_fatal_error")) {
         setSession(prev);
       }
     });
@@ -61,13 +66,13 @@ export const PreviousSessionNotice: React.FC<PreviousSessionNoticeProps> = ({
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-4 right-4 z-50 max-w-md rounded-lg border border-amber-500/40 bg-card p-3.5 shadow-lg text-card-foreground"
+      className="fixed bottom-4 left-4 right-4 z-50 max-w-md sm:left-auto rounded-lg border border-amber-500/40 bg-card p-3.5 shadow-lg text-card-foreground"
     >
       <div className="flex items-start gap-2.5">
         <Warning className="h-5 w-5 text-amber-500 shrink-0 mt-0.5" aria-hidden="true" />
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium">
-            Plethora detected an unexpected interruption during your previous session. Diagnostic information is available.
+            Plethora recorded an error in your previous session. Diagnostic information is available.
           </p>
           <p className="text-xs text-muted-foreground mt-1">
             Classification: {session.exit_classification.replace(/_/g, " ")}

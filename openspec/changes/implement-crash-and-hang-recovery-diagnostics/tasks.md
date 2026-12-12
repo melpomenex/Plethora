@@ -5,3 +5,4 @@
 - [x] 5.3 Wire Rust panic hook and frontend fatal error reporting into `SessionTracker` and `IncidentStore`.
 - [x] 5.4 Implement `PreviousSessionNotice` UI component (`src/components/diagnostics/PreviousSessionNotice.tsx`) with `View incident`, `Export diagnostics`, and `Dismiss` actions, persisted dismissal state, and Tauri commands.
 - [x] 5.5 Add unit and integration tests for session lifecycle, unclean exit detection, panic recording, 120s timeline capture, and notification dismissal persistence.
+- [x] Regression: suppress startup notices for ambiguous closures and hangs; retain evidenced fatal errors and persisted dismissal.

@@ -7,7 +7,7 @@ When Plethora suffers a hang, panic, fatal frontend error, or forced termination
 - Implement persistent `SessionRecord` tracking (`src-tauri/src/diagnostics/sessions.rs`) recording `session_id`, app version, build/git SHA, start/end timestamps, platform info, diagnostic mode, and exit classification (`clean_shutdown`, `unexpected_termination`, `recorded_panic`, `frontend_fatal_error`, `recorded_hang`, `unknown_termination`).
 - Implement structured `IncidentRecord` persistence (`src-tauri/src/diagnostics/incidents.rs`) covering suspected/sustained frontend hangs, backend responsiveness degradation, unexpected termination, recorded panic, frontend fatal error, media playback stall, severe memory pressure, and performance degradation—retaining up to 120 seconds of pre-incident chronological events and post-recovery context.
 - Integrate Rust panic hook (`src-tauri/src/main.rs` / `diagnostics`) to record sanitized panic location/message and mark the active session as `recorded_panic`.
-- On next launch after an unacknowledged incident or unexpected termination, surface a small dismissible notification: `"Plethora detected an unexpected interruption during your previous session. Diagnostic information is available."` with actions: `View incident`, `Export diagnostics`, and `Dismiss` (persisting dismissal so it does not repeat).
+- At launch, only a recorded native panic or frontend fatal error shows a dismissible notification. Ambiguous exits and recorded hangs remain available in Diagnostics.
 
 ## Capabilities
 
