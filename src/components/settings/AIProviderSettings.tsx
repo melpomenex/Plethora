@@ -6,7 +6,9 @@
 import { SettingsSection, SettingsRow } from "./SettingsPage";
 import { MirageInstallCard } from "./MirageInstallCard";
 import { SettingsSearchTarget } from "./search/SettingsSearchNavigation";
-import { LLMProviderSettings } from "./LLMProviderSettings";
+import { SubscriptionProviderSettings } from "./SubscriptionProviderSettings";
+import { isSubscriptionProvider } from "../../utils/llmProviderUtils";
+import { LLMProviderSettings, type LLMProviderConfig as ApiKeyProviderConfig } from "./LLMProviderSettings";
 import { OnDeviceAiPanel } from "./OnDeviceAiPanel";
 import { RemotePassageScoringSettings } from "./RemotePassageScoringSettings";
 import { MCPServersSettings } from "./MCPServersSettings";
@@ -254,15 +256,18 @@ export function AISettings({ onChange }: { onChange: () => void }) {
 
   return (
     <>
+      <SubscriptionProviderSettings onChange={onChange} />
+
       <SettingsSearchTarget id="ai.providers" label="AI Providers">
         <LLMProviderSettings
-          providers={providers}
+          providers={providers.filter((provider): provider is ApiKeyProviderConfig => !isSubscriptionProvider(provider.provider))}
           onAddProvider={handleAddProvider}
           onUpdateProvider={handleUpdateProvider}
           onRemoveProvider={handleRemoveProvider}
           onTestConnection={handleTestConnection}
         />
       </SettingsSearchTarget>
+
 
       {/* On-device AI (Android only). Renders nothing where no bridge exists. */}
       <SettingsSearchTarget id="ai.onDevice" label="On-Device AI">

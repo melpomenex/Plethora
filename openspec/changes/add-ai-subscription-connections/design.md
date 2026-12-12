@@ -1,0 +1,10 @@
+# Plan-backed provider architecture
+
+- An AI subscription connection is not a local model. All chat requests still pass the destination-aware cloud disclosure and document exclusions. The transport also rejects Strict Local-Only mode.
+- Chat and diagram selections are independently persisted without secrets. Diagram rendering is limited to opted-in, self-contained general questions and skips an existing inline visual. Failure preserves the primary answer. Google Antigravity keeps its existing official-harness route and is never used as a raw inference endpoint.
+- Existing API-key settings and the native AI API-key bridge remain separate. Native plan adapters are the only handlers for the plan IDs. They do not accept arbitrary endpoints and never switch to standard per-token billing. Provider credits and any account-level paid overage remain subject to that provider's terms.
+- ChatGPT plan-usage access is a local OSS preview, gated off by default. The official preview does not support an enforceable output-token cap. Do not qualify it for budget-constrained Study Plan tasks or public paid/hosted availability. Copilot is also not an enforceable provider-side token budget. Its local preview is off by default while CLI credential storage is being qualified.
+- GitHub's authenticated Copilot CLI runs in its own profile, with a scrubbed environment and fixed documented SDK session configuration. The app verifies there are no enabled tools and denies callbacks before sending prompts. If the CLI protocol or safety settings do not match expectations, it fails closed.
+- ChatGPT’s tokens and the MiniMax subscription key are held in protected native storage, inaccessible through generic keychain IPC.
+- MiniMax accepts only a documented subscription key, verifies the available plan entitlement through the official quota API, and stores the key in the OS keychain. It does not reuse the regular API key slot.
+- Native availability is separate from browser layout. No account grant or credential moves across devices. On platforms without a qualified native flow, keep existing local and API-key choices.

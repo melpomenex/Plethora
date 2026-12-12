@@ -8,7 +8,6 @@
  * the user is told the fallback happened.
  */
 
-import { useLLMProvidersStore } from "../../stores/llmProvidersStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { providerAllowsKeylessAccess } from "../../utils/llmProviderUtils";
 import { ToastType, useToastStore } from "../../components/common/Toast";
@@ -34,13 +33,7 @@ export type AiPath = "ondevice" | "cloud" | "none";
  * endpoint).
  */
 export function hasCloudProvider(): boolean {
-  return useLLMProvidersStore
-    .getState()
-    .providers.some(
-      (p) =>
-        p.enabled &&
-        ((p.apiKey ?? "").trim().length > 0 || providerAllowsKeylessAccess(p.provider, p.baseUrl))
-    );
+  return Boolean(getActiveCloudConfig());
 }
 
 /** Whether the user wants on-device inference when it is available. */

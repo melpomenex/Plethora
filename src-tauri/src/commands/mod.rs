@@ -1,5 +1,9 @@
 //! Tauri commands
 
+pub mod antigravity;
+pub mod chatgpt_plan;
+pub mod copilot_plan;
+
 pub mod ai;
 pub mod ai_conversations;
 pub mod ai_key_store;
@@ -57,6 +61,7 @@ pub mod mcp;
 pub mod memory_scenario;
 pub mod multipart_audiobook;
 pub mod neural_queue;
+pub mod minimax_plan;
 pub mod notifications;
 pub mod ocr;
 pub mod ocr_runtime;
@@ -100,6 +105,7 @@ pub mod tas;
 pub mod transcription_config;
 pub mod video;
 pub mod vision;
+pub mod visuals;
 pub mod youtube_playlist;
 pub use crate::error::Result;
 
@@ -181,6 +187,7 @@ pub use substack::*;
 pub use transcription_config::*;
 pub use video::*;
 pub use vision::*;
+pub use visuals::*;
 pub use youtube_playlist::*;
 
 pub use cloud::backup::*;

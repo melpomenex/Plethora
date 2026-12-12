@@ -1389,6 +1389,16 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     targetId: "ai.providers",
   },
   {
+    id: "ai.subscriptions",
+    kind: "group",
+    section: SettingsTab.AI,
+    label: lit("AI subscriptions"),
+    aliases: [lit("agy"), lit("Google AI plan"), lit("subscription diagrams"), lit("ChatGPT Plus"), lit("GitHub Copilot")],
+    keywords: ["ai", "google", "antigravity", "diagram", "subscription", "chatgpt", "copilot"],
+    targetId: "ai.subscriptions",
+    availability: "desktop",
+  },
+  {
     id: "ai.onDevice",
     kind: "group",
     section: SettingsTab.AI,

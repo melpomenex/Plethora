@@ -30,7 +30,10 @@ export {
   resolveRequestPolicy,
 } from "./policy";
 
-export type LLMProvider = "openai" | "anthropic" | "gemini" | "deepseek" | "ollama" | "openrouter";
+import { isSubscriptionProvider, type ConfiguredLLMProvider } from "../../utils/llmProviderUtils";
+import { completeWithSubscription, subscriptionModels } from "../../lib/ai/subscriptionProviders";
+
+export type LLMProvider = ConfiguredLLMProvider;
 
 export interface LLMTextContentPart {
   type: "text";
@@ -126,6 +129,7 @@ export interface StreamOptions {
  * Chat with LLM (non-streaming)
  */
 export async function chatWithLLM(request: LLMRequest): Promise<LLMResponse> {
+  if (isSubscriptionProvider(request.provider)) return completeWithSubscription(request.provider, request);
   return normalizeLLMResponse(await invokeCommand<unknown>("llm_chat", {
     provider: request.provider,
     model: request.model,
@@ -281,6 +285,12 @@ export async function streamChatWithLLM(
   request: LLMRequest,
   options: StreamOptions
 ): Promise<void> {
+  if (isSubscriptionProvider(request.provider)) {
+    const response = await completeWithSubscription(request.provider, request, options.signal, options.onChunk);
+    if (options.signal?.aborted) return;
+    options.onDone?.({ responseKind: response.responseKind });
+    return;
+  }
   if (!isTauri()) {
     // Browser streaming uses the same configured endpoint and request shape as
     // the buffered browser chat path. Its transport is implemented beside the
@@ -506,6 +516,7 @@ export async function getAvailableModels(
   apiKey?: string,
   baseUrl?: string
 ): Promise<ModelInfo[]> {
+  if (isSubscriptionProvider(provider)) return subscriptionModels(provider);
   return await invokeCommand<ModelInfo[]>("llm_get_models", {
     provider,
     apiKey,

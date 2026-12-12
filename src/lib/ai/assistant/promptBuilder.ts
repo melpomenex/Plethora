@@ -26,6 +26,7 @@ export const CORE_ASSISTANT_IDENTITY =
 export const DEFAULT_MAX_VERBATIM_HISTORY_MESSAGES = 12;
 
 import { INLINE_VISUAL_INSTRUCTION } from "./inlineVisuals";
+import { buildUniversalVisualInstruction } from "../../visuals/agent/protocol";
 
 export interface ConversationHistoryTurn {
   id?: string;
@@ -58,6 +59,7 @@ export interface ComposablePromptInput {
   tools?: ReadonlyArray<ToolDefinitionLike>;
   isTwentyRules?: boolean;
   twentyRulesPrompt?: string;
+  activeVisualArtifacts?: Array<{ id: string; title: string; kind: string }>;
   memoryEnabled?: boolean;
   memoryContent?: string;
   history?: ReadonlyArray<ConversationHistoryTurn>;
@@ -186,7 +188,11 @@ export function assembleAssistantPrompt(
     }),
   );
 
-  systemSections.push(INLINE_VISUAL_INSTRUCTION);
+  systemSections.push(
+    input.activeVisualArtifacts && input.activeVisualArtifacts.length > 0
+      ? buildUniversalVisualInstruction({ activeArtifacts: input.activeVisualArtifacts })
+      : INLINE_VISUAL_INSTRUCTION
+  );
   if (input.systemInstruction?.trim()) systemSections.push(input.systemInstruction.trim());
 
   // 3. Security & Untrusted-Input Containment

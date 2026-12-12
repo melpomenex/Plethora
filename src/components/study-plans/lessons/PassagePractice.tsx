@@ -8,6 +8,7 @@ import {
 import { studyErrorMessage } from "../../../lib/study-plans/studyErrorMessage";
 import { GenerationPrivacySummary } from "../GenerationPrivacySummary";
 import { LessonIllustration } from "./LessonIllustration";
+import { AssistantResponseContent } from "../../common/AssistantResponseContent";
 
 type Phase = "predict" | "explain" | "variation" | "review";
 type Result = "correct" | "reviewed";
@@ -145,7 +146,7 @@ export function PassagePractice({ exercise, onBack, prepareReasoning }: {
         <blockquote>{personalized.reasoningQuote}</blockquote>
         <p>{personalized.feedback}</p>
       </section>}
-      <p className="vl-practice-explanation">{question.feedback}</p>
+      <div className="vl-practice-explanation"><AssistantResponseContent content={question.feedback} markdown={false} /></div>
       <div className="vl-actions">
         {phase === "explain" ? <button type="button" className="vl-primary" onClick={() => {
           setSelected(null);

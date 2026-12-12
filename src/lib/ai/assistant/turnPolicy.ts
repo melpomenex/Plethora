@@ -41,6 +41,9 @@ const LOOPBACK_HOSTS = new Set([
 
 /** Providers whose traffic always leaves the device. */
 const CLOUD_PROVIDER_IDS = new Set([
+  "chatgpt-plan",
+  "copilot-plan",
+  "minimax-plan",
   "openai",
   "anthropic",
   "gemini",

@@ -158,6 +158,7 @@ pulldown-cmark = "0.11"
 # `__rustls-ring`) and install it as the default at startup — see run() in
 # lib.rs. `aws_lc_rs` does not build for android/ios in this toolchain.
 rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"] }
+ring = "0.17"
 lazy_static = "1.4"
 url = "2.5"
 urlencoding = "2.1"
@@ -227,6 +228,7 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 # Encrypted fallback key derivation
 pbkdf2 = "0.12"
 tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-regex"] }
+resvg = "0.51.0"
 
 # Desktop-only dependencies.
 # The crates below have no Android/iOS backend and fail to compile for those

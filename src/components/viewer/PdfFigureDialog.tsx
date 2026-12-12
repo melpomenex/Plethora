@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Document } from "../../types/document";
 import { getDocumentAuto } from "../../api/documents";
 import { normalizeDocumentPrivacy } from "../../lib/documentPrivacy";
+import { buildVisualArtifactFromPayload } from "../../lib/visuals/agent/orchestrator";
+import { saveVisualArtifact } from "../../lib/visuals/persistence/repository";
 import { useLLMProvidersStore } from "../../stores/llmProvidersStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import {
@@ -283,6 +285,44 @@ export function PdfFigureDialog({ crop, doc, pageNumber, onClose }: {
                   ))}
                 </ol>
               ) : <p className="text-muted-foreground">No confident targets to mark on this crop.</p>}
+              {crop && (
+                <button
+                  type="button"
+                  className="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted"
+                  onClick={() => {
+                    const artifact = buildVisualArtifactFromPayload(
+                      {
+                        kind: "annotated-figure",
+                        annotatedFigure: {
+                          imageDataUrl: crop.imageUrl,
+                          width: crop.width,
+                          height: crop.height,
+                          summary: result.summary,
+                          callouts: callouts.map((c, idx) => ({
+                            id: `callout_${idx + 1}`,
+                            x: c.x,
+                            y: c.y,
+                            label: c.label,
+                            evidence: c.evidence,
+                            explanation: c.explanation,
+                          })),
+                        },
+                      },
+                      {
+                        title: `PDF Figure (p.${pageNumber})`,
+                        description: result.summary,
+                        provenance: {
+                          kind: "source-annotated",
+                          sourceRefs: [{ page: pageNumber }],
+                        },
+                      }
+                    );
+                    void saveVisualArtifact(artifact);
+                  }}
+                >
+                  Save as visual artifact
+                </button>
+              )}
             </section>
           )}
         </div>

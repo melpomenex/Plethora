@@ -7365,6 +7365,38 @@ pub const MIGRATIONS: &[Migration] = &[
         );
         "#,
     ),
+    Migration::new(
+        "176_add_visual_diagram_artifacts",
+        r#"
+        CREATE TABLE IF NOT EXISTS visual_diagram_artifacts (
+            id TEXT PRIMARY KEY,
+            conversation_id TEXT,
+            message_id TEXT,
+            schema_version INTEGER NOT NULL DEFAULT 2,
+            title TEXT NOT NULL,
+            description TEXT,
+            kind TEXT NOT NULL,
+            provenance_json TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            sanitized_svg TEXT NOT NULL,
+            dimensions_json TEXT NOT NULL,
+            validation_json TEXT NOT NULL,
+            model_json TEXT,
+            revisions_json TEXT NOT NULL DEFAULT '[]',
+            created_at_ms INTEGER NOT NULL,
+            updated_at_ms INTEGER NOT NULL,
+            deleted_at_ms INTEGER
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_visual_artifacts_conversation
+            ON visual_diagram_artifacts(conversation_id, created_at_ms DESC)
+            WHERE deleted_at_ms IS NULL;
+
+        CREATE INDEX IF NOT EXISTS idx_visual_artifacts_message
+            ON visual_diagram_artifacts(message_id)
+            WHERE deleted_at_ms IS NULL;
+        "#,
+    ),
 ];
 
 /// Get the migrations directory path

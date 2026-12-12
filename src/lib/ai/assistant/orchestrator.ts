@@ -1,3 +1,8 @@
+import { useLLMProvidersStore } from "../../../stores/llmProvidersStore";
+import { drawWithSubscription, supportsSubscriptionConnection } from "../subscriptionProviders";
+import { useSettingsStore } from "../../../stores/settingsStore";
+import { hasAntigravityDesktop } from "../antigravityDiagrams";
+import { readIllustrationIntent, SUBSCRIPTION_ILLUSTRATION_INSTRUCTION, trySubscriptionIllustration } from "./subscriptionIllustrations";
 import type { FrozenAssistantSource } from "./sourceEnvelope";
 import { CARD_ACTION_TOOLS, isolateCardActionParameters, type ActionEnvelope } from "../../../features/assistant/contextActions/model";
 import { resolveRequestPolicy } from "../../../api/llm/policy";
@@ -56,6 +61,8 @@ export interface AssistantTurnRequest {
   systemInstruction?: string;
   cloudFallback?: boolean;
   userQuestion: string;
+  /** The untouched, self-contained typed question eligible for an optional external illustration. */
+  subscriptionDiagramQuestion?: string;
   replyQuote?: string;
   /** Attempt-scoped cancellation and ephemeral progress/answer preview events. */
   signal?: AbortSignal;
@@ -215,11 +222,15 @@ export async function runAssistantTurn(
     };
   }
   const previewFilter = new AssistantAnswerStreamFilter(request.tools ?? []);
+  let subscriptionQuestion: string | undefined;
+  const showPreview = (text: string) => request.onPreview?.(
+    subscriptionQuestion ? readIllustrationIntent(text, true).answer : text,
+  );
   const previewChunk = request.onPreview
-    ? (chunk: string) => request.onPreview?.(previewFilter.push(chunk))
+    ? (chunk: string) => showPreview(previewFilter.push(chunk))
     : undefined;
   const previewSnapshot = request.onPreview
-    ? (text: string) => request.onPreview?.(previewFilter.setSnapshot(text))
+    ? (text: string) => showPreview(previewFilter.setSnapshot(text))
     : undefined;
   const normalizedSourceContent =
     typeof request.sourceContent === "string"
@@ -519,10 +530,37 @@ export async function runAssistantTurn(
       .join("\n\n");
   }
 
+  const diagramSettings = useLLMProvidersStore.getState();
+  const diagramProvider = diagramSettings.diagramSubscription;
+  const diagramModel = diagramSettings.diagramSubscriptionModel;
+  const subscriptionEnabled = () => {
+    const ai = useSettingsStore.getState().settings.ai;
+    if (ai.strictLocalOnly) return false;
+    const current = useLLMProvidersStore.getState();
+    if (diagramProvider) return supportsSubscriptionConnection() && Boolean(diagramModel) &&
+      current.diagramSubscription === diagramProvider &&
+      current.diagramSubscriptionModel === diagramModel;
+    return Boolean(!current.diagramSubscription && ai.antigravityAutomaticDiagramsEnabled && hasAntigravityDesktop());
+  };
+  const typedQuestion = request.subscriptionDiagramQuestion?.trim();
+  if (typedQuestion && typedQuestion === request.userQuestion.trim() &&
+    new TextEncoder().encode(typedQuestion).length <= 8000 &&
+    request.scope === "chat" && !request.action && !request.strictLocalOnly &&
+    !wantsToolExecution && !request.isTwentyRules && !request.sourceId &&
+    !request.sourceEnvelope && !request.sourceUrl && !request.selectionExcerpt &&
+    !request.replyQuote && !request.pdfPageEvidence && !request.webSearchContext &&
+    !request.userImages?.length && !request.documentsForPrivacyCheck?.some(Boolean) &&
+    !effectiveSourceContent?.trim() && subscriptionEnabled()) {
+    subscriptionQuestion = typedQuestion;
+  }
+
   // 6. Assemble composable prompt
   const assembled = assembleAssistantPrompt({
     ...request,
     sourceContent: effectiveSourceContent,
+    systemInstruction: subscriptionQuestion
+      ? [request.systemInstruction, SUBSCRIPTION_ILLUSTRATION_INSTRUCTION].filter(Boolean).join("\n\n")
+      : request.systemInstruction,
     policy: {
       configuredContextTokens: policy.configuredContextTokens,
       promptBudgetTokens: policy.promptBudgetTokens,
@@ -585,8 +623,15 @@ export async function runAssistantTurn(
   request.onProgress?.("validation");
   const parsedTools = parseAssistantToolCalls(llmResponse.content, request.tools ?? []);
   if (!wantsToolExecution) parsedTools.toolCalls = [];
-  const safeAnswer = previewFilter.finish(llmResponse.content);
+  let safeAnswer = previewFilter.finish(llmResponse.content);
+  const illustration = subscriptionQuestion ? readIllustrationIntent(safeAnswer) : undefined;
+  if (illustration) safeAnswer = illustration.answer;
   request.onPreview?.(safeAnswer);
+  if (illustration?.requested) {
+    safeAnswer = await trySubscriptionIllustration(safeAnswer, true, subscriptionQuestion, request.signal, subscriptionEnabled,
+      diagramProvider && diagramModel ? (question, id, signal) => drawWithSubscription(diagramProvider, diagramModel, question, id, signal) : undefined);
+    throwIfAborted();
+  }
   if (request.executeTool) {
     for (const call of parsedTools.toolCalls) {
       throwIfAborted();

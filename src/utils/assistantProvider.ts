@@ -17,6 +17,9 @@ export type AssistantProviderId =
   | "deepseek"
   | "ollama"
   | "openrouter"
+  | "chatgpt-plan"
+  | "copilot-plan"
+  | "minimax-plan"
   | "ondevice-apple-foundation";
 
 export const APPLE_FM_ASSISTANT_PROVIDER = "ondevice-apple-foundation" as const;
@@ -28,6 +31,9 @@ const VALID_PROVIDERS: readonly string[] = [
   "deepseek",
   "ollama",
   "openrouter",
+  "chatgpt-plan",
+  "copilot-plan",
+  "minimax-plan",
   APPLE_FM_ASSISTANT_PROVIDER,
 ];
 

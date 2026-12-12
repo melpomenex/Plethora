@@ -1,3 +1,6 @@
+import { AntigravityChatDialog } from "./AntigravityChatDialog";
+import { supportsAntigravityChat, useAntigravityChatEnabled } from "../../lib/ai/antigravityChat";
+import { SUBSCRIPTION_NAMES } from "../../lib/ai/subscriptionProviders";
 import { libraryGenerationFailureMessage, libraryGenerationFailureContext } from "../../lib/ai/libraryGenerationFailure";
 import { PinnedCloudProvider } from "../../lib/ai/providers/cloudProvider";
 import { allowsChatCardCreation } from "../../lib/ai/assistant/toolCallParser";
@@ -134,7 +137,7 @@ import {
 } from "../../lib/ai/assistant/panelConversationStorage";
 import { appleFmAvailability } from "../../lib/ai/apple/foundation";
 import { getAppleIntelligenceSnapshot, isAppleOsPlatform } from "../../lib/ai/apple/capabilities";
-import { providerRequiresApiKey, type ConfiguredLLMProvider } from "../../utils/llmProviderUtils";
+import { isSubscriptionProvider, providerRequiresApiKey, type ConfiguredLLMProvider } from "../../utils/llmProviderUtils";
 import { invokeCommand, isTauri } from "../../lib/tauri";
 import { useDocumentSections } from "../../hooks/useDocumentSections";
 import { SectionMentionPopup } from "../common/SectionMentionPopup";
@@ -802,7 +805,9 @@ export function AssistantPanel({
   const SECTION_REGEX = /#{([^}]+)}/g;
 
   // Use external provider if provided
-  const effectiveProvider = externalSelectedProvider ?? selectedProvider;
+  const defaultSubscription = useLLMProvidersStore(s => s.defaultSubscription);
+  const [providerOverride, setProviderOverride] = useState<{ provider: AssistantProviderId; defaultAtSelection: typeof defaultSubscription }>();
+  const effectiveProvider = (providerOverride && providerOverride.defaultAtSelection === defaultSubscription ? providerOverride.provider : defaultSubscription) ?? externalSelectedProvider ?? selectedProvider;
   const [isInputHovered, setIsInputHovered] = useState(false);
   const contextWindowTokens = useSettingsStore((state) => state.settings.ai.maxTokens);
 
@@ -872,6 +877,11 @@ export function AssistantPanel({
 
   // Model selection UI states and store subscription
   const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
+  const [antigravityOpen, setAntigravityOpen] = useState(false);
+  const antigravityChatEnabled = useAntigravityChatEnabled();
+  const antigravityChatStrict = useSettingsStore(s => s.settings.ai.strictLocalOnly);
+  const offerAntigravityChat = antigravityChatEnabled && !antigravityChatStrict && supportsAntigravityChat();
+
   const [isSourceMenuOpen, setIsSourceMenuOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const desktopModelMenuRef = useRef<HTMLDivElement>(null);
@@ -926,7 +936,8 @@ export function AssistantPanel({
   // readiness explains a mode that is visible but cannot start yet. The reason
   // is already translated by the helper (never a raw readiness key) and comes
   // from an unmet dependency, not from a `limitations` disclosure.
-  const agentUnavailableReason = !agentAvailability.available
+  const subscriptionAgentUnavailable = "Subscription connections support chat and diagrams. Select an API-key or local model to use Learning Agent.";
+  const agentUnavailableReason = isSubscriptionProvider(effectiveProvider) ? subscriptionAgentUnavailable : !agentAvailability.available
     ? LEARNING_AGENT_AVAILABILITY_MESSAGES[
         agentAvailability.reason === "ready" ? "setup-required" : agentAvailability.reason
       ]
@@ -1429,6 +1440,12 @@ export function AssistantPanel({
     },
     ];
 
+    for (const config of configuredProvidersList) {
+      if (!config.enabled || !isSubscriptionProvider(config.provider)) continue;
+      list.push({ id: config.provider, name: SUBSCRIPTION_NAMES[config.provider], icon: Sparkle,
+        color: "text-primary", gradient: "", breathingDot: "bg-primary" });
+    }
+
     if (assistantUseAppleFoundation && appleFmAvailable) {
       list.push({
         id: APPLE_FM_ASSISTANT_PROVIDER,
@@ -1441,7 +1458,7 @@ export function AssistantPanel({
     }
 
     return list;
-  }, [appleFmAvailable, appleFmProviderLabel, assistantUseAppleFoundation]);
+  }, [appleFmAvailable, appleFmProviderLabel, assistantUseAppleFoundation, configuredProvidersList]);
 
   useEffect(() => {
     onInputHoverChange?.(isInputFocused || isInputHovered);
@@ -2076,6 +2093,8 @@ When you ask me to create flashcards or extracts, I'll use tool calls like:
         conversationHistory: filteredHistory,
         availableTools: getAvailableTools(),
         currentUserImages: userMessage.images,
+        subscriptionDiagramQuestion: !action && !podcastAttempt && !request.sourceContentOverride &&
+          !request.replyQuote && userInput === request.requestContent ? userInput : undefined,
         providerSnapshot: initialProviderSnapshot,
         currentProvider: effectiveProvider,
         currentModel: initialModel,
@@ -2428,6 +2447,10 @@ When you ask me to create flashcards or extracts, I'll use tool calls like:
       userInput?: string;
     }) => {
       if (isLoading) return;
+      if (isSubscriptionProvider(effectiveProvider)) {
+        setAgentNotice(subscriptionAgentUnavailable);
+        return;
+      }
       const conversationKeyAtStart = `${activeConversationKeyRef.current}:${requestEpochRef.current}`;
       const ownerRevision = requestEpochRef.current;
       const userText = request.userInput ?? request.intent;
@@ -3155,6 +3178,9 @@ When you ask me to create flashcards or extracts, I'll use tool calls like:
         signal: contextData.signal as AbortSignal,
         onProgress: contextData.onProgress,
         onPreview: contextData.onPreview,
+        subscriptionDiagramQuestion: !action && !currentUserImages?.length && !hasSectionMentions &&
+          (!llmContext || llmContext.type === "general") && resolvedUserPrompt === prompt &&
+          contextData.subscriptionDiagramQuestion === prompt ? prompt : undefined,
         scope: turnScope, userQuestion: resolvedUserPrompt, replyQuote: contextData.replyQuote, history: (contextData.conversationHistory as Message[]).map((m) => ({
           ...m, content: m.role === "assistant" ? getAssistantAnswer(m.content) : m.content,
           images: m.images?.map((image) => image.dataUrl),
@@ -4400,6 +4426,7 @@ Do NOT output flashcards as plain JSON arrays, markdown, or anything other than 
   const currentProvider = providers.find((p) => p.id === effectiveProvider);
 
   const handleProviderChange = (providerId: AssistantProviderId) => {
+    setProviderOverride({ provider: providerId, defaultAtSelection: defaultSubscription });
     setSelectedProvider(providerId);
     onProviderChange?.(providerId);
   };
@@ -4518,7 +4545,7 @@ Do NOT output flashcards as plain JSON arrays, markdown, or anything other than 
                   ${mobilePresentation ? "min-h-10 gap-1 px-2" : "px-2.5 py-1"}
                   ${isModelDropdownOpen ? "border-primary ring-2 ring-primary/10 bg-muted/30" : ""}
                 `}
-                title={translateRecentFeature("i18nAudit.ui.change-active-ai-model.bbc02d05")}
+                title={effectiveProvider === "chatgpt-plan" ? "Using ChatGPT plan" : translateRecentFeature("i18nAudit.ui.change-active-ai-model.bbc02d05")}
               >
                 {/* Pulsing indicator dot */}
                 {!mobilePresentation && <span className="relative flex h-1.5 w-1.5">
@@ -4557,6 +4584,10 @@ Do NOT output flashcards as plain JSON arrays, markdown, or anything other than 
                 }`} />
               </button>
 
+              {effectiveProvider === "chatgpt-plan" && !mobilePresentation && (
+                <a className="text-xs text-muted-foreground underline" href="https://chatgpt.com/settings/usage"
+                  target="_blank" rel="noreferrer">ChatGPT plan usage</a>
+              )}
               {/* Desktop AI Engine Center menu — mobile uses the in-sheet picker below. */}
               {!isMobilePresentation && isModelDropdownOpen && (
                 <>
@@ -4590,6 +4621,11 @@ Do NOT output flashcards as plain JSON arrays, markdown, or anything other than 
               )}
             </div>
 
+            {offerAntigravityChat && (
+              <button type="button" className="md-state min-h-10 rounded-full px-3 text-xs text-muted-foreground"
+                onClick={() => setAntigravityOpen(true)}>Antigravity chat</button>
+            )}
+            {offerAntigravityChat && antigravityOpen && <AntigravityChatDialog onClose={() => setAntigravityOpen(false)} />}
             {/* Explicit secondary Learning Agent mode. Ordinary chat is the
                 default; this only selects the agent path on submit. */}
             <div

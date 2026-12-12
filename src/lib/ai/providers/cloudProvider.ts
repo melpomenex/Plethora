@@ -20,7 +20,7 @@ import {
 } from "../../../api/llm";
 import { useLLMProvidersStore, type LLMProviderConfig } from "../../../stores/llmProvidersStore";
 import { resolveRequestPolicy } from "../../../api/llm/policy";
-import { providerAllowsKeylessAccess } from "../../../utils/llmProviderUtils";
+import { isSubscriptionProvider, providerAllowsKeylessAccess } from "../../../utils/llmProviderUtils";
 import { AIError, aiErrorFromCloud } from "../errors";
 import type {
   AIModelCapabilities,
@@ -79,14 +79,19 @@ function buildCloudRequestPolicy(
  * configured at all.
  */
 export function getActiveCloudConfig(): LLMProviderConfig | null {
-  const found = useLLMProvidersStore
-    .getState()
-    .providers.find(
+  const { providers } = useLLMProvidersStore.getState();
+  const found = providers.find(
       (p) =>
-        p.enabled &&
+        p.enabled && !isSubscriptionProvider(p.provider) &&
         ((p.apiKey ?? "").trim().length > 0 || providerAllowsKeylessAccess(p.provider, p.baseUrl))
     );
   return found ?? null;
+}
+
+/** Plans are available only for explicitly initiated chat, not background AI tasks. */
+export function getActiveConversationCloudConfig(): LLMProviderConfig | null {
+  const { providers, defaultSubscription } = useLLMProvidersStore.getState();
+  return providers.find(p => p.enabled && p.provider === defaultSubscription) ?? getActiveCloudConfig();
 }
 
 /** Map a provider-registry row onto the neutral capability contract. */
@@ -127,7 +132,7 @@ export function capabilitiesFromCloudConfig(
       config.provider === "ollama"
         ? (config.contextWindowTokens ?? 8192)
         : 128000,
-    streaming: true,
+    streaming: !isSubscriptionProvider(config.provider) || config.provider === "chatgpt-plan",
     prefixCaching: config.provider === "anthropic" || config.provider === "deepseek",
     offlineAvailable: config.provider === "ollama",
     downloadState: "not-applicable",

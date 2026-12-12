@@ -1,4 +1,5 @@
 import { useSettingsStore } from "../../../stores/settingsStore";
+import { isSubscriptionProvider } from "../../../utils/llmProviderUtils";
 import { resolveAiPath } from "../provider";
 import { runTask } from "../tasks/runTask";
 import { runAssistantTurn, type AssistantTurnRequest } from "./orchestrator";
@@ -7,7 +8,7 @@ import { loadDocumentQaText } from "../../../features/documentQa/sectionContextR
 import { isVideoDocumentFileType } from "../../../features/documentQa/legacyContextWindow";
 import { extractDocumentText } from "../../../api/documents";
 import { trimToTokenWindow } from "../../../utils/tokenizer";
-import { PinnedCloudProvider, getActiveCloudConfig } from "../providers/cloudProvider";
+import { PinnedCloudProvider, getActiveConversationCloudConfig } from "../providers/cloudProvider";
 
 /** Shared configured adapter for surfaces that do not expose their own provider picker. */
 export async function runConfiguredAssistantTurn(options: Omit<AssistantTurnRequest, "provider"> & {
@@ -16,8 +17,8 @@ export async function runConfiguredAssistantTurn(options: Omit<AssistantTurnRequ
   const settings = useSettingsStore.getState().settings;
   const ids = options.documentIds ?? (options.sourceId ? [options.sourceId] : []);
   const documents = await Promise.all(ids.map((id) => getDocument(id)));
-  const path = await resolveAiPath("prompt");
-  const configured = getActiveCloudConfig();
+  const configured = getActiveConversationCloudConfig();
+  const path = configured && isSubscriptionProvider(configured.provider) && !settings.ai.strictLocalOnly ? "cloud" : await resolveAiPath("prompt");
   const provider = path === "ondevice" ? "ondevice" : configured?.provider ?? "ondevice";
   const configuredContextTokens = path === "ondevice" ? 4096 : configured?.contextWindowTokens;
   let sourceContent = options.sourceContent;

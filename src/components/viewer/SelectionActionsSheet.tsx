@@ -27,6 +27,7 @@ import { copySelectionTextToClipboard } from "./SelectionPopup";
 import { useI18n } from "../../lib/i18n";
 import { useAiAvailability } from "../../lib/ai/useAiAvailability";
 import { useAskLibrary } from "../../lib/ai/useAskLibrary";
+import { AssistantResponseContent } from "../common/AssistantResponseContent";
 import { useSettingsStore } from "../../stores/settingsStore";
 import {
   ConceptRelationshipAnalysisOwner,
@@ -1334,9 +1335,9 @@ export function SelectionActionsSheet({
                 >
                   {t(`aiLibrary.evidence_${library.result.answer.evidenceLevel}`)}
                 </span>
-                <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-foreground">
-                  {library.result.answer.answer}
-                </p>
+                <div className="text-[14px] leading-relaxed text-foreground">
+                  <AssistantResponseContent content={library.result.answer.answer} />
+                </div>
                 {library.result.sources.length > 0 && (
                   <div className="pt-1.5 border-t border-border/70 space-y-1">
                     {library.result.sources.map((source, index) => (

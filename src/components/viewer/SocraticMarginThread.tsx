@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { AssistantResponseContent } from "../common/AssistantResponseContent";
 import {
   ChatCircleText,
   CircleNotch,
@@ -236,7 +237,11 @@ export function SocraticMarginThread({
                 : "mr-2 border border-border bg-muted/30 text-foreground"
             }`}
           >
-            <p className="whitespace-pre-wrap">{msg.text}</p>
+            {msg.role === "assistant" ? (
+              <AssistantResponseContent content={msg.text} markdown={false} />
+            ) : (
+              <p className="whitespace-pre-wrap">{msg.text}</p>
+            )}
             {msg.role === "assistant" && (
               <div className="mt-2 flex flex-wrap gap-1.5 border-t border-border/60 pt-2">
                 <button

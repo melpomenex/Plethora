@@ -100,7 +100,8 @@ export const SETTINGS_SEARCH_COVERAGE: readonly SettingsSearchCoverageRow[] = [
   {
     section: SettingsTab.AI,
     sources: [
-      "AIProviderSettings.tsx",
+      "AIProviderSettings.tsx", "SubscriptionProviderSettings.tsx",
+      "AntigravityDiagramSettings.tsx",
       "FeatureReadinessPanel.tsx",
       "AIDiagnosticsModal.tsx",
       "LLMProviderSettings.tsx",

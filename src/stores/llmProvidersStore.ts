@@ -3,12 +3,12 @@ import { persist } from 'zustand/middleware';
 import { generateId } from '../utils/id';
 import type { ModelInfo } from '../api/llm';
 import type { ContextWindowPreset } from '../api/llm/policy';
-import { providerAllowsKeylessAccess } from '../utils/llmProviderUtils';
+import { isSubscriptionProvider, providerAllowsKeylessAccess, type ConfiguredLLMProvider, type SubscriptionProvider } from '../utils/llmProviderUtils';
 import { invokeCommand, isTauri } from '../lib/tauri';
 
 export interface LLMProviderConfig {
   id: string;
-  provider: 'openai' | 'anthropic' | 'gemini' | 'deepseek' | 'ollama' | 'openrouter';
+  provider: ConfiguredLLMProvider;
   name: string;
   apiKey: string;
   baseUrl?: string;
@@ -28,12 +28,15 @@ export interface LLMProviderConfig {
 
 interface LLMProvidersState {
   providers: LLMProviderConfig[];
+  defaultSubscription?: SubscriptionProvider;
+  diagramSubscription?: SubscriptionProvider;
+  diagramSubscriptionModel?: string;
   addProvider: (provider: Omit<LLMProviderConfig, 'id'>) => Promise<boolean>;
   updateProvider: (id: string, updates: Partial<LLMProviderConfig>) => Promise<boolean>;
   removeProvider: (id: string) => void;
   getProvider: (id: string) => LLMProviderConfig | undefined;
   getEnabledProviders: () => LLMProviderConfig[];
-  getProvidersByType: (type: 'openai' | 'anthropic' | 'gemini' | 'deepseek' | 'ollama' | 'openrouter') => LLMProviderConfig[];
+  getProvidersByType: (type: ConfiguredLLMProvider) => LLMProviderConfig[];
 }
 
 export async function syncPrimaryProviderToNativeAI(
@@ -46,12 +49,12 @@ export async function syncPrimaryProviderToNativeAI(
   // accurate error toast instead of claiming success.
   if (typeof window === 'undefined' || !isTauri()) return true;
 
-  const provider = providers.find((candidate) => candidate.enabled);
+  const provider = providers.find((candidate) => candidate.enabled && !isSubscriptionProvider(candidate.provider));
   // Gemini's API is not OpenAI-compatible with the native AI provider enum
   // used by flashcard generation, Q&A, and summarization, so it stays on the
   // assistant chat path (commands/llm.rs). DeepSeek is OpenAI-compatible and
   // syncs into the native enum through its own provider variant and base URL.
-  if (!provider || provider.provider === 'gemini') return true;
+  if (!provider || provider.provider === 'gemini' || isSubscriptionProvider(provider.provider)) return true;
 
   let succeeded = true;
   try {
@@ -130,8 +133,10 @@ export async function syncPrimaryProviderToNativeAI(
   return succeeded;
 }
 
+type SavedProviders = Pick<LLMProvidersState, "providers" | "defaultSubscription" | "diagramSubscription" | "diagramSubscriptionModel">;
+
 export const useLLMProvidersStore = create<LLMProvidersState>()(
-  persist(
+  persist<LLMProvidersState, [], [], SavedProviders>(
     (set, get) => ({
       providers: [],
 
@@ -181,7 +186,7 @@ export const useLLMProvidersStore = create<LLMProvidersState>()(
       name: 'llm-providers-storage',
       version: 1,
       migrate: (persisted: unknown, version: number) => {
-        const state = persisted as LLMProvidersState;
+        const state = persisted as SavedProviders;
         if (!state?.providers) return state;
         if (version < 1) {
           state.providers = state.providers.map((provider) => {
@@ -201,25 +206,31 @@ export const useLLMProvidersStore = create<LLMProvidersState>()(
       // TODO: Implement proper encryption or use system keychain
       partialize: (state) => ({
         providers: state.providers,
+        defaultSubscription: state.defaultSubscription,
+        diagramSubscription: state.diagramSubscription,
+        diagramSubscriptionModel: state.diagramSubscriptionModel,
       }),
       // Clean up providers with empty API keys on hydration using merge
       // This prevents infinite loops caused by mutating state in onRehydrateStorage
       merge: (persistedState, currentState) => {
-        const persisted = persistedState as Partial<LLMProvidersState> | undefined;
+        const persisted = persistedState as SavedProviders | undefined;
         if (!persisted || !persisted.providers) {
           return currentState;
         }
         // Remove providers with empty API keys only when the configured endpoint really requires one.
-        const cleanedProviders = persisted.providers.filter((p) =>
-          providerAllowsKeylessAccess(p.provider, p.baseUrl) || (p.apiKey ? p.apiKey.trim().length > 0 : false)
-        );
-        const removed = persisted.providers.length - cleanedProviders.length;
-        if (removed > 0) {
-        }
+        const cleanedProviders = persisted.providers.flatMap((p) => {
+          if (isSubscriptionProvider(p.provider)) {
+            return isTauri() && p.model ? [{ ...p, apiKey: "", baseUrl: undefined }] : [];
+          }
+          return providerAllowsKeylessAccess(p.provider, p.baseUrl) || p.apiKey?.trim() ? [p] : [];
+        });
         void syncPrimaryProviderToNativeAI(cleanedProviders);
         return {
           ...currentState,
           providers: cleanedProviders,
+          defaultSubscription: persisted.defaultSubscription,
+          diagramSubscription: persisted.diagramSubscription,
+          diagramSubscriptionModel: persisted.diagramSubscriptionModel,
         };
       },
     }

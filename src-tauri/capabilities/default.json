@@ -31,6 +31,15 @@
     "shell:allow-open",
     "dialog:default",
     "fs:default",
+    {
+      "identifier": "fs:scope",
+      "deny": [
+        "$APPCONFIG/chatgpt-plan",
+        "$APPCONFIG/chatgpt-plan/**",
+        "$APPLOCALDATA/copilot-plan",
+        "$APPLOCALDATA/copilot-plan/**"
+      ]
+    },
     "fs:allow-write-text-file",
     "fs:allow-write-file",
     "dialog:allow-ask",

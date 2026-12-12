@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
+import { AssistantResponseContent } from '../../common/AssistantResponseContent';
 import {useI18n} from '../../../lib/i18n';
 import {freeformGoalTask,runFreeformGoal} from '../../../lib/ai/tasks/definitions/freeformGoalTask';
 import {GOAL_ANSWER_MAX,GOAL_MATERIAL_MAX,GOAL_MAX,GOAL_REVISION_MAX,readGoalSession,saveGoalSession,reviseGoalSession,
@@ -141,7 +142,7 @@ export function GoalTeachingSession(){
       {!draft&&!gate&&session&&step&&<section aria-label={tr('practice','Independent step practice')} className="min-w-0 space-y-2 rounded-lg border border-border p-3">
         <p>{tr('step','Step {current} of {total}',{current:session.step+1,total:session.route.steps.length})}</p>
         <h3 className="font-semibold">{step.title}</h3>
-        <p>{step.explanation}</p>
+        <AssistantResponseContent content={step.explanation} markdown={false} />
         {step.quote&&<details><summary>{tr('quote','Supporting passage')}</summary><blockquote>{step.quote}</blockquote></details>}
         <label className="block space-y-1">
           <span>{step.prompt}</span>

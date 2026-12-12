@@ -67,6 +67,7 @@ mod tts;
 mod twitter;
 mod utils;
 pub mod vision;
+pub mod visuals;
 mod youtube;
 // `screenshot` requires the `xcap` crate, which only has a backend on desktop
 // (see the target-specific dependency in Cargo.toml). On android/ios the
@@ -3088,6 +3089,37 @@ pub fn run() {
             diagnostics::diagnostics_export_bundle,
             diagnostics::diagnostics_cancel_export,
             diagnostics::diagnostics_trigger_fault,
+            commands::antigravity::antigravity_plan_status,
+            commands::antigravity::antigravity_diagram_models,
+            commands::antigravity::antigravity_draw,
+            commands::antigravity::antigravity_cancel,
+            commands::antigravity::chat::antigravity_chat_start,
+            commands::antigravity::chat::antigravity_chat_configure,
+            commands::antigravity::chat::antigravity_chat_send,
+            commands::antigravity::chat::antigravity_chat_stop,
+            commands::chatgpt_plan::chatgpt_plan_status,
+            commands::chatgpt_plan::chatgpt_plan_sign_in,
+            commands::chatgpt_plan::chatgpt_plan_disconnect,
+            commands::chatgpt_plan::chatgpt_plan_models,
+            commands::chatgpt_plan::chatgpt_plan_complete,
+            commands::chatgpt_plan::chatgpt_plan_cancel,
+            commands::copilot_plan::copilot_plan_status,
+            commands::copilot_plan::copilot_plan_sign_in,
+            commands::copilot_plan::copilot_plan_disconnect,
+            commands::copilot_plan::copilot_plan_models,
+            commands::copilot_plan::copilot_plan_complete,
+            commands::copilot_plan::copilot_plan_cancel,
+            commands::minimax_plan::minimax_plan_status,
+            commands::minimax_plan::minimax_plan_connect,
+            commands::minimax_plan::minimax_plan_disconnect,
+            commands::minimax_plan::minimax_plan_models,
+            commands::minimax_plan::minimax_plan_complete,
+            commands::minimax_plan::minimax_plan_cancel,
+            commands::visuals::render_svg_diagram,
+            commands::visuals::visual_artifact_save,
+            commands::visuals::visual_artifact_get,
+            commands::visuals::visual_artifact_list_by_conversation,
+            commands::visuals::visual_artifact_delete,
         ])
         .build({
             startup_trace::mark("context-construction-start");

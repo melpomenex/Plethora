@@ -1,4 +1,5 @@
-import { PinnedCloudProvider, getActiveCloudConfig } from "../../lib/ai/providers/cloudProvider";
+import { isSubscriptionProvider } from "../../utils/llmProviderUtils";
+import { PinnedCloudProvider, getActiveConversationCloudConfig } from "../../lib/ai/providers/cloudProvider";
 import { runAssistantTurn, type AssistantTurnRequest } from "../../lib/ai/assistant/orchestrator";
 import { trimToTokenWindow } from "../../utils/tokenizer";
 import type { Document } from "../../types/document";
@@ -67,7 +68,11 @@ export async function askQaKnowledge(options: {
     import("../../components/assistant/ragConfig"), import("../../stores/documentStore"), import("../../stores/collectionStore"),
     import("../../stores/settingsStore"),
   ]);
-  const [composition, config] = await Promise.all([resolveLibraryRagComposition(), resolveEmbeddingConfigForRag().catch(() => undefined)]);
+  const configured = getActiveConversationCloudConfig();
+  const settings = useSettingsStore.getState().settings;
+  const [resolvedComposition, config] = await Promise.all([resolveLibraryRagComposition(), resolveEmbeddingConfigForRag().catch(() => undefined)]);
+  const composition = configured && isSubscriptionProvider(configured.provider) && !settings.ai.strictLocalOnly
+    ? { ...resolvedComposition, generatorKind: "cloud" as const } : resolvedComposition;
   if (useCollectionStore.getState().activeCollectionId !== options.collectionId) throw new Error("qaWorkspace.collectionChanged");
   const documents = eligibleQaSources(useDocumentStore.getState().documents, options.scope.documentIds,
     options.collectionId, composition.generatorKind === "cloud");
@@ -76,8 +81,6 @@ export async function askQaKnowledge(options: {
   }
   const documentIds = documents.map((doc) => doc.id);
   let libraryResult: AskLibraryResult | undefined;
-  const configured = getActiveCloudConfig();
-  const settings = useSettingsStore.getState().settings;
   const turnScope =
     options.scope.conversationScope ??
     (documentIds.length === 1 ? "document" : "library");

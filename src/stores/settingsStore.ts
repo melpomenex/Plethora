@@ -452,6 +452,7 @@ export interface AIControlsSettings {
  * AI Settings
  */
 interface AISettings {
+  antigravityAutomaticDiagramsEnabled?: boolean;
   strictLocalOnly?: boolean;
   enabled: boolean;
   provider: "openai" | "anthropic" | "openrouter" | "ollama";

@@ -16,6 +16,22 @@ use crate::error::PlethoraError;
 use crate::error::Result;
 use crate::utils::keychain::keychain_enabled;
 
+fn protect_native_provider_grants(service: &str) -> Result<()> {
+    if [
+        super::chatgpt_plan::KEYCHAIN_SERVICE,
+        "copilot-cli",
+        super::minimax_plan::SERVICE,
+    ]
+    .iter()
+    .any(|reserved| service.eq_ignore_ascii_case(reserved))
+    {
+        return Err(PlethoraError::InvalidInput(
+            "Native subscription credentials can't be accessed from the webview.".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 /// Store `value` (base64) under `(service, account)` in the OS keychain.
 ///
 /// Returns `Ok(())` without doing anything when the keychain is disabled
@@ -32,6 +48,7 @@ use crate::utils::keychain::keychain_enabled;
 /// separate blocking-thread pool so it can never starve the async workers.
 #[tauri::command]
 pub async fn secure_storage_set(service: String, account: String, value: String) -> Result<()> {
+    protect_native_provider_grants(&service)?;
     if !keychain_enabled() {
         return Ok(());
     }
@@ -51,6 +68,7 @@ pub async fn secure_storage_set(service: String, account: String, value: String)
 /// disabled (the default).
 #[tauri::command]
 pub async fn secure_storage_get(service: String, account: String) -> Result<Option<String>> {
+    protect_native_provider_grants(&service)?;
     if !keychain_enabled() {
         return Ok(None);
     }
@@ -71,6 +89,7 @@ pub async fn secure_storage_get(service: String, account: String) -> Result<Opti
 /// error, and the call is a no-op when the keychain is disabled (the default).
 #[tauri::command]
 pub async fn secure_storage_clear(service: String, account: String) -> Result<()> {
+    protect_native_provider_grants(&service)?;
     if !keychain_enabled() {
         return Ok(());
     }
@@ -89,4 +108,22 @@ pub async fn secure_storage_clear(service: String, account: String) -> Result<()
 
 fn keyring_err(ctx: &str, e: keyring::Error) -> PlethoraError {
     PlethoraError::Internal(format!("{ctx}: keyring error: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subscription_grants_cannot_use_renderer_keychain_commands() {
+        assert!(
+            protect_native_provider_grants(crate::commands::chatgpt_plan::KEYCHAIN_SERVICE)
+                .is_err()
+        );
+        assert!(protect_native_provider_grants("copilot-cli").is_err());
+        assert!(protect_native_provider_grants("Copilot-CLI").is_err());
+        assert!(protect_native_provider_grants(crate::commands::minimax_plan::SERVICE).is_err());
+        assert!(protect_native_provider_grants("COM.PLETHORA.APP.MINIMAX-PLAN").is_err());
+        assert!(protect_native_provider_grants("com.plethora.app").is_ok());
+    }
 }

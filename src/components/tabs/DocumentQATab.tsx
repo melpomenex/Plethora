@@ -1,3 +1,4 @@
+import { isSubscriptionProvider } from "../../utils/llmProviderUtils";
 import { libraryGenerationFailureMessage, libraryGenerationFailureContext } from "../../lib/ai/libraryGenerationFailure";
 import { PinnedCloudProvider } from "../../lib/ai/providers/cloudProvider";
 import { allowsChatCardCreation } from "../../lib/ai/assistant/toolCallParser";
@@ -295,6 +296,8 @@ export function DocumentQATab() {
   );
   const setSharedMediaSections = useDocumentOutlineStore((state) => state.setMediaSections);
   const studyDecks = useStudyDeckStore((state) => state.decks);
+  const defaultSubscriptionModel = useLLMProvidersStore(state => state.defaultSubscription);
+  const strictLocalOnly = useSettingsStore(state => state.settings.ai.strictLocalOnly);
   const getEnabledProviders = useLLMProvidersStore((state) => state.getEnabledProviders);
   const toast = useToast();
   const contextWindowTokens = useSettingsStore((state) => state.settings.ai.maxTokens);
@@ -1561,6 +1564,7 @@ export function DocumentQATab() {
           return;
         }
         const result = await runConfiguredAssistantTurn({ scope: assistantScope, userQuestion,
+          subscriptionDiagramQuestion: assistantScope === "chat" && !contextPassage && !mentionedDocumentIds.length && !mentions.length ? userQuestion : undefined,
           documentIds: mentionedDocumentIds, sourceId: mentionedDocumentIds[0], sourceTitle: sourceLabel,
           selectionExcerpt: contextPassage, history: messages.filter((message) => message.role !== "system").map((message) => ({ ...message, scope: message.submittedScope?.conversationScope })),
           signal: controller.signal,
@@ -1593,7 +1597,9 @@ export function DocumentQATab() {
         return;
       }
 
-      const provider = enabledProviders[0];
+      const { defaultSubscription } = useLLMProvidersStore.getState();
+      const provider = enabledProviders.find(p => p.provider === defaultSubscription) ?? enabledProviders.find(p => !isSubscriptionProvider(p.provider));
+      if (!provider) throw new Error("Select a default chat provider in Settings → AI.");
       const eligible = eligibleQaSources(documents, mentionedDocumentIds, activeCollectionId, provider.provider !== "ollama");
       if (mentionedDocumentIds.some((id) => !eligible.some((doc) => doc.id === id))) throw new Error("qaWorkspace.sourceUnavailable");
 
@@ -2192,7 +2198,7 @@ export function DocumentQATab() {
             <p className="min-w-0 flex-1">{t("qaWorkspace.emptyLibrary")}</p>
             <Button variant="tonal" onClick={importWorkspaceDocuments}>{t("qaWorkspace.import")}</Button>
           </div>}
-          {!aiAvailability.loading && !aiAvailability.available && documents.length > 0 && <div className="qa-start-guidance mb-3 flex flex-wrap items-center gap-2 text-sm text-on-surface-variant">
+          {!aiAvailability.loading && !aiAvailability.available && !defaultSubscriptionModel && documents.length > 0 && <div className="qa-start-guidance mb-3 flex flex-wrap items-center gap-2 text-sm text-on-surface-variant">
             <p className="min-w-0 flex-1">{t("qaWorkspace.setupHint")}</p>
             <Button variant="text" onClick={openWorkspaceSettings}>{t("qaWorkspace.configure")}</Button>
           </div>}
@@ -2203,6 +2209,10 @@ export function DocumentQATab() {
               aria-label={t("qaWorkspace.chooseSources")} onClick={() => setSourcePickerOpen(true)}>
               <BookOpen className="shrink-0" aria-hidden="true" /><span className="min-w-0 break-words">{effectiveScopeLabel}</span>
             </Button>
+            {defaultSubscriptionModel === "chatgpt-plan" && !strictLocalOnly && (
+              <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer"
+                className="text-sm text-on-surface-variant underline">ChatGPT plan usage</a>
+            )}
             {suggestSwitchToChat && assistantScope !== "chat" && (
               <Button variant="text" disabled={isProcessing} onClick={() => { setAssistantScope("chat"); setSuggestSwitchToChat(false); }}>
                 {t("assistant.answerFrom.useGeneralKnowledge")}

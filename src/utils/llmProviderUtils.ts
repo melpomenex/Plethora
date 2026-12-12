@@ -1,4 +1,10 @@
-export type ConfiguredLLMProvider = "openai" | "anthropic" | "gemini" | "deepseek" | "ollama" | "openrouter";
+export type SubscriptionProvider = "chatgpt-plan" | "copilot-plan" | "minimax-plan";
+
+export function isSubscriptionProvider(provider: string): provider is SubscriptionProvider {
+  return provider === "chatgpt-plan" || provider === "copilot-plan" || provider === "minimax-plan";
+}
+
+export type ConfiguredLLMProvider = "openai" | "anthropic" | "gemini" | "deepseek" | "ollama" | "openrouter" | SubscriptionProvider;
 
 const LOCAL_HOSTS = new Set([
   "localhost",
@@ -32,5 +38,5 @@ export function providerRequiresApiKey(
   provider: ConfiguredLLMProvider,
   baseUrl?: string | null
 ): boolean {
-  return !providerAllowsKeylessAccess(provider, baseUrl);
+  return !isSubscriptionProvider(provider) && !providerAllowsKeylessAccess(provider, baseUrl);
 }

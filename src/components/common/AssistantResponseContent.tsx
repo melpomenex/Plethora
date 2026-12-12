@@ -5,22 +5,44 @@ import { useI18n } from "../../lib/i18n";
 import { renderMarkdown } from "../../utils/markdown";
 import { parseAssistantThinking } from "../../utils/assistantThinking";
 
-import { splitInlineVisuals } from "../../lib/ai/assistant/inlineVisuals";
-import type { LessonVisual } from "../../lib/ai/schemas/lessonVisual";
-import { LessonIllustration } from "../study-plans/lessons/LessonIllustration";
+import { splitInlineVisualsV2, type InlineVisualPartV2 } from "../../lib/visuals/agent/protocol";
+import { UniversalDiagramCard } from "../visuals/UniversalDiagramCard";
 import "../study-plans/lessons/visualLesson.css";
 
-function InlineDiagram({ visual }: { visual: LessonVisual }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  return <div className="vl-inline">
-    <LessonIllustration visual={visual}/>
-    <button type="button" ref={trigger} className="vl-expand" onClick={() => dialog.current?.showModal()}>Expand diagram</button>
-    <dialog className="vl-expanded" ref={dialog} aria-label="Expanded diagram" onClose={() => trigger.current?.focus()}>
-      <header><button type="button" autoFocus onClick={() => dialog.current?.close()}>Close</button></header>
-      {<LessonIllustration visual={visual}/>}
-    </dialog>
-  </div>;
+function InlineDiagram({
+  part,
+  conversationId,
+  messageId,
+  streaming,
+}: {
+  part: Exclude<InlineVisualPartV2, { type: "text" }>;
+  conversationId?: string;
+  messageId?: string;
+  streaming: boolean;
+}) {
+  if (part.type === "visual") {
+    return (
+      <UniversalDiagramCard
+        legacyVisual={part.visual}
+        partial={part.partial}
+        streaming={streaming}
+        conversationId={conversationId}
+        messageId={messageId}
+      />
+    );
+  }
+  return (
+    <UniversalDiagramCard
+      legacyVisual={part.payload?.kind === "specialized" ? part.payload.specialized : undefined}
+      payload={part.payload}
+      title={part.title}
+      description={part.description}
+      partial={part.partial}
+      streaming={streaming}
+      conversationId={conversationId}
+      messageId={messageId}
+    />
+  );
 }
 
 export type AssistantThinkingStatus = "running" | "complete" | "interrupted";
@@ -35,6 +57,8 @@ interface AssistantResponseContentProps {
   /** Keep plain-text chat surfaces plain while still showing the disclosure. */
   markdown?: boolean;
   className?: string;
+  conversationId?: string;
+  messageId?: string;
 }
 
 function ResponseBody({
@@ -99,11 +123,13 @@ export const AssistantResponseContent = memo(function AssistantResponseContent({
   status = "complete",
   markdown = true,
   className = "",
+  conversationId,
+  messageId,
 }: AssistantResponseContentProps) {
   const { t } = useI18n();
   const parsed = useMemo(() => parseAssistantThinking(content), [content]);
   const answer = thinking === undefined ? parsed.answer : content;
-  const visualParts = useMemo(() => splitInlineVisuals(answer), [answer]);
+  const visualParts = useMemo(() => splitInlineVisualsV2(answer), [answer]);
   const thinkingText = thinking ?? parsed.thinking;
   const showDisclosure = thinkingText.length > 0 || (thinking === undefined && parsed.hasThinking);
   const statusLabel = status === "running"
@@ -141,7 +167,7 @@ export const AssistantResponseContent = memo(function AssistantResponseContent({
       )}
       {visualParts.map((part,index)=><Fragment key={index}>{part.type==='text'
         ? <ResponseBody isAnswer onTimestampClick={onTimestampClick} content={part.content} markdown={markdown} className={bodyClassName}/>
-        : part.visual ? <InlineDiagram visual={part.visual}/> : <p className="text-xs text-muted-foreground">{part.partial && status==='running' ? 'Drawing diagram…' : 'Diagram unavailable. See the explanation above or ask to redraw it.'}</p>
+        : <InlineDiagram part={part} conversationId={conversationId} messageId={messageId} streaming={status === 'running'} />
       }</Fragment>)}
     </>
   );
