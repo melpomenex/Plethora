@@ -13,7 +13,36 @@ val tauriProperties = Properties().apply {
     }
 }
 
+val play = System.getenv("PLETHORA_DISTRIBUTION") == "android-play"
+val unsignedQa = System.getenv("PLETHORA_UNSIGNED_PLAY_QA") == "1"
+check(!unsignedQa || play) { "Unsigned QA is Play-only" }
+check(play == (System.getenv("PLETHORA_BUILD_PROFILE") == "store")) {
+    "Play requires matching android-play and store settings"
+}
+
+// Check resolved tasks too, including abbreviated and composite Gradle invocations.
+gradle.taskGraph.whenReady {
+    allTasks.filter { it.project == project }.forEach { task ->
+        if (task.name.matches(Regex("(bundle|sign|package).*Release(Bundle)?")) &&
+            (task.name.startsWith("bundle") || task.name.endsWith("Bundle"))) {
+            check(play) { "Release AAB requires android-play. Use assemble for independent APKs." }
+        }
+        if (play && task.name.contains("Debug") && !task.name.contains("Release")) {
+            error("No debug tasks in Play builds: ${task.name}")
+        }
+    }
+}
+
 android {
+    if (play) {
+        sourceSets.getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
+        check(System.getenv("PLETHORA_TAURI") == "1" && tauriProperties.containsKey("tauri.android.versionCode")
+            && tauriProperties.containsKey("tauri.android.versionName")) { "Missing Play build metadata" }
+        check(providers.gradleProperty("plethoraNativeBackEnabled").orNull == "true" &&
+            listOf("plethoraStartupBench", "plethoraStartupTraceStacks").none {
+                providers.gradleProperty(it).orNull?.toBoolean() == true
+            }) { "Play requires native Back and production settings" }
+    }
     compileSdk = 36
     // Pin the NDK version to match what's installed locally
     // (/opt/homebrew/share/android-commandlinetools/ndk/27.2.12479018). Without
@@ -27,7 +56,7 @@ android {
         // enables an internal release/R8 acceptance APK, false is diagnostic rollback.
         val nativeBackOverride = providers.gradleProperty("plethoraNativeBackEnabled")
         buildConfigField("boolean", "NATIVE_BACK_ENABLED", nativeBackOverride.orElse("false").get())
-        manifestPlaceholders["usesCleartextTraffic"] = "false"
+        manifestPlaceholders["usesCleartextTraffic"] = (!play).toString()
         applicationId = "com.plethora.app"
         // Disposable release measurement profile. Never install/seed over the
         // production package; JNI classes keep the original namespace.
@@ -49,7 +78,7 @@ android {
     //    working without any secrets.
     val keystoreProperties = Properties().apply {
         val propFile = file("keystore.properties")
-        if (propFile.exists()) {
+        if (!play && propFile.exists()) {
             propFile.inputStream().use { load(it) }
         }
     }
@@ -68,9 +97,18 @@ android {
         releaseKeyPassword,
     ).all { !it.isNullOrBlank() } && file(releaseKeystorePath).exists()
 
+    if (play && !unsignedQa) {
+        check(hasReleaseCredentials && !releaseKeyAlias.equals("androiddebugkey", true)
+            && file(requireNotNull(releaseKeystorePath)).canonicalFile.name != "debug.keystore") {
+            "Play requires a production upload key, debug signing is forbidden"
+        }
+    }
+
     signingConfigs {
         create("release") {
-            if (hasReleaseCredentials) {
+            if (unsignedQa) {
+                // No credential or debug-key fallback for inspection-only builds.
+            } else if (hasReleaseCredentials) {
                 storeFile = file(releaseKeystorePath)
                 storePassword = releaseKeystorePassword
                 keyAlias = releaseKeyAlias
@@ -107,7 +145,7 @@ android {
         }
         getByName("release") {
             isMinifyEnabled = true
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (unsignedQa) null else signingConfigs.getByName("release")
             proguardFiles(
                 *fileTree(".") { include("**/*.pro") }
                     .plus(getDefaultProguardFile("proguard-android-optimize.txt"))
@@ -138,6 +176,21 @@ dependencies {
 }
 
 apply(from = "tauri.build.gradle.kts")
+
+// Tauri generates plugin dependencies from Cargo metadata even when Rust
+// registration is cfg-gated. Keep these modules out of the Play package.
+if (play) {
+    configurations.getByName("implementation").dependencies.removeAll {
+        it.name in setOf("plethora-playbilling", "tauri-plugin-shell")
+    }
+    configurations.matching { it.name.endsWith("ReleaseRuntimeClasspath") }.configureEach {
+        resolutionStrategy.eachDependency {
+            check(requested.group != "com.android.billingclient") {
+                "Unqualified billing dependency in Play runtime"
+            }
+        }
+    }
+}
 
 // An ordinary release must never silently package the known disabled Back path.
 // Remove this gate only after recording the mandatory physical-device matrix.

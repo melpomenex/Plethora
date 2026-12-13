@@ -257,7 +257,6 @@
 		A3E867AE2480530FA47092C6 /* migrations.rs */ = {isa = PBXFileReference; path = migrations.rs; sourceTree = "<group>"; };
 		A3FD2951BFE270CA19FD200B /* collection.rs */ = {isa = PBXFileReference; path = collection.rs; sourceTree = "<group>"; };
 		A415172D3567FB212BD660A8 /* segmentation.rs */ = {isa = PBXFileReference; path = segmentation.rs; sourceTree = "<group>"; };
-		A452E401CD790D85CB1F6C32 /* anna_archive.rs */ = {isa = PBXFileReference; path = anna_archive.rs; sourceTree = "<group>"; };
 		A54090AF6889E38A936315DC /* tags.rs */ = {isa = PBXFileReference; path = tags.rs; sourceTree = "<group>"; };
 		A9DA8B86A3B376872E4AAF7D /* queue_assembly.rs */ = {isa = PBXFileReference; path = queue_assembly.rs; sourceTree = "<group>"; };
 		ACD24DB6AD73A3C737244902 /* notifications.rs */ = {isa = PBXFileReference; path = notifications.rs; sourceTree = "<group>"; };
@@ -305,7 +304,6 @@
 		D5CE3D94B6F4D9D08EBC7A06 /* flashcard_generator.rs */ = {isa = PBXFileReference; path = flashcard_generator.rs; sourceTree = "<group>"; };
 		D616934DD1CC4D6FC01E6B13 /* auth_store.rs */ = {isa = PBXFileReference; path = auth_store.rs; sourceTree = "<group>"; };
 		D69E717DA272D6F3A999FE9A /* graphical.rs */ = {isa = PBXFileReference; path = graphical.rs; sourceTree = "<group>"; };
-		D7615AEF60682B149180A1FB /* innertube.rs */ = {isa = PBXFileReference; path = innertube.rs; sourceTree = "<group>"; };
 		D792152ED0B69F86C633F6DB /* language_profile_repository.rs */ = {isa = PBXFileReference; path = language_profile_repository.rs; sourceTree = "<group>"; };
 		D79819A1C0ACC51009566C83 /* epub_server.rs */ = {isa = PBXFileReference; path = epub_server.rs; sourceTree = "<group>"; };
 		D7D74E3D28644BB60C3C5AC0 /* adaptive_data.rs */ = {isa = PBXFileReference; path = adaptive_data.rs; sourceTree = "<group>"; };
@@ -693,7 +691,6 @@
 				9E9E820BF45A8098170266DF /* ai.rs */,
 				4E331E1E83B836A4B8EB62A4 /* algorithm.rs */,
 				73523ECD79A79000BBE2230B /* analytics.rs */,
-				A452E401CD790D85CB1F6C32 /* anna_archive.rs */,
 				D363DE1D0765C82F4193D3E4 /* answer_assessment.rs */,
 				63AA7FADC23C113011FEA4F1 /* article_capture.rs */,
 				93382B02BCB815E0E4720CE9 /* audio_editions.rs */,
@@ -959,7 +956,6 @@
 			isa = PBXGroup;
 			children = (
 				B8F5BDB51FC4E596C11D2F55 /* captions.rs */,
-				D7615AEF60682B149180A1FB /* innertube.rs */,
 				1253719754A4164D7DB6B57F /* fixtures */,
 			);
 			path = youtube;

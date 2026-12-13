@@ -10,6 +10,8 @@ import Tauri
 struct SpeechFileArgs: Decodable {
   var path: String?
   var locale: String?
+  var requireOnDevice: Bool?
+  var networkConsent: Bool?
 }
 
 final class AppleSpeechBridge: NSObject {
@@ -55,8 +57,15 @@ final class AppleSpeechBridge: NSObject {
       rejectCoded(invoke, "unsupported_language", "Speech locale not supported")
       return
     }
+    let supportsLocal = recognizer.supportsOnDeviceRecognition
+    let requireLocal = args.requireOnDevice ?? true
+    guard supportsLocal || (!requireLocal && args.networkConsent == true) else {
+      rejectCoded(invoke, "unavailable", "On-device speech recognition required or network disclosure declined")
+      return
+    }
     let url = URL(fileURLWithPath: path)
     let request = SFSpeechURLRecognitionRequest(url: url)
+    request.requiresOnDeviceRecognition = supportsLocal || requireLocal
     request.shouldReportPartialResults = false
     recognizer.recognitionTask(with: request) { result, error in
       if let error {
@@ -86,6 +95,17 @@ final class AppleSpeechBridge: NSObject {
     let args = try invoke.parseArgs(SpeechLiveArgs.self)
     if args.purpose == "composer-dictation" { composer.start(invoke, args); return }
     guard !composer.busy, liveEngine == nil, !legacyStarting else { rejectCoded(invoke, "busy", "Microphone is already owned"); return }
+    let locale = Locale(identifier: args.locale ?? Locale.current.identifier)
+    guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
+      rejectCoded(invoke, "unavailable", "Speech locale unavailable")
+      return
+    }
+    let supportsLocal = recognizer.supportsOnDeviceRecognition
+    let requireLocal = args.requireOnDevice ?? true
+    guard supportsLocal || (!requireLocal && args.networkConsent == true) else {
+      rejectCoded(invoke, "unavailable", "On-device speech recognition required or network disclosure declined")
+      return
+    }
     legacyStarting = true
     SFSpeechRecognizer.requestAuthorization { status in
       guard status == .authorized else {
@@ -95,7 +115,7 @@ final class AppleSpeechBridge: NSObject {
       }
       do {
         self.legacyStarting = false
-        try self.beginLive()
+        try self.beginLive(recognizer: recognizer, requireOnDevice: supportsLocal || requireLocal)
         invoke.resolve(["ok": true])
       } catch {
         rejectCoded(invoke, "inference_failed", error.localizedDescription)
@@ -117,7 +137,7 @@ final class AppleSpeechBridge: NSObject {
     invoke.resolve(["ok": true])
   }
 
-  private func beginLive() throws {
+  private func beginLive(recognizer: SFSpeechRecognizer, requireOnDevice: Bool) throws {
     teardownLive()
     liveSegments = []
     let session = AVAudioSession.sharedInstance()
@@ -126,14 +146,12 @@ final class AppleSpeechBridge: NSObject {
 
     let engine = AVAudioEngine()
     let request = SFSpeechAudioBufferRecognitionRequest()
+    request.requiresOnDeviceRecognition = requireOnDevice
     request.shouldReportPartialResults = true
     let input = engine.inputNode
     let format = input.outputFormat(forBus: 0)
     input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
       request.append(buffer)
-    }
-    guard let recognizer = SFSpeechRecognizer() else {
-      throw NSError(domain: "plethora-apple-intelligence", code: 1)
     }
     liveTask = recognizer.recognitionTask(with: request) { [weak self] result, _ in
       guard let self, let result else { return }
