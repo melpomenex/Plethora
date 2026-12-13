@@ -1,13 +1,11 @@
 ## ADDED Requirements
 
-### Requirement: Document interval modifiers persist and affect scheduling
+### Requirement: Preserve historical interval modifiers for export
+Legacy modifiers SHALL remain exportable and inert under document-interval-modifier.
 
-`update_document` SHALL persist `interval_modifier` in SQLite and journal `"schedule"` sync fields, and scheduling calculations SHALL apply the persisted modifier without silently resetting it to `1.0`.
-
-#### Scenario: Interval modifier persists across reload and lengthens next interval
-- **WHEN** a user sets a document's interval modifier to `1.5` and saves
-- **THEN** reloading the document returns `intervalModifier === 1.5`
-- **AND** rating the document produces a longer interval than with `1.0`
+#### Scenario: Import with a modifier
+- **WHEN** a migrated document has a modifier of 1.5 and a manually chosen date
+- **THEN** the export retains 1.5 and the chosen date stays unchanged
 
 ### Requirement: Parked count matches visible Parked documents
 
@@ -27,7 +25,7 @@ Selecting an item in Schedule View SHALL open that exact entity by its typed ide
 
 ### Requirement: Suspended documents display Unsuspend and are discoverable
 
-Documents with `isDismissed === true` SHALL display a `Suspended` indicator, offer `Unsuspend` in context menus and bulk actions, and be discoverable via a `Suspended` Library filter.
+Documents with dedicated suspension or legacy suspended-as-dismissed state SHALL display a `Suspended` indicator, offer `Unsuspend` in context menus and bulk actions, and be discoverable via a `Suspended` Library filter. Legacy Unsuspend clears only legacy dismissal. Dedicated Unsuspend SHALL preserve any independent dismissal.
 
 #### Scenario: Suspended document shows Unsuspend action and badge
 - **WHEN** a document is suspended

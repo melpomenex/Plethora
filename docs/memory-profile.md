@@ -510,7 +510,7 @@ fallback that holds a whole-file JS copy, `localMediaSource.ts:260-263`);
 `LocalVideoPlayer` binds `<video src>` (`LocalVideoPlayer.tsx:1170-1194`) and
 never reads bytes itself. The `<video>` element handles range streaming.
 
-**Transcripts — text, not binary.** YouTube transcripts come via IPC or HTTP
+**Transcripts — text, not binary.** YouTube transcripts come from local storage or IPC
 as JSON segments (`src/api/youtube.ts:290-312`,
 `src/lib/transcript/sourceChain.ts:173-199`); doc transcripts via
 `getTranscript`/`saveTranscript` IPC (`src/api/transcription.ts:89-106`) and

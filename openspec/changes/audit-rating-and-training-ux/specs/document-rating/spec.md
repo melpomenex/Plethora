@@ -1,23 +1,12 @@
 ## MODIFIED Requirements
 
 ### Requirement: Document Review and Navigation
-The system SHALL support rating documents during reading, which triggers rescheduling and navigation. The rating interface SHALL be fully accessible and usable on both desktop and mobile viewport sizes, including visible interval previews on all screen sizes.
+Whole documents SHALL offer ungraded continuation controls in all origins. Queue origin SHALL control advancement only.
 
 #### Scenario: User rates a document after reading
-- **Given** the user is viewing a document in the "Document" view mode
-- **When** the user selects a rating (Again, Hard, Good, Easy) via the `HoverRatingControls` or keyboard shortcuts
-- **Then** the application should submit the rating to the backend with the time spent
-- **And** the backend should reschedule the document using FSRS
-- **And** the application should automatically navigate to the next document in the queue
+- **WHEN** the user selects Continue later from a document in a queue
+- **THEN** save the checkpoint and effective date and advance once on success without grade, haptic grade signal or recall call
 
-#### Scenario: Interval preview visible on mobile
-- **Given** the user is viewing the rating buttons on a mobile/narrow viewport
-- **When** preview intervals are available
-- **Then** the next-review interval text SHALL be visible on each rating button (not hidden behind a `md:block` breakpoint)
-- **And** the interval text SHALL be legible at the smaller button size
-
-#### Scenario: Keyboard navigation and focus ordering
-- **Given** the user is navigating the rating buttons via keyboard
-- **When** the user tabs through or uses number keys (1–4)
-- **Then** the focused button SHALL display a visible focus ring
-- **And** the tab order SHALL follow the logical rating order (Again → Hard → Good → Easy)
+#### Scenario: Accessible controls on a narrow viewport
+- **WHEN** a reader navigates with the keyboard or by touch
+- **THEN** show the effective availability date, logical focus order and a visible focus ring and ignore numeric grading keys

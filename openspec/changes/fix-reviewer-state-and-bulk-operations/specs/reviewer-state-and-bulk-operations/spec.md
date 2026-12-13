@@ -12,7 +12,7 @@ The system SHALL delete only the selected flashcard IDs transactionally, unlink 
 
 ### Requirement: Completed Scroll Mode items leave the active Reading Queue
 
-When a user completes a review item (flashcard rating, extract review, or document rating) in Scroll Mode, the system SHALL synchronize `useQueueStore` so the completed item no longer persists in the Reading Queue if its next due date is outside the active queue window.
+When a user completes a review item (flashcard rating, extract review, or committed reading decision) in Scroll Mode, the system SHALL synchronize `useQueueStore` so the completed item no longer persists in the Reading Queue if its next due date is outside the active queue window.
 
 #### Scenario: Rating a flashcard in Scroll Mode removes it from Reading Queue
 - **WHEN** the user rates a due flashcard in Scroll Mode such that its next due date moves into the future

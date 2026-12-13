@@ -16,10 +16,10 @@ A video extract SHALL persist first/last seen timestamps separately from its rev
 - **THEN** the older row remains Reviewed and the failed new row does not acquire a fabricated seen/review event
 
 ### Requirement: Extracts can be rated independently from ordinary views and review sessions
-Ordinary extract views and dedicated extract review sessions SHALL expose Again, Hard, Good, and Easy for the selected extract, including never-rated extracts. Extract grades SHALL update only that extract's history/schedule, and parent-document grades SHALL NOT grade or reschedule its extracts. New extracts SHALL be reachable under existing new-item budgets.
+Ordinary extract views and dedicated extract review sessions SHALL expose Again, Hard, Good, and Easy for the selected extract, including never-rated extracts. Extract grades SHALL update only that extract's history/schedule, and parent-document reading actions SHALL NOT grade or reschedule its extracts. New extracts SHALL be reachable under existing new-item budgets.
 
 #### Scenario: Parent and child independence
-- **WHEN** the user grades a parent document then separately grades one extract
+- **WHEN** the user defers a parent document then separately grades one extract
 - **THEN** each operation changes only its own scheduling history and the other remains unchanged
 
 ### Requirement: One rating intent commits one event and advances once

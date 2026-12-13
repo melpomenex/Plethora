@@ -1,7 +1,7 @@
 # document-rating Specification
 
 ## Purpose
-TBD - created by archiving change review-document-reading. Update Purpose after archive.
+Defines how readers conclude a document session, how scheduling and activity are recorded, and which rating controls and previews apply to graded reviews.
 
 ## Requirements
 

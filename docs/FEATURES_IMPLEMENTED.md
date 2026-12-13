@@ -151,7 +151,6 @@ Complete list of Incrementum features and their implementation status.
 | Backup & Restore | ✅ Implemented | Full database backup |
 | Auto-Backup | ✅ Implemented | Scheduled automatic backups (Daily/Weekly/Monthly/Interval) |
 | Kindle Clippings Import | ✅ Implemented | Import highlights from Kindle |
-| Anna's Archive / LibGen Search | ✅ Implemented | Search and import from book sources |
 
 ---
 
