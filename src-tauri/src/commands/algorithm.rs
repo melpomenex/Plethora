@@ -262,6 +262,19 @@ pub async fn rate_document(
     request: DocumentRatingRequest,
     repo: State<'_, Repository>,
 ) -> Result<DocumentRatingResponse> {
+    let migrated: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM reading_projection WHERE document = ?1 AND deleted = 0)",
+    )
+    .bind(&request.document_id)
+    .fetch_one(repo.pool())
+    .await?;
+    if migrated {
+        return Err(crate::error::PlethoraError::InvalidInput(
+            "Document rating is retired for migrated documents; use reading continuation actions."
+                .into(),
+        ));
+    }
+
     let document = repo
         .get_document(&request.document_id)
         .await?
@@ -377,6 +390,19 @@ pub async fn rate_document_engaging(
     preferences: Option<EngagementPreferences>,
     repo: State<'_, Repository>,
 ) -> Result<DocumentRatingResponse> {
+    let migrated: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM reading_projection WHERE document = ?1 AND deleted = 0)",
+    )
+    .bind(&request.document_id)
+    .fetch_one(repo.pool())
+    .await?;
+    if migrated {
+        return Err(crate::error::PlethoraError::InvalidInput(
+            "Document rating is retired for migrated documents; use reading continuation actions."
+                .into(),
+        ));
+    }
+
     let document = repo
         .get_document(&request.document_id)
         .await?

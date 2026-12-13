@@ -1,7 +1,10 @@
 //! Tauri commands
 
+#[cfg(plethora_cli)]
 pub mod antigravity;
+#[cfg(plethora_cli)]
 pub mod chatgpt_plan;
+#[cfg(plethora_cli)]
 pub mod copilot_plan;
 
 pub mod ai;
@@ -11,7 +14,6 @@ pub mod ai_learning;
 pub mod ai_provenance;
 pub mod algorithm;
 pub mod analytics;
-pub mod anna_archive;
 pub mod answer_assessment;
 pub mod article_capture;
 pub mod assessment_blueprints;
@@ -57,6 +59,7 @@ pub mod legacy_import;
 #[cfg(target_os = "linux")]
 pub mod linux_dictation;
 pub mod llm;
+#[cfg(any(plethora_local_mcp, plethora_remote_mcp))]
 pub mod mcp;
 pub mod memory_scenario;
 pub mod multipart_audiobook;
@@ -73,6 +76,7 @@ pub mod podcast;
 pub mod podcast_ad;
 pub mod position;
 pub mod queue;
+pub mod reading_continuation;
 pub mod queue_bulk;
 pub mod queue_daqe;
 pub mod queue_daqe_decision;
@@ -116,7 +120,6 @@ pub use ai_learning::*;
 pub use ai_provenance::*;
 pub use algorithm::*;
 pub use analytics::*;
-pub use anna_archive::*;
 pub use answer_assessment::*;
 pub use article_capture::*;
 pub use assessment_blueprints::*;
@@ -151,6 +154,7 @@ pub use learning_evidence::*;
 pub use learning_goals::*;
 pub use learning_item::*;
 pub use legacy_import::*;
+#[cfg(any(plethora_local_mcp, plethora_remote_mcp))]
 pub use mcp::*;
 pub use neural_queue::*;
 pub use notifications::*;

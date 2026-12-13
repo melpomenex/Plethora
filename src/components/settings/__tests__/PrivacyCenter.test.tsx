@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { PrivacyCenter } from "../PrivacyCenter";
 import { getAllDisclosures } from "../../../lib/privacy/disclosureRegistry";
 import {
-  acknowledgeCloudAiDisclosure,
+  ensureCloudAiDisclosure,
   resetCloudAiDisclosure,
 } from "../../../lib/privacy/cloudAiDisclosure";
 
@@ -22,18 +22,20 @@ describe("PrivacyCenter (Change C §4.1)", () => {
     expect(screen.getByTestId("privacy-center")).toBeTruthy();
   });
 
-  it("reflects and resets the cloud-AI disclosure acknowledgment", () => {
-    acknowledgeCloudAiDisclosure("byo-key");
+  it("reflects and resets the cloud-AI disclosure acknowledgment", async () => {
+    await ensureCloudAiDisclosure({ featureClass: "ai_actions", provider: "openai" }, async () => true);
     const { unmount } = render(<PrivacyCenter />);
     expect(
-      screen.getByText(/Acknowledged for the "bring-your-own-key" provider class/)
+      screen.getByText(/Cloud permissions are saved for specific recipients, purposes and data categories on this device/)
     ).toBeTruthy();
     unmount();
 
     localStorage.clear();
     resetCloudAiDisclosure();
     render(<PrivacyCenter />);
-    expect(screen.getByText(/Not shown yet/)).toBeTruthy();
+    expect(
+      screen.getByText(/Reset — ask me again before cloud AI use/)
+    ).toBeTruthy();
   });
 
   it("marks non-deletable egress disclosures with a rationale note", () => {

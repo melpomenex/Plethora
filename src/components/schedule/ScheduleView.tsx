@@ -1,3 +1,4 @@
+import { dismissDocument } from "../../api/documents";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useI18n } from "../../lib/i18n";
 import { parseScheduleDate } from "../../lib/scheduleUtils";
@@ -279,7 +280,7 @@ export function ScheduleView({
   const handleDismiss = useCallback(
     async (itemId: string) => {
       try {
-        await bulkDeleteItems([itemId]);
+        await dismissDocument(itemId, true);
         toast.success(t("schedule.itemDismissed"));
         await reconcileAfterMutation();
       } catch {

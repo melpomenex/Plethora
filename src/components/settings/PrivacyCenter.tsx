@@ -170,8 +170,8 @@ export function PrivacyCenter() {
         </div>
         <p className="text-sm text-muted-foreground">
           {ackClass
-            ? `Acknowledged for the "${ackClass === "plethora-hosted" ? "Plethora-hosted" : "bring-your-own-key"}" provider class. Switching provider class will re-show it once.`
-            : "Not shown yet — it will appear the first time you use a cloud AI feature."}
+            ? "Cloud permissions are saved for specific recipients, purposes and data categories on this device. Reset them to revoke access."
+            : "Plethora will ask before sending data to a new cloud AI recipient."}
         </p>
         <button
           onClick={() => {

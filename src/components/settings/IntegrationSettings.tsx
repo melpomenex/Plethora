@@ -5,7 +5,6 @@ import {
   BookOpen,
   Brain,
   Check,
-  Cookie,
   Download,
   FolderOpen,
   Globe,
@@ -22,9 +21,7 @@ import {
   Upload,
   WarningCircle,
   X,
-  YoutubeLogo,
 } from "@phosphor-icons/react";
-import { useSettingsStore } from "../../stores/settingsStore";
 import { SponsorBlockSettingsPanel } from "./SponsorBlockSettings";
 import { NumericInput } from "../common";
 import { YouTubePlaylistManager } from "../media/YouTubePlaylistManager";
@@ -48,16 +45,7 @@ import {
   type ObsidianConfig,
   type AnkiConfig,
 } from "../../api/integrations";
-import { openFolderPicker, openFilePicker, isTauri, invokeCommand } from "../../lib/tauri";
-import {
-  getStoredYouTubeCookies,
-  storeYouTubeCookies,
-  clearYouTubeCookies,
-  parseCookiesFromString,
-  testYouTubeCookies,
-  validateYouTubeCookies,
-  type YouTubeCookie,
-} from "../../utils/youtubeCookies";
+import { openFolderPicker, isTauri } from "../../lib/tauri";
 import { useI18n } from "../../lib/i18n";
 import { SettingsSearchTarget } from "./search/SettingsSearchNavigation";
 import { useToast } from "../common/Toast";
@@ -75,8 +63,6 @@ type IntegrationType =
   | "extension"
   | "notebooklm"
   | "youtube"
-  | "youtube-cookies"
-  | "youtube-transcript"
   | "sponsorblock"
   | "api-tokens"
   | "health";
@@ -93,17 +79,6 @@ export function IntegrationSettings() {
   // capability registry; visibility only — no logic changes.
   const extensionServerAvailable = usePlatformCapability("browser_extension_server").available;
   const notebooklmAvailable = usePlatformCapability("notebooklm_cli").available;
-
-  const { settings: globalSettings, updateSettings } = useSettingsStore();
-
-  const handleUpdateTranscriptSettings = (updates: Partial<{ transcriptServerUrl: string; transcriptServerApiKey: string; transcriptOnDeviceEnabled: boolean }>) => {
-    updateSettings({
-      youtube: {
-        ...globalSettings.youtube,
-        ...updates,
-      }
-    });
-  };
 
   const modal = useModal();
 
@@ -130,114 +105,12 @@ export function IntegrationSettings() {
     connections: number;
   }>({ running: false, port: 8766, connections: 0 });
 
-  // YouTube Cookies state
-  const [youtubeCookies, setYoutubeCookies] = useState<YouTubeCookie[]>([]);
-  const [cookieInput, setCookieInput] = useState("");
-  const [cookieFilePath, setCookieFilePath] = useState<string>(() => {
-    return localStorage.getItem("plethora_youtube_cookie_file") || "";
-  });
-  const [cookieTestStatus, setCookieTestStatus] = useState<{
-    status: "idle" | "testing" | "success" | "error";
-    message: string;
-  }>({ status: "idle", message: "" });
-  const [showCookieInput, setShowCookieInput] = useState(false);
-
-  const handleCookieFilePathChange = async (path: string) => {
-    setCookieFilePath(path);
-    try {
-      localStorage.setItem("plethora_youtube_cookie_file", path);
-      if (isTauri()) {
-        await invokeCommand("set_youtube_cookies_path", { path: path ? path.trim() : null });
-      }
-    } catch (e) {
-      console.error("Failed to persist custom cookies path:", e);
-    }
-  };
-
   // Operation status
   const [isOperating, setIsOperating] = useState(false);
   const [operationResult, setOperationResult] = useState<{
     success: boolean;
     message: string;
   } | null>(null);
-
-  // Transcript Diagnostics State & Actions
-  const [testResult, setTestResult] = useState<{
-    testing: boolean;
-    onDevice?: { available: boolean; platform: string };
-    vps?: { online: boolean; statusText: string; workersAvailable?: number; workers?: Record<string, string>; cacheSize?: number };
-    lastDiagnostic?: any;
-  } | null>(null);
-
-  const runTranscriptDiagnostics = async () => {
-    setTestResult((prev) => ({ ...prev, testing: true }));
-    const result: typeof testResult = { testing: true };
-
-    if (isTauri()) {
-      try {
-        const { invokeCommand } = await import("../../lib/tauri");
-        const onDevice = await invokeCommand<any>("on_device_transcript_available");
-        result.onDevice = {
-          available: onDevice.available,
-          platform: onDevice.platform,
-        };
-      } catch {
-        result.onDevice = { available: false, platform: "unknown" };
-      }
-    } else {
-      result.onDevice = { available: false, platform: "web" };
-    }
-
-    const vpsUrl = globalSettings.youtube?.transcriptServerUrl;
-    const vpsKey = globalSettings.youtube?.transcriptServerApiKey;
-    if (vpsUrl) {
-      try {
-        const base = vpsUrl.replace(/\/api\/?$/, "").replace(/\/+$/, "");
-        const headers: Record<string, string> = {};
-        if (vpsKey) headers["X-API-Key"] = vpsKey;
-
-        const res = await fetch(`${base}/health`, { headers });
-        if (res.ok) {
-          const healthData = await res.json();
-          result.vps = {
-            online: true,
-            statusText: t("i18nAudit.ui.connected-successfully.a8defc9c"),
-            workersAvailable: healthData.workers_available,
-            workers: healthData.workers,
-            cacheSize: healthData.cache_size,
-          };
-        } else {
-          result.vps = {
-            online: false,
-            statusText: `Server returned HTTP ${res.status}`,
-          };
-        }
-      } catch (e: any) {
-        result.vps = {
-          online: false,
-          statusText: e.message || "Failed to reach server",
-        };
-      }
-    }
-
-    try {
-      const { getLastDiagnostic } = await import("../../lib/transcript/sourceChain");
-      result.lastDiagnostic = getLastDiagnostic();
-    } catch {}
-
-    setTestResult({ ...result, testing: false });
-  };
-
-  useEffect(() => {
-    if (activeTab === "youtube-transcript") {
-      import("../../lib/transcript/sourceChain").then(({ getLastDiagnostic }) => {
-        const last = getLastDiagnostic();
-        if (last) {
-          setTestResult((prev) => ({ ...prev, testing: false, lastDiagnostic: last }));
-        }
-      });
-    }
-  }, [activeTab]);
 
   useEffect(() => {
     const loaded = getIntegrationSettings();
@@ -276,20 +149,6 @@ export function IntegrationSettings() {
     loadExtensionStatus();
     const interval = setInterval(loadExtensionStatus, 5000);
     return () => clearInterval(interval);
-  }, []);
-
-  useEffect(() => {
-    setYoutubeCookies(getStoredYouTubeCookies());
-    if (isTauri()) {
-      invokeCommand<string | null>("get_youtube_cookies_path")
-        .then((path) => {
-          if (path) {
-            setCookieFilePath(path);
-            localStorage.setItem("plethora_youtube_cookie_file", path);
-          }
-        })
-        .catch(() => {});
-    }
   }, []);
 
   const loadExtensionStatus = async () => {
@@ -389,72 +248,6 @@ export function IntegrationSettings() {
     }
   };
 
-  // YouTube Cookies handlers
-  const handleSaveCookies = () => {
-    if (!cookieInput.trim()) {
-      showResult(false, t("integrations.pleaseEnterCookies"));
-      return;
-    }
-
-    try {
-      const parsed = parseCookiesFromString(cookieInput);
-      if (parsed.length === 0) {
-        showResult(false, t("integrations.noValidCookiesFound"));
-        return;
-      }
-
-      const validation = validateYouTubeCookies(parsed);
-      storeYouTubeCookies(parsed);
-      setYoutubeCookies(parsed);
-      setCookieInput("");
-      setShowCookieInput(false);
-
-      if (validation.valid) {
-        showResult(
-          true,
-          `Saved ${parsed.length} cookies. ${validation.hasAuth ? "Authentication cookies detected!" : ""}`
-        );
-      } else {
-        showResult(
-          true,
-          `Saved ${parsed.length} cookies. Warning: Missing recommended cookies: ${validation.missing.join(", ")}`
-        );
-      }
-    } catch (error) {
-      showResult(false, error instanceof Error ? error.message : t("integrations.failedParseCookies"));
-    }
-  };
-
-  const handleTestCookies = async () => {
-    if (youtubeCookies.length === 0) {
-      showResult(false, t("integrations.noCookiesToTest"));
-      return;
-    }
-
-    setCookieTestStatus({ status: "testing", message: t("integrations.testingCookies") });
-
-    const result = await testYouTubeCookies(youtubeCookies);
-
-    if (result.success) {
-      setCookieTestStatus({ status: "success", message: result.message });
-      showResult(true, result.message);
-    } else {
-      setCookieTestStatus({ status: "error", message: result.message });
-      showResult(false, result.message);
-    }
-
-    setTimeout(() => {
-      setCookieTestStatus({ status: "idle", message: "" });
-    }, 5000);
-  };
-
-  const handleClearCookies = () => {
-    clearYouTubeCookies();
-    setYoutubeCookies([]);
-    setCookieTestStatus({ status: "idle", message: "" });
-    showResult(true, t("integrations.cookiesCleared"));
-  };
-
   const showResult = (success: boolean, message: string) => {
     setOperationResult({ success, message });
     setTimeout(() => setOperationResult(null), 3000);
@@ -483,8 +276,6 @@ export function IntegrationSettings() {
       id: "media",
       items: [
         { id: "youtube", label: t("integrations.youtubePlaylists"), icon: Queue },
-        { id: "youtube-cookies", label: t("integrations.youtubeCookies"), icon: Cookie },
-        { id: "youtube-transcript", label: t("integrations.youtubeTranscript"), icon: YoutubeLogo },
         { id: "sponsorblock", label: t("integrations.sponsorBlock"), icon: Scissors },
       ],
     },
@@ -555,8 +346,6 @@ export function IntegrationSettings() {
         <SettingsSearchTarget id="integrations.reveal.anki" reveal={() => setActiveTab("anki")} />
         <SettingsSearchTarget id="integrations.reveal.extension" reveal={() => setActiveTab("extension")} />
         <SettingsSearchTarget id="integrations.reveal.youtube" reveal={() => setActiveTab("youtube")} />
-        <SettingsSearchTarget id="integrations.reveal.youtube-cookies" reveal={() => setActiveTab("youtube-cookies")} />
-        <SettingsSearchTarget id="integrations.reveal.youtube-transcript" reveal={() => setActiveTab("youtube-transcript")} />
         <SettingsSearchTarget id="integrations.reveal.notebooklm" reveal={() => setActiveTab("notebooklm")} />
         <SettingsSearchTarget id="integrations.reveal.api-tokens" reveal={() => setActiveTab("api-tokens")} />
       </div>
@@ -1098,372 +887,6 @@ export function IntegrationSettings() {
         <SettingsSearchTarget id="integrations.notebooklm" label={t("integrations.notebooklm")}>
           <NotebookLMWorkspace />
         </SettingsSearchTarget>
-      )}
-
-      {/* YouTube Cookies Settings */}
-      {activeTab === "youtube-cookies" && (
-        <div className="space-y-4">
-          <div className="bg-card border border-border rounded-lg p-6">
-            <div className="flex items-center gap-3 mb-4">
-              <Cookie className="w-5 h-5 text-red-500" />
-              <SettingsSearchTarget id="integrations.youtubeCookies" label={t("integrations.youtubeAuthCookies")}>
-<h3 className="text-lg font-semibold text-foreground">{t("integrations.youtubeAuthCookies")}</h3>
-              </SettingsSearchTarget>
-              {youtubeCookies.length > 0 && (
-                <span className="ml-auto px-2 py-1 bg-green-500/20 text-green-500 text-xs rounded-full flex items-center gap-1">
-                  <Check className="w-3 h-3" />
-                  {t("integrations.cookiesCount", { count: youtubeCookies.length })}
-                </span>
-              )}
-            </div>
-
-            <div className="space-y-4">
-              {/* Info banner */}
-              <div className="p-4 bg-muted/30 rounded-lg flex gap-3">
-                <Info className="w-5 h-5 text-blue-500 flex-shrink-0 mt-0.5" />
-                <div className="text-sm text-muted-foreground">
-                  <p className="font-medium text-foreground mb-1">{t("integrations.whyUploadCookies")}</p>
-                  <p>
-                    {t("integrations.whyUploadCookiesDesc")}
-                  </p>
-                </div>
-              </div>
-
-              {/* Cookie status */}
-              {youtubeCookies.length > 0 ? (
-                <div className="p-4 bg-muted/30 rounded-lg">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm font-medium text-foreground">{t("integrations.cookiesStored")}</span>
-                    <span className="text-sm text-green-500">{t("integrations.cookiesCount", { count: youtubeCookies.length })}</span>
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={handleTestCookies}
-                      disabled={cookieTestStatus.status === "testing"}
-                      className="flex-1 px-3 py-2 bg-secondary text-secondary-foreground rounded-lg hover:opacity-90 disabled:opacity-50 flex items-center justify-center gap-2 text-sm"
-                    >
-                      <ArrowsClockwise className={`w-4 h-4 ${cookieTestStatus.status === "testing" ? "animate-spin" : ""}`} />
-                      {cookieTestStatus.status === "testing" ? t("integrations.testingCookies") : t("integrations.testCookies")}
-                    </button>
-                    <button
-                      onClick={handleClearCookies}
-                      className="px-3 py-2 bg-destructive/20 text-destructive rounded-lg hover:opacity-90 flex items-center justify-center gap-2 text-sm"
-                    >
-                      <Trash className="w-4 h-4" />
-                      {t("common.clear")}
-                    </button>
-                  </div>
-                  {cookieTestStatus.status !== "idle" && (
-                    <div className={`mt-2 text-sm flex items-center gap-2 ${
-                      cookieTestStatus.status === "success" ? "text-green-500" :
-                      cookieTestStatus.status === "error" ? "text-destructive" :
-                      "text-muted-foreground"
-                    }`}>
-                      {cookieTestStatus.status === "success" && <Check className="w-4 h-4" />}
-                      {cookieTestStatus.status === "error" && <X className="w-4 h-4" />}
-                      {cookieTestStatus.message}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="p-4 bg-muted/30 rounded-lg">
-                  <div className="flex items-center gap-2 text-muted-foreground">
-                    <WarningCircle className="w-4 h-4" />
-                    <span className="text-sm">{t("integrations.noCookiesStored")}</span>
-                  </div>
-                </div>
-              )}
-
-              {/* Cookie input area */}
-              {!showCookieInput ? (
-                <button
-                  onClick={() => setShowCookieInput(true)}
-                  className="w-full px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:opacity-90 flex items-center justify-center gap-2"
-                >
-                  <Upload className="w-4 h-4" />
-                  {t("integrations.uploadCookies")}
-                </button>
-              ) : (
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-sm font-medium text-foreground mb-2">
-                      {t("integrations.pasteYoutubeCookies")}
-                    </label>
-                    <textarea
-                      value={cookieInput}
-                      onChange={(e) => setCookieInput(e.target.value)}
-                      placeholder='[{"name": "VISITOR_INFO1_LIVE", "value": "...", "domain": ".youtube.com"}, ...]'
-                      rows={6}
-                      className="w-full px-3 py-2 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary text-sm font-mono"
-                    />
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={handleSaveCookies}
-                      className="flex-1 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:opacity-90"
-                    >
-                      {t("integrations.saveCookies")}
-                    </button>
-                    <button
-                      onClick={() => {
-                        setShowCookieInput(false);
-                        setCookieInput("");
-                      }}
-                      className="px-4 py-2 bg-secondary text-secondary-foreground rounded-lg hover:opacity-90"
-                    >
-                      {t("common.cancel")}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Custom Cookies File Path */}
-              <SettingsSearchTarget id="setting-youtube-cookie-file" label={t("integrations.youtubeCookieFile")}>
-                <div className="p-4 bg-muted/30 rounded-lg space-y-2">
-                  <label className="block text-sm font-medium text-foreground">
-                    {t("integrations.youtubeCookieFile")}
-                  </label>
-                  <p className="text-xs text-muted-foreground">
-                    {t("integrations.youtubeCookieFileDesc")}
-                  </p>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={cookieFilePath}
-                      onChange={(e) => handleCookieFilePathChange(e.target.value)}
-                      placeholder="/path/to/cookies.txt"
-                      aria-label={t("integrations.youtubeCookieFilePath")}
-                      className="flex-1 px-3 py-1.5 bg-background border border-border rounded-lg text-sm font-mono text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-                    />
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          const file = await openFilePicker({
-                            title: t("integrations.selectCookieFile"),
-                            filters: [{ name: t("integrations.cookieFileFilter"), extensions: ["txt"] }],
-                          });
-                          if (file && typeof file === "string") {
-                            handleCookieFilePathChange(file);
-                          }
-                        } catch (err) {
-                          console.error("Failed to select cookies file:", err);
-                        }
-                      }}
-                      className="px-3 py-1.5 bg-secondary text-secondary-foreground rounded-lg hover:opacity-90 flex items-center gap-1.5 text-xs font-medium"
-                    >
-                      <FolderOpen className="w-3.5 h-3.5" />
-                      {t("common.browse")}
-                    </button>
-                  </div>
-                </div>
-              </SettingsSearchTarget>
-
-              {/* Instructions */}
-              <div className="p-4 bg-muted/30 rounded-lg">
-                <p className="text-sm font-medium text-foreground mb-2">{t("integrations.howToGetCookies")}</p>
-                <ol className="text-sm text-muted-foreground space-y-1 list-decimal list-inside">
-                  <li>{t("integrations.cookieInstruction1")}</li>
-                  <li>{t("integrations.cookieInstruction2")}</li>
-                  <li>{t("integrations.cookieInstruction3")}</li>
-                  <li>{t("integrations.cookieInstruction4")}</li>
-                </ol>
-                <p className="text-xs text-muted-foreground mt-3">
-                  {t("integrations.cookieImportantNote")}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {activeTab === "youtube-transcript" && (
-        <div className="bg-card text-card-foreground border border-border rounded-xl p-6 shadow-sm">
-          <div className="space-y-6">
-            <div>
-              <SettingsSearchTarget id="integrations.youtubeTranscripts" label={t("integrations.youtubeTranscripts")}>
-<h3 className="text-lg font-semibold text-foreground">{t("integrations.youtubeTranscripts")}</h3>
-              </SettingsSearchTarget>
-              <p className="text-sm text-muted-foreground mt-1">
-                {t("integrations.youtubeTranscriptsDesc")}
-              </p>
-            </div>
-
-            {/* Toggle Row */}
-            <div className="flex items-center justify-between p-4 border border-border rounded-xl bg-background/50">
-              <div className="space-y-0.5 max-w-[80%]">
-                <span className="block text-sm font-medium text-foreground">
-                  {t("integrations.onDeviceFetching")}
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  {t("integrations.onDeviceFetchingDesc")}
-                </span>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="sr-only peer"
-                  checked={globalSettings.youtube?.transcriptOnDeviceEnabled ?? true}
-                  onChange={(e) => handleUpdateTranscriptSettings({ transcriptOnDeviceEnabled: e.target.checked })}
-                />
-                <div className="w-11 h-6 bg-muted peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
-              </label>
-            </div>
-
-            <div className="border-t border-border pt-4">
-              <h4 className="text-sm font-medium text-foreground mb-3">{t("integrations.selfHostedSettings")}</h4>
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-xs font-medium text-foreground mb-2">
-                    {t("i18nAudit.ui.server-endpoint-base-url.7a8ce94a")}</label>
-                  <input
-                    type="url"
-                    value={globalSettings.youtube?.transcriptServerUrl || ""}
-                    onChange={(e) => handleUpdateTranscriptSettings({ transcriptServerUrl: e.target.value })}
-                    placeholder="https://transcripts.yourdomain.com"
-                    className="w-full px-3 py-2 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary text-sm"
-                  />
-                  <p className="text-xs text-muted-foreground mt-1">
-                    {t("i18nAudit.ui.the-api-endpoint-resolves-to.64da9251", { var0: "{Server URL}/api/youtube/transcript" })}
-                  </p>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-foreground mb-2">
-                    {t("i18nAudit.ui.server-api-key.bb659c43")}</label>
-                  <input
-                    type="password"
-                    value={globalSettings.youtube?.transcriptServerApiKey || ""}
-                    onChange={(e) => handleUpdateTranscriptSettings({ transcriptServerApiKey: e.target.value })}
-                    placeholder={t("i18nAudit.ui.enter-your-transcript-server.d166b14a")}
-                    className="w-full px-3 py-2 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary text-sm font-mono"
-                  />
-                  <p className="text-xs text-muted-foreground mt-1">
-                    {t("i18nAudit.ui.required-when-your-self-host.523b081e", { var0: "TRANSCRIPT_API_KEY" })}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Diagnostics Panel */}
-            <div className="border-t border-border pt-4">
-              <div className="flex items-center justify-between mb-4">
-                <h4 className="text-sm font-medium text-foreground">{t("integrations.diagnostics")}</h4>
-                <button
-                  type="button"
-                  disabled={testResult?.testing}
-                  onClick={runTranscriptDiagnostics}
-                  className="px-3 py-1.5 bg-primary text-primary-foreground text-xs font-medium rounded-lg hover:bg-primary/95 focus:outline-none disabled:opacity-50 flex items-center gap-1.5 transition-colors"
-                >
-                  <ArrowsClockwise className={`w-3.5 h-3.5 ${testResult?.testing ? "animate-spin" : ""}`} />
-                  {testResult?.testing ? t("integrations.testing") : t("integrations.testConnectivity")}
-                </button>
-              </div>
-
-              {testResult && (
-                <div className="space-y-4">
-                  {/* On-device capability status */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="p-3 border border-border rounded-xl bg-background/30 flex flex-col gap-1">
-                      <span className="text-xs font-medium text-muted-foreground">{t("integrations.onDeviceSupport")}</span>
-                      {testResult.onDevice ? (
-                        <div className="flex items-center gap-1.5 mt-1">
-                          <span className={`w-2 h-2 rounded-full ${testResult.onDevice.available ? "bg-emerald-500" : "bg-amber-500"}`} />
-                          <span className="text-sm font-semibold text-foreground">
-                            {testResult.onDevice.available
-                              ? t("i18nAudit.ui.available-var0.6730cc42", {var0: testResult.onDevice.platform})
-                              : t("i18nAudit.ui.not-supported-on-web.30fa4eb5")}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-sm text-foreground">-</span>
-                      )}
-                    </div>
-
-                    {/* VPS status */}
-                    {globalSettings.youtube?.transcriptServerUrl && (
-                      <div className="p-3 border border-border rounded-xl bg-background/30 flex flex-col gap-1">
-                        <span className="text-xs font-medium text-muted-foreground">{t("integrations.selfHostedServer")}</span>
-                        {testResult.vps ? (
-                          <div>
-                            <div className="flex items-center gap-1.5 mt-1">
-                              <span className={`w-2 h-2 rounded-full ${testResult.vps.online ? "bg-emerald-500" : "bg-red-500"}`} />
-                              <span className="text-sm font-semibold text-foreground">
-                                {testResult.vps.online ? t("i18nAudit.ui.online.6df144ed") : t("i18nAudit.ui.offline.90ec47a6")}
-                              </span>
-                            </div>
-                            <span className="text-xs text-muted-foreground mt-1 block">
-                              {testResult.vps.statusText}
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-sm text-foreground">-</span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* VPS details if online */}
-                  {testResult.vps?.online && (
-                    <div className="p-4 border border-border rounded-xl bg-background/20 space-y-2.5">
-                      <div className="flex justify-between text-xs border-b border-border/50 pb-1.5">
-                        <span className="text-muted-foreground">{t("integrations.cachedTranscripts")}</span>
-                        <span className="font-semibold text-foreground">{testResult.vps.cacheSize ?? 0}</span>
-                      </div>
-                      <div className="flex justify-between text-xs border-b border-border/50 pb-1.5">
-                        <span className="text-muted-foreground">{t("integrations.activeWorkers")}</span>
-                        <span className="font-semibold text-foreground">{testResult.vps.workersAvailable ?? 0}</span>
-                      </div>
-                      {testResult.vps.workers && Object.keys(testResult.vps.workers).length > 0 && (
-                        <div className="space-y-1 mt-2">
-                          <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground block">{t("i18nAudit.ui.registered-workers.1a3e19aa")}</span>
-                          {Object.entries(testResult.vps.workers).map(([wid, lastPoll]) => (
-                            <div key={wid} className="flex justify-between text-xs font-mono bg-background/40 p-1.5 rounded border border-border/30">
-                              <span className="text-foreground">{wid}</span>
-                              <span className="text-muted-foreground text-[10px]">{new Date(lastPoll).toLocaleTimeString()}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Last resolution diagnostic */}
-                  {testResult.lastDiagnostic && (
-                    <div className="p-4 border border-border/80 rounded-xl bg-background/10 space-y-2.5">
-                      <span className="text-xs font-semibold text-foreground block">{t("i18nAudit.ui.last-transcript-request-deta.fc4de1d5")}</span>
-                      <div className="grid grid-cols-2 gap-2 text-xs">
-                        <div className="flex flex-col gap-0.5">
-                          <span className="text-[10px] text-muted-foreground uppercase font-semibold">{t("i18nAudit.ui.video-id.c333539d")}</span>
-                          <span className="font-mono text-foreground">{testResult.lastDiagnostic.videoId}</span>
-                        </div>
-                        <div className="flex flex-col gap-0.5">
-                          <span className="text-[10px] text-muted-foreground uppercase font-semibold">{t("i18nAudit.ui.status.18751bab")}</span>
-                          <span className={`font-semibold ${testResult.lastDiagnostic.status === "success" ? "text-emerald-500" : "text-red-500"}`}>
-                            {testResult.lastDiagnostic.status === "success" ? t("i18nAudit.ui.success.7fd90e7e") : t("i18nAudit.ui.failed.502b0607")}
-                          </span>
-                        </div>
-                        <div className="flex flex-col gap-0.5">
-                          <span className="text-[10px] text-muted-foreground uppercase font-semibold">{t("i18nAudit.ui.source-route.0cf80672")}</span>
-                          <span className="font-medium text-foreground bg-secondary/40 px-1.5 py-0.5 rounded w-max">{testResult.lastDiagnostic.source}</span>
-                        </div>
-                        <div className="flex flex-col gap-0.5">
-                          <span className="text-[10px] text-muted-foreground uppercase font-semibold">{t("i18nAudit.ui.duration.11caf82d")}</span>
-                          <span className="text-foreground">{testResult.lastDiagnostic.durationMs}ms</span>
-                        </div>
-                      </div>
-                      {testResult.lastDiagnostic.error && (
-                        <div className="text-xs p-2 bg-red-500/10 border border-red-500/20 rounded text-red-400 font-mono mt-1 break-all">
-                          {testResult.lastDiagnostic.error}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
       )}
 
       {/* Public API Tokens & Webhooks Settings (Plethora Cloud) */}

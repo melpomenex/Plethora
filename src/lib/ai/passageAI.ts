@@ -130,6 +130,7 @@ async function runPassageTask<I>(
     const disclosed = await ensureCloudAiDisclosure({
       featureClass: "ai_actions",
       provider: config?.provider ?? "cloud",
+      baseUrl: config?.baseUrl, model: config?.model,
       isLocal,
     });
     if (!disclosed) {

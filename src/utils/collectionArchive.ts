@@ -1,3 +1,4 @@
+import { cleanTranscriptStorage, isRetiredStorageKey } from "../lib/transcript/retiredSettings";
 import { getVideoExtractLifecycle } from "../api/video-extracts";
 import { browserVideoExtractCommand, validateVideoLifecycleArchive } from "../lib/browserVideoExtracts";
 import JSZip from "jszip";
@@ -34,10 +35,11 @@ export function collectLocalStorage(): Record<string, string> {
   const data: Record<string, string> = {};
   for (let i = 0; i < localStorage.length; i += 1) {
     const key = localStorage.key(i);
-    if (!key) continue;
+    if (!key || isRetiredStorageKey(key)) continue;
     const value = localStorage.getItem(key);
     if (value !== null) {
-      data[key] = value;
+      const clean = cleanTranscriptStorage(key, value);
+      if (clean !== null) data[key] = clean;
     }
   }
   return data;
@@ -234,7 +236,8 @@ export async function parseCollectionArchive(file: File): Promise<ParsedCollecti
 export function restoreLocalStorage(data: Record<string, string>): void {
   localStorage.clear();
   Object.entries(data).forEach(([key, value]) => {
-    localStorage.setItem(key, value);
+    const clean = cleanTranscriptStorage(key, value);
+    if (clean !== null) localStorage.setItem(key, clean);
   });
 }
 

@@ -193,16 +193,21 @@ export function SessionChromeHeader({
         >
           {priorityControl}
           {detailsButton}
+          <button
+            type="button"
+            onClick={onShowSettings}
+            className={cn(
+              "flex shrink-0 items-center justify-center gap-2 rounded-lg bg-black/40 px-3 py-2 text-sm text-white backdrop-blur-sm transition-colors hover:bg-black/60",
+              isMobile && "min-h-11 min-w-11",
+            )}
+            title={labels?.settings ?? "Queue settings"}
+            aria-label={labels?.settings ?? "Queue settings"}
+          >
+            <Sliders className="w-4 h-4" aria-hidden="true" />
+            {!isMobile && (labels?.settings ?? "Settings")}
+          </button>
           {!isMobile && (
             <>
-              <button
-                onClick={onShowSettings}
-                className="flex items-center gap-2 px-3 py-2 rounded-lg bg-black/40 backdrop-blur-sm text-white text-sm transition-colors hover:bg-black/60 shrink-0"
-                title={labels?.settings ?? "Queue Settings"}
-              >
-                <Sliders className="w-4 h-4" />
-                {labels?.settings ?? "Settings"}
-              </button>
               <button
                 onClick={onShowRssSettings}
                 className="flex items-center gap-2 px-3 py-2 rounded-lg bg-black/40 backdrop-blur-sm text-white text-sm transition-colors hover:bg-black/60 shrink-0"

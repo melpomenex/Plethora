@@ -179,6 +179,7 @@ export async function runAiAction<T>(
     const disclosed = await ensureCloudAiDisclosure({
       featureClass: "ai_actions",
       provider: config?.provider ?? "cloud",
+      baseUrl: config?.baseUrl, model: config?.model,
       isLocal,
     });
     if (!disclosed) {
@@ -219,6 +220,11 @@ export async function runAiAction<T>(
       });
       throw typed;
     }
+
+    const fallback = getActiveCloudConfig();
+    if (!fallback || !await ensureCloudAiDisclosure({
+      featureClass: "ai_actions", provider: fallback.provider, model: fallback.model, baseUrl: fallback.baseUrl,
+    })) throw typed;
 
     useToastStore.getState().addToast({
       type: ToastType.Info,

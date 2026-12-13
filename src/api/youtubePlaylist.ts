@@ -5,7 +5,15 @@
  * and control queue interspersion settings.
  */
 
-import { invokeCommand } from "../lib/tauri";
+import { invokeCommand, isTauri } from "../lib/tauri";
+import { fetchYouTubePlaylist } from "./youtube";
+
+async function nativePlaylistInfo(url: string) {
+  const playlist = await fetchYouTubePlaylist(url);
+  if (!playlist) throw new Error("An accessible playlist and configured YouTube Data API key are required.");
+  return { title: playlist.title, channel: playlist.channel, channel_id: playlist.channelId,
+    description: playlist.description, entries: playlist.videos.map(({ id, title, duration }) => ({ id, title, duration })) };
+}
 
 /**
  * A subscription to a YouTube playlist
@@ -110,7 +118,8 @@ export interface PlaylistQueueItem {
 export async function subscribeToPlaylist(
   playlistUrl: string
 ): Promise<PlaylistSubscription> {
-  return invokeCommand("subscribe_to_playlist", { playlistUrl });
+  const playlistInfo = isTauri() ? await nativePlaylistInfo(playlistUrl) : undefined;
+  return invokeCommand("subscribe_to_playlist", { playlistUrl, playlistInfo });
 }
 
 /**
@@ -165,7 +174,8 @@ export async function refreshPlaylist(
   subscriptionId: string,
   autoImport: boolean = true
 ): Promise<PlaylistRefreshResult> {
-  return invokeCommand("refresh_playlist", { subscriptionId, autoImport });
+  const playlistInfo = isTauri() ? await nativePlaylistInfo((await getPlaylistSubscription(subscriptionId)).subscription.playlist_url) : undefined;
+  return invokeCommand("refresh_playlist", { subscriptionId, autoImport, playlistInfo });
 }
 
 /**

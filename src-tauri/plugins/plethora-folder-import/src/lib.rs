@@ -224,7 +224,14 @@ mod commands {
         state: State<'_, FolderImport>,
         file_path: String,
     ) -> Result<(), Error> {
-        #[cfg(target_os = "android")]
+        #[cfg(plethora_store)]
+        {
+            let _ = (state, file_path);
+            return Err(Error::Message(
+                "APK installation is disabled in store builds".to_string(),
+            ));
+        }
+        #[cfg(all(target_os = "android", not(plethora_store)))]
         {
             let payload = serde_json::json!({ "filePath": file_path });
             state
@@ -233,7 +240,7 @@ mod commands {
                 .map_err(|e| Error::Message(e.to_string()))?;
             Ok(())
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", plethora_store)))]
         {
             let _ = (state, file_path);
             Err(Error::Message(

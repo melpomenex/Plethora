@@ -49,6 +49,9 @@ impl AIKeyStore {
     pub async fn store_key(&self, provider: &str, api_key: &str) -> Result<(), AppError> {
         if Self::should_use_keyring() {
             if let Err(keychain_err) = self.keyring.set(KEYRING_SERVICE, provider, api_key) {
+                if cfg!(any(target_os = "android", target_os = "ios")) {
+                    return Err(AppError::Internal("Mobile credential storage unavailable".into()));
+                }
                 tracing::warn!(
                     "Keychain unavailable for AI key {}, falling back to encrypted file: {}",
                     provider,

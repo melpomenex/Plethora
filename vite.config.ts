@@ -1,9 +1,11 @@
+import { resolveDistribution } from "./src/lib/distributionPolicy";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import wasm from "vite-plugin-wasm";
 import path from "path";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { scanForForbiddenStoreArtifacts } from "./src/lib/storeProfileGuard";
 import { parseBuildProfile } from "./src/lib/buildProfile";
@@ -43,6 +45,12 @@ export default defineConfig(async ({ mode }) => {
   const env = process.env as RuntimeTargetEnv;
   const { runtimeTarget, isTauriBuild, isPWA, isProd } = resolveViteBuildTargets(env, mode);
 
+  const distribution = resolveDistribution(process.env.PLETHORA_DISTRIBUTION, buildProfile, runtimeTarget,
+    env.TAURI_ENV_PLATFORM || env.TAURI_PLATFORM || (buildProfile === "sideload" && !process.env.PLETHORA_DISTRIBUTION
+      ? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : process.platform) : undefined));
+  if (buildProfile === "store" && process.env.VITE_PLETHORA_CLOUD_AVAILABLE === "true") {
+    throw new Error("Commercial services are not qualified for this distribution");
+  }
   const plugins = [
     react({ fastRefresh: !isTauriBuild }),
     tailwindcss(),
@@ -51,7 +59,7 @@ export default defineConfig(async ({ mode }) => {
     // emitted chunk references dev/loopback endpoints.
     {
       name: "plethora-store-profile-guard",
-      writeBundle(_options, bundle) {
+      generateBundle(_options, bundle) {
         if (buildProfile !== "store") return;
         const violations: string[] = [];
         for (const [fileName, chunk] of Object.entries(bundle)) {
@@ -69,13 +77,24 @@ export default defineConfig(async ({ mode }) => {
     },
     {
       name: "plethora-build-metadata",
-      writeBundle() {
+      writeBundle(_options, bundle) {
+        const hash = createHash("sha256");
+        for (const [fileName, entry] of Object.entries(bundle).sort(([a], [b]) => a.localeCompare(b))) {
+          hash.update(fileName);
+          if (entry.type === "chunk") {
+            hash.update(entry.code);
+          } else {
+            hash.update(entry.source);
+          }
+        }
         const metadata = {
+          distribution,
           target: runtimeTarget,
           profile: buildProfile,
           version: appVersion,
           gitSha,
           buildId: appBuildId,
+          bundleDigest: hash.digest("hex"),
           builtAt: new Date().toISOString(),
         };
         writeFileSync(
@@ -90,6 +109,7 @@ export default defineConfig(async ({ mode }) => {
       name: "plethora-dev-build-target",
       configureServer(server) {
         const metadata = {
+          distribution,
           target: runtimeTarget,
           profile: buildProfile,
           version: appVersion,
@@ -117,6 +137,10 @@ export default defineConfig(async ({ mode }) => {
     },
     resolve: {
       alias: {
+        ...(buildProfile === "store" ? {
+          "./MCPServersSettings": path.resolve(__dirname, "src/components/settings/unavailableMcp.ts"),
+          "./devPurchaseProvider": path.resolve(__dirname, "src/lib/billing/unavailablePurchaseProvider.ts"),
+        } : {}),
         "@": path.resolve(__dirname, "./src"),
       },
       dedupe: ["react", "react-dom"],
@@ -130,6 +154,7 @@ export default defineConfig(async ({ mode }) => {
     define: {
       __PWA_MODE__: JSON.stringify(isPWA),
       __PLETHORA_RUNTIME_TARGET__: JSON.stringify(runtimeTarget),
+      __PLETHORA_DISTRIBUTION__: JSON.stringify(distribution),
       __PLETHORA_BUILD_PROFILE__: JSON.stringify(buildProfile),
       __PLETHORA_APP_VERSION__: JSON.stringify(appVersion),
       __PLETHORA_GIT_SHA__: JSON.stringify(gitSha),

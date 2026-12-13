@@ -73,7 +73,7 @@ describe("runScheduleAction", () => {
     expect(callbacks.onUnsuspend).toHaveBeenCalledWith("a", "learning-item");
 
     await runScheduleAction("dismiss", item({ id: "a", itemType: "document" }), callbacks);
-    expect(callbacks.onDismiss).toHaveBeenCalledWith("a");
+    expect(callbacks.onDismiss).toHaveBeenCalledWith("doc-1");
 
     await runScheduleAction("delete", item({ id: "a" }), callbacks);
     expect(callbacks.onDelete).toHaveBeenCalledWith("a", "learning-item");

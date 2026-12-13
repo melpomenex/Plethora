@@ -1,7 +1,6 @@
 //! Document commands
 
 use crate::algorithms::calculate_document_priority_score;
-use crate::commands::anna_archive::AnnaArchiveClient;
 use crate::database::Repository;
 use crate::error::{PlethoraError, Result};
 use crate::kindle_clippings;
@@ -104,7 +103,7 @@ fn build_youtube_thumbnail_url(video_id: &str) -> String {
 
 async fn resolve_cover_for_document(
     doc: &Document,
-    allow_anna: bool,
+    mark_fallback: bool,
 ) -> Result<(Option<String>, Option<String>)> {
     if let Some(url) = &doc.cover_image_url {
         return Ok((Some(url.clone()), doc.cover_image_source.clone()));
@@ -128,7 +127,7 @@ async fn resolve_cover_for_document(
             // In-process, ffmpeg-free extraction (lofty). Works on Android,
             // where no ffmpeg sidecar is bundled. Returns `None` for files
             // with no embedded cover (e.g. WAV, or MP3 without APIC), which
-            // then falls through to the online lookup below.
+            // then falls through to the local rendering fallback.
             if let Ok(Some((url, _mime))) =
                 processor::audio::extract_audio_cover_data_url(&doc.file_path)
             {
@@ -146,40 +145,7 @@ async fn resolve_cover_for_document(
         _ => {}
     }
 
-    if allow_anna
-        && matches!(
-            doc.file_type,
-            FileType::Pdf
-                | FileType::Epub
-                | FileType::Audio
-                | FileType::Markdown
-                | FileType::Html
-                | FileType::Other
-        )
-    {
-        let author = doc.metadata.as_ref().and_then(|meta| meta.author.clone());
-        let query = if let Some(author) = author {
-            format!("{} {}", doc.title, author)
-        } else {
-            doc.title.clone()
-        };
-
-        if !query.trim().is_empty() {
-            let client = AnnaArchiveClient::new();
-            if let Ok(results) = client.search_books(&query, 5).await {
-                if let Some(result) = results.into_iter().find(|item| {
-                    item.cover_url
-                        .as_ref()
-                        .map(|u| !u.is_empty())
-                        .unwrap_or(false)
-                }) {
-                    return Ok((result.cover_url, Some("anna".to_string())));
-                }
-            }
-        }
-    }
-
-    if allow_anna {
+    if mark_fallback {
         return Ok((None, Some("fallback".to_string())));
     }
 
@@ -986,7 +952,7 @@ pub async fn set_document_cover(
         .filter(|s| !s.is_empty());
 
     if doc.cover_image_url.is_some() {
-        // Already has a cover (embedded/youtube/anna/rendered) — keep it.
+        // Already has a cover (embedded/youtube/rendered) — keep it.
         return Ok(Some(doc));
     }
 
@@ -1177,45 +1143,8 @@ pub async fn extract_document_text(
                 .await
                 .ok()
                 .flatten();
-            let (transcript, segments_json) = match cached_transcript {
-                Some((t, s)) => (t, s),
-                None => {
-                    // Try to fetch it from YouTube
-                    let url_clone = doc.file_path.clone();
-                    let segments = tokio::task::spawn_blocking(move || {
-                        crate::youtube::extract_transcript(&url_clone, None)
-                    })
-                    .await
-                    .map_err(|e| {
-                        crate::error::PlethoraError::Internal(format!(
-                            "Failed to join transcript task: {}",
-                            e
-                        ))
-                    })?
-                    .map_err(crate::error::PlethoraError::Internal)?;
 
-                    let transcript = crate::youtube::build_transcript_text(&segments);
-                    let segments_json = serde_json::to_string(&segments).map_err(|e| {
-                        crate::error::PlethoraError::Internal(format!(
-                            "Failed to serialize transcript: {}",
-                            e
-                        ))
-                    })?;
-
-                    // Cache it
-                    let _ = repo
-                        .upsert_youtube_transcript(
-                            Some(&doc.id),
-                            &video_id,
-                            &transcript,
-                            &segments_json,
-                            crate::youtube::YOUTUBE_WORD_TIMINGS_VERSION,
-                        )
-                        .await;
-                    (transcript, segments_json)
-                }
-            };
-
+            let (transcript, segments_json) = cached_transcript.unwrap_or_default();
             if !transcript.is_empty() {
                 // If there are chapters, let's get them and build a structured transcript with chapters!
                 let chapters = repo.get_video_chapters(&doc.id).await.unwrap_or_default();

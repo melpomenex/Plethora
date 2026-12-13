@@ -43,9 +43,12 @@ function openFlow() {
 }
 
 describe('DeleteAccountFlow (Change F §1.1/§1.2)', () => {
-  it('describes scope in plain language: cloud deleted, local retained, Apple subscription NOT cancelled', () => {
+  it('describes scope in plain language: immediate DB deletion, async storage cleanup, backup rotation, local retained, Apple subscription NOT cancelled', () => {
     openFlow();
     expect(screen.getByText(/Delete your Plethora account\?/)).toBeTruthy();
+    expect(screen.getByText(/cloud database records.*deleted immediately/i)).toBeTruthy();
+    expect(screen.getByText(/queued for asynchronous cleanup and retried automatically/i)).toBeTruthy();
+    expect(screen.getByText(/Routine infrastructure backups, if any, expire according to normal backup rotation/i)).toBeTruthy();
     expect(screen.getByText(/Your local library — documents, notes, and flashcards on this device stay/)).toBeTruthy();
     expect(screen.getByText(/Apple subscription — if you subscribed via Apple, billing continues until you/)).toBeTruthy();
   });
@@ -109,7 +112,8 @@ describe('DeleteAccountFlow (Change F §1.1/§1.2)', () => {
     await waitFor(() => {
       expect(screen.getByText('Account deleted')).toBeTruthy();
     });
-    expect(      screen.getByText(/continues to bill until you cancel it in Apple Settings/)).toBeTruthy();
+    expect(screen.getByText(/cloud database records have been deleted.*queued for asynchronous cleanup/i)).toBeTruthy();
+    expect(screen.getByText(/continues to bill until you cancel it in Apple Settings/)).toBeTruthy();
 
     const account = useAccountStore.getState();
     expect(account.isAuthenticated).toBe(false);
@@ -178,5 +182,54 @@ describe('DeleteAccountFlow (Change F §1.1/§1.2)', () => {
     fireEvent.click(screen.getByText('Delete my account permanently'));
     await waitFor(() => expect(screen.getByText('Account deleted')).toBeTruthy());
     expect(deleteAttempts).toBe(2);
+  });
+
+  it('on network/timeout failure: states status could not be confirmed, does not claim account is intact, keeps user signed in', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('Failed to fetch');
+      })
+    );
+
+    openFlow();
+    fireEvent.click(screen.getByText('Continue'));
+    fireEvent.change(screen.getByLabelText('Type DELETE to confirm'), {
+      target: { value: 'DELETE' },
+    });
+    fireEvent.click(screen.getByText('Delete my account permanently'));
+
+    const alert = await waitFor(() => screen.getByRole('alert'));
+    expect(alert.textContent).toMatch(/Deletion status could not be confirmed/i);
+    expect(alert.textContent).toMatch(/check your connection/i);
+    expect(alert.textContent).not.toMatch(/remain intact/i);
+
+    expect(useAccountStore.getState().isAuthenticated).toBe(true);
+    expect(useAccountStore.getState().tokens?.accessToken).toBe('access-1');
+  });
+
+  it('on non-JSON or ambiguous server response: states status could not be confirmed and keeps user signed in', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw new SyntaxError('Unexpected token <');
+        },
+      }))
+    );
+
+    openFlow();
+    fireEvent.click(screen.getByText('Continue'));
+    fireEvent.change(screen.getByLabelText('Type DELETE to confirm'), {
+      target: { value: 'DELETE' },
+    });
+    fireEvent.click(screen.getByText('Delete my account permanently'));
+
+    const alert = await waitFor(() => screen.getByRole('alert'));
+    expect(alert.textContent).toMatch(/Deletion status could not be confirmed/i);
+    expect(alert.textContent).not.toMatch(/remain intact/i);
+    expect(useAccountStore.getState().isAuthenticated).toBe(true);
   });
 });

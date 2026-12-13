@@ -1,0 +1,97 @@
+{
+  "revision": "5da18935",
+  "tests": {
+    "src/api/__tests__/extracts.annotationRemoval.test.ts": [
+      "confirmed annotation removal coalesces simultaneous confirmations into one persisted operation",
+      "confirmed annotation removal does not delete when ownership lookup fails",
+      "confirmed annotation removal keeps a successful deletion when a dependent queue reconciliation fails",
+      "confirmed annotation removal keeps marks and count when persistent deletion fails and permits retry",
+      "confirmed annotation removal normalizes browser ownership and anchors before validating/removing a saved annotation",
+      "confirmed annotation removal persists once, updates marks/lists/queue/count, and remains absent on reopening",
+      "confirmed annotation removal reconciles an already deleted target without another decrement (null)",
+      "confirmed annotation removal reconciles an already deleted target without another decrement ({\"id\":\"a\",\"documentId\":\"doc\",\"Deleted\":true})",
+      "confirmed annotation removal reconciles an already deleted target without another decrement ({\"id\":\"a\",\"document_id\":\"doc\",\"_deleted\":true})",
+      "confirmed annotation removal refuses a target belonging to a different document"
+    ],
+    "src/api/__tests__/extracts.updateExtract.test.ts": [
+      "updateExtract forwards htmlContent to the update_extract command"
+    ],
+    "src/lib/__tests__/readerPosition.test.ts": [
+      "readerPosition builds preferred view state keys with user namespace and stable identifiers",
+      "readerPosition debounces writes and avoids duplicate persistence",
+      "readerPosition falls back to content hash then fingerprint for view state keys",
+      "readerPosition flushes a pending debounced write immediately",
+      "readerPosition parses valid view state and rejects invalid payloads",
+      "readerPosition prefers documentId for view state keys",
+      "readerPosition returns ordered key candidates for lookup (preferred then legacy)",
+      "readerPosition serializes view state payloads"
+    ],
+    "src/lib/__tests__/reviewSync.test.ts": [
+      "cross-mode reviewSync keeps Again / short-relearning cards eligible instead of banning them for the day",
+      "cross-mode reviewSync matches canonical learning item identity without touching documents or extracts",
+      "cross-mode reviewSync prevents concurrent duplicate rating submission via cardMutationCoordinator",
+      "cross-mode reviewSync prevents stale in-flight getDueItems responses from resurrecting reviewed cards",
+      "cross-mode reviewSync reconciles Review View -> Reading Queue & Scroll Mode when a card is scheduled into the future",
+      "cross-mode reviewSync reconciles Scroll Mode / Quick Review -> Review View without incrementing external review count",
+      "cross-mode reviewSync restores eligibility on review undo and notifies subscribers"
+    ],
+    "src/stores/__tests__/reviewStore.test.ts": [
+      "reviewStore Wave 1 behavior advances session immediately on deletion with flashcard- prefix and completes on last card without requiring recall grade",
+      "reviewStore Wave 1 behavior buries sibling cards from the same extract in the active session",
+      "reviewStore Wave 1 behavior clears the whole-session clock on resetSession",
+      "reviewStore Wave 1 behavior commits Arena Pick immediately in the default automatic mode",
+      "reviewStore Wave 1 behavior discards a confirmed pending grade on session exit without scheduling it",
+      "reviewStore Wave 1 behavior does not mutate scheduling in cram mode",
+      "reviewStore Wave 1 behavior emits a selection cue only when the Arena choice changes",
+      "reviewStore Wave 1 behavior emits one reveal cue for a hidden-to-shown card visit",
+      "reviewStore Wave 1 behavior holds an eligible Precision grade until the Arena choice commits",
+      "reviewStore Wave 1 behavior keeps Pure M4 and non-Precision reviews on the direct scheduler path",
+      "reviewStore Wave 1 behavior keeps the pending grade, selection, queue, and counters after an Arena commit error",
+      "reviewStore Wave 1 behavior lets an in-flight guided rating commit once and withholds the following card after stop",
+      "reviewStore Wave 1 behavior loadQueue populates the queue only with due flashcards, never documents",
+      "reviewStore Wave 1 behavior loadQueue yields an empty queue when no flashcards are due, with no document padding",
+      "reviewStore Wave 1 behavior locks queue navigation until Back to rating discards the pending grade",
+      "reviewStore Wave 1 behavior preserves sessionStartedAt across submitRating while the per-card clock advances",
+      "reviewStore Wave 1 behavior records per-review metadata payloads",
+      "reviewStore Wave 1 behavior refreshes a stale preview while preserving the uncommitted selection",
+      "reviewStore Wave 1 behavior removes a deleted card from the active session without resetting progress",
+      "reviewStore Wave 1 behavior sets the whole-session clock on startReviewWithQueue",
+      "reviewStore Wave 1 behavior sets the whole-session clock once on loadQueue",
+      "reviewStore Wave 1 behavior starts a review session in the exact order supplied by the Review Queue",
+      "reviewStore Wave 1 behavior submitRating routes learning cards through the flashcard scheduler",
+      "reviewStore Wave 1 behavior uses the authoritative automatic fallback when preview is not ready"
+    ],
+    "src/utils/__tests__/queueScrollOrder.test.ts": [
+      "orderScrollItemsByCombinedCriterion interleaves topics and items when priorities are equal",
+      "orderScrollItemsByCombinedCriterion is deterministic across calls (same input \u2192 same order)",
+      "orderScrollItemsByCombinedCriterion preserves all input items",
+      "orderScrollItemsByCombinedCriterion returns short inputs without dropping items",
+      "orderScrollItemsByCombinedCriterion surfaces the highest-priority item first",
+      "orderScrollItemsByCombinedCriterion targetTopicShare a 1.0 target applies no proportion bias (identical to a 0.0 target)",
+      "orderScrollItemsByCombinedCriterion targetTopicShare a 60/40 target puts ~12 documents and ~8 flashcards in the first 20 items",
+      "orderScrollItemsByPriority breaks same-type runs that exceed the cap",
+      "orderScrollItemsByPriority bypasses variety deferrals when options.strictManual is true (options object)",
+      "orderScrollItemsByPriority bypasses variety deferrals when strictManual is true (boolean parameter)",
+      "orderScrollItemsByPriority does not reorder across priority tiers",
+      "orderScrollItemsByPriority interleaves types when priorities permit rather than clustering by type",
+      "orderScrollItemsByPriority is stable across calls (no random reshuffle)",
+      "orderScrollItemsByPriority preserves all input items",
+      "orderScrollItemsByPriority returns short inputs unchanged",
+      "orderScrollItemsByPriority sorts by engagementScore descending",
+      "orderScrollItemsByPriority surfaces the higher-priority type first even in a card-heavy source",
+      "orderScrollItemsByPriority tiebreaks equal priorities by id for determinism",
+      "orderScrollItemsByPriority treats missing engagementScore as zero",
+      "selectByQuotaInOrder draws RSS articles from the documents share",
+      "selectByQuotaInOrder keeps the list order while honouring the per-type quota",
+      "selectByQuotaInOrder reports the shortfall when a type is under-supplied",
+      "stableJitter differs for different ids",
+      "stableJitter is deterministic for the same id and bounded in [-1, 1)"
+    ],
+    "src/utils/__tests__/timeboxPlaylistBuilder.test.ts": [
+      "UX03-T01 timeboxPlaylistBuilder backfills sparse extract/discovery buckets from remaining reviews cleanly",
+      "UX03-T01 timeboxPlaylistBuilder filters 10m Audio Commute to audio/TTS-compatible items and excludes image-heavy cards",
+      "UX03-T01 timeboxPlaylistBuilder renders [data-timebox-ring] at 0% and 50% completion",
+      "UX03-T01 timeboxPlaylistBuilder slices a finite 15m Quick Sprint playlist along the 60/25/15 budget"
+    ]
+  }
+}

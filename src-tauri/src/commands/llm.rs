@@ -570,6 +570,139 @@ fn normalize_finish_reason(reason: Option<String>) -> Option<String> {
     })
 }
 
+// Only the main app's consent coordinator issues tickets. Keep requests short-lived,
+// single-use and bound to the normalized route, including downstream model selection.
+#[derive(Debug, PartialEq)]
+struct DispatchRoute {
+    provider: String,
+    endpoint: String,
+    model: Option<String>,
+}
+
+type Tickets = std::collections::HashMap<String, (DispatchRoute, std::time::Instant)>;
+static DISPATCHES: std::sync::LazyLock<std::sync::Mutex<Tickets>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn dispatch_route(
+    provider: &str,
+    endpoint: &str,
+    model: Option<String>,
+) -> Result<Option<DispatchRoute>, String> {
+    let url = reqwest::Url::parse(endpoint).map_err(|_| "Invalid AI endpoint")?;
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("AI endpoint must not contain credentials, a query or a fragment".into());
+    }
+    if matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+        && matches!(url.scheme(), "https" | "http")
+    {
+        return Ok(None);
+    }
+    if url.scheme() != "https" {
+        return Err("Remote AI endpoints require HTTPS".into());
+    }
+    Ok(Some(DispatchRoute {
+        provider: provider.into(),
+        endpoint: url.into(),
+        model,
+    }))
+}
+
+#[tauri::command]
+pub fn llm_authorize_dispatch(
+    window: tauri::WebviewWindow,
+    provider: String,
+    base_url: Option<String>,
+    model: Option<String>,
+) -> Result<Option<String>, String> {
+    if window.label() != "main" {
+        return Err("Cloud permission requires the main window".into());
+    }
+    let endpoint = normalize_base_url(base_url, &provider);
+    let Some(route) = dispatch_route(&provider, &endpoint, model)? else {
+        return Ok(None);
+    };
+    let mut tickets = DISPATCHES.lock().map_err(|_| "AI dispatch unavailable")?;
+    let now = std::time::Instant::now();
+    tickets.retain(|_, (_, deadline)| *deadline > now);
+    if tickets.len() >= 128 {
+        return Err("Too many pending AI requests".into());
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    tickets.insert(
+        id.clone(),
+        (route, now + std::time::Duration::from_secs(10)),
+    );
+    Ok(Some(id))
+}
+
+#[tauri::command]
+pub fn llm_revoke_dispatches() -> Result<(), String> {
+    DISPATCHES
+        .lock()
+        .map_err(|_| "AI dispatch unavailable")?
+        .clear();
+    Ok(())
+}
+
+fn consume_dispatch(
+    provider: &str,
+    endpoint: &str,
+    model: Option<String>,
+    dispatch_ticket: Option<String>,
+) -> Result<(), String> {
+    let Some(route) = dispatch_route(provider, endpoint, model)? else {
+        return Ok(());
+    };
+    let ticket = dispatch_ticket.ok_or("Missing cloud AI permission")?;
+    let mut tickets = DISPATCHES.lock().map_err(|_| "AI dispatch unavailable")?;
+    match tickets.remove(&ticket) {
+        Some((expected, deadline)) if route == expected && deadline > std::time::Instant::now() => {
+            Ok(())
+        }
+        _ => Err("Cloud AI permission is invalid or expired".into()),
+    }
+}
+
+fn llm_client() -> Result<Client, String> {
+    Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| "Could not initialize model connection".into())
+}
+
+#[cfg(test)]
+mod dispatch_tests {
+    use super::*;
+
+    #[test]
+    fn route_changes_replay_and_missing_permission_are_rejected() {
+        let url = "https://api.openai.com/v1";
+        let id = uuid::Uuid::new_v4().to_string();
+        for endpoint in ["https://other.invalid/v1", url] {
+            let route = dispatch_route("openai", url, None).unwrap().unwrap();
+            DISPATCHES.lock().unwrap().insert(
+                id.clone(),
+                (
+                    route,
+                    std::time::Instant::now() + std::time::Duration::from_secs(10),
+                ),
+            );
+            assert_eq!(
+                consume_dispatch("openai", endpoint, None, Some(id.clone())).is_ok(),
+                endpoint == url
+            );
+            assert!(consume_dispatch("openai", url, None, Some(id.clone())).is_err());
+        }
+        assert!(consume_dispatch("openai", url, None, None).is_err());
+        assert!(consume_dispatch("ollama", "http://localhost:11434", None, None).is_ok());
+        assert!(consume_dispatch("ollama", "http://localhost@other.invalid", None, None).is_err());
+    }
+}
+
 // Non-streaming commands
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -584,6 +717,7 @@ pub async fn llm_chat(
     policy: Option<LlmRequestPolicy>,
     task_managed_recovery: Option<bool>,
     pin_endpoint: Option<bool>,
+    dispatch_ticket: Option<String>,
 ) -> Result<LLMResponse, String> {
     let client = if pin_endpoint == Some(true) {
         Client::builder()
@@ -592,12 +726,13 @@ pub async fn llm_chat(
             .build()
             .map_err(|_| "Could not initialize pinned model connection".to_string())?
     } else {
-        Client::new()
+        llm_client()?
     };
+    let base_url = normalize_base_url(base_url, &provider);
+    consume_dispatch(&provider, &base_url, model.clone(), dispatch_ticket)?;
     let model = normalize_model(model, &provider);
     let policy = policy_or_default(&provider, max_tokens, policy);
     let max_tokens = policy.max_output_tokens;
-    let base_url = normalize_base_url(base_url, &provider);
     let api_key = normalize_api_key(api_key);
     let requires_api_key = provider_requires_api_key(&provider, &base_url);
 
@@ -752,6 +887,7 @@ pub async fn llm_chat_with_context(
     api_key: Option<String>,
     base_url: Option<String>,
     max_tokens: Option<usize>,
+    dispatch_ticket: Option<String>,
 ) -> Result<LLMResponse, String> {
     let (initial_messages, policy, estimated_prompt) =
         prepare_context_chat(&app, provider.clone(), messages, &context, max_tokens)?;
@@ -767,6 +903,7 @@ pub async fn llm_chat_with_context(
             Some(policy),
             None,
             None,
+            dispatch_ticket.clone(),
         )
     };
 
@@ -802,6 +939,7 @@ pub async fn llm_stream_chat_with_context(
     request_id: Option<String>,
     max_tokens: Option<usize>,
     pin_endpoint: Option<bool>,
+    dispatch_ticket: Option<String>,
 ) -> Result<(), String> {
     let (messages, policy, _) =
         prepare_context_chat(&app, provider.clone(), messages, &context, max_tokens)?;
@@ -818,6 +956,7 @@ pub async fn llm_stream_chat_with_context(
         Some(policy),
         pin_endpoint,
         None,
+        dispatch_ticket,
     )
     .await
 }
@@ -838,6 +977,7 @@ pub async fn llm_stream_chat(
     policy: Option<LlmRequestPolicy>,
     pin_endpoint: Option<bool>,
     ollama_figure_json: Option<bool>,
+    dispatch_ticket: Option<String>,
 ) -> Result<(), String> {
     // Every frontend caller supplies an id so events can be correlated even
     // when several windows or chat surfaces stream at the same time.
@@ -849,12 +989,13 @@ pub async fn llm_stream_chat(
             .build()
             .map_err(|_| "Could not initialize pinned model connection".to_string())?
     } else {
-        Client::new()
+        llm_client()?
     };
+    let base_url = normalize_base_url(base_url, &provider);
+    consume_dispatch(&provider, &base_url, model.clone(), dispatch_ticket)?;
     let model = normalize_model(model, &provider);
     let policy = policy_or_default(&provider, max_tokens, policy);
     let max_tokens = policy.max_output_tokens;
-    let base_url = normalize_base_url(base_url, &provider);
     let api_key = normalize_api_key(api_key);
     let requires_api_key = provider_requires_api_key(&provider, &base_url);
 
@@ -1465,13 +1606,13 @@ pub async fn llm_get_models(
         "gemini" => {
             let api_key =
                 normalize_api_key(api_key).ok_or_else(|| "API key is required".to_string())?;
-            let client = Client::new();
+            let client = llm_client()?;
             let url = normalize_base_url(base_url, "gemini");
             fetch_openai_compatible_models(&client, &url, Some(&api_key)).await
         }
         "deepseek" => {
             let normalized_api_key = normalize_api_key(api_key);
-            let client = Client::new();
+            let client = llm_client()?;
             let url = normalize_base_url(base_url, "deepseek");
             let fallback_models = || {
                 Ok(vec![
@@ -1527,7 +1668,7 @@ pub async fn llm_get_models(
                     &normalize_base_url(base_url.clone(), "openai"),
                 )
             {
-                let client = Client::new();
+                let client = llm_client()?;
                 let url = normalize_base_url(base_url, "openai");
                 match fetch_openai_compatible_models(&client, &url, normalized_api_key.as_deref())
                     .await
@@ -1665,7 +1806,7 @@ pub async fn llm_get_models(
         "anthropic" => {
             let normalized_api_key = normalize_api_key(api_key);
             if let Some(api_key) = normalized_api_key.as_deref() {
-                let client = Client::new();
+                let client = llm_client()?;
                 let url = normalize_base_url(base_url, "anthropic");
                 match fetch_anthropic_models(&client, &url, api_key).await {
                     Ok(models) => Ok(models),
@@ -1768,14 +1909,14 @@ pub async fn llm_get_models(
             }
         }
         "ollama" => {
-            let client = Client::new();
+            let client = llm_client()?;
             let url = normalize_ollama_base_url(&normalize_base_url(base_url, "ollama"));
             fetch_ollama_models(&client, &url).await
         }
         "openrouter" => {
             let api_key = normalize_api_key(api_key);
             if let Some(key) = api_key {
-                let client = Client::new();
+                let client = llm_client()?;
                 let url = normalize_base_url(base_url, "openrouter");
                 return fetch_openrouter_models(&client, &url, &key).await;
             }
@@ -1943,7 +2084,7 @@ pub async fn llm_test_connection(
     api_key: String,
     base_url: Option<String>,
 ) -> Result<bool, String> {
-    let client = Client::new();
+    let client = llm_client()?;
     let base_url = normalize_base_url(base_url, &provider);
     let api_key = normalize_api_key(Some(api_key)).unwrap_or_default();
 

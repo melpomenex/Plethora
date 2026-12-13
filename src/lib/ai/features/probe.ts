@@ -30,7 +30,7 @@ import {
 import { getFoundryStatus } from "../foundryLocal/client";
 import { getAIIndexStatus, type IndexStatusResponse } from "../../../api/ai-learning";
 import { getAvailableOCRProviders } from "../../../api/ocrCommands";
-import { isCloudAiDisclosed, resolveCloudAiProviderClass } from "../../privacy/cloudAiDisclosure";
+import { isCloudAiDisclosed } from "../../privacy/cloudAiDisclosure";
 import {
   cloudEmbeddingRequiresConsent,
   paidEmbeddingsEnabled,
@@ -475,8 +475,7 @@ function probeConsent(generationClass: ProviderClass | undefined) {
     baseUrl: config.baseUrl,
     hasApiKey: config.apiKey.trim().length > 0,
   });
-  const providerClass = resolveCloudAiProviderClass(config.provider);
-  const disclosed = !dest.requiresDisclosure || isCloudAiDisclosed(providerClass);
+  const disclosed = !dest.requiresDisclosure || isCloudAiDisclosed({featureClass: "ai_actions", provider: config.provider, baseUrl: config.baseUrl, model: config.model});
   return {
     disclosure: disclosed
       ? { state: "available" as const }

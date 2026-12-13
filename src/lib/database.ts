@@ -3,6 +3,8 @@
  * Mirrors the Rust Repository pattern for data consistency
  */
 
+import { installReadingStores } from './readingContinuation/storage';
+import { legacyFenceStores, rejectStaleDocumentMutation } from './readingContinuation/legacyFence';
 import { v4 as uuidv4 } from 'uuid';
 import type { PdfSelectionContext } from '../types/selection';
 import { patchPdfAnnotation, type PdfAnnotationPatch } from './pdf/annotationModel';
@@ -11,7 +13,7 @@ import { isMarketingCaptureNamespace } from './marketingCapture/namespace';
 import { DEFAULT_COLLECTION_ID } from '../types/collection';
 
 // Database version - increment when schema changes
-const DB_VERSION = 9;
+const DB_VERSION = 11;
 const DEFAULT_DB_NAME = 'plethora';
 // Legacy database name written by Incrementum releases. The one-shot
 // migration below copies its contents into the new database on first run;
@@ -233,7 +235,11 @@ export async function openDatabase(): Promise<IDBDatabase> {
     const opened = await new Promise<IDBDatabase>((resolve, reject) => {
         const request = indexedDB.open(databaseName, DB_VERSION);
 
-        request.onblocked = () => reject(new Error('Close other Plethora tabs to update local storage.'));
+        let blocked = false;
+        request.onblocked = () => {
+            blocked = true;
+            reject(new Error('Close other Plethora tabs to update local storage.'));
+        };
 
         request.onerror = () => {
             const err = request.error;
@@ -243,6 +249,12 @@ export async function openDatabase(): Promise<IDBDatabase> {
             reject(err);
         };
         request.onsuccess = () => {
+            // A blocked open remains pending after its caller has been told
+            // to retry. Never publish a late connection before migration.
+            if (blocked) {
+                request.result.close();
+                return;
+            }
             db = request.result;
             const connection = db;
             connection.onversionchange = () => {
@@ -255,6 +267,7 @@ export async function openDatabase(): Promise<IDBDatabase> {
         request.onupgradeneeded = (event) => {
             const target = event.target as IDBOpenDBRequest;
             const database = target.result;
+            installReadingStores(database);
 
             if (!database.objectStoreNames.contains(STORES.documents)) {
                 const docStore = database.createObjectStore(STORES.documents, { keyPath: 'id' });
@@ -552,6 +565,7 @@ export async function createDocument(doc: Partial<Document>): Promise<Document> 
         priority_slider: doc.priority_slider ?? 50,
         priority_score: doc.priority_score ?? 50,
         is_archived: doc.is_archived || false,
+        is_dismissed: doc.is_dismissed ?? false,
         is_favorite: doc.is_favorite || false,
         is_local_only: doc.is_local_only === true || doc.metadata?.isLocalOnly === true,
         is_ai_excluded: doc.is_ai_excluded === true || doc.metadata?.isAiExcluded === true,
@@ -621,17 +635,18 @@ export async function getDocumentsWithProgress(limit: number): Promise<Document[
 /** Keep read/modify/write atomic with intentional privacy changes. */
 function mutateDocument(id: string, mutate: (existing: Document) => Document): Promise<Document> {
     return withRetry((database) => new Promise((resolve, reject) => {
-        const tx = database.transaction(STORES.documents, 'readwrite');
+        const tx = database.transaction([STORES.documents, ...legacyFenceStores], 'readwrite');
         const store = tx.objectStore(STORES.documents);
         let result: Document;
         let failure: unknown;
         const read = store.get(id);
-        read.onsuccess = () => {
+        read.onsuccess = async () => {
             try {
                 if (!read.result) throw new Error(`Document ${id} not found`);
                 result = mutate(read.result);
+                await rejectStaleDocumentMutation(tx, id, read.result, result);
                 store.put(result);
-            } catch (error) { failure = error; tx.abort(); }
+            } catch (error) { failure = error; try { tx.abort(); } catch { /* already aborted */ } }
         };
         tx.oncomplete = () => resolve(result);
         tx.onabort = () => reject(failure ?? tx.error);
@@ -679,12 +694,8 @@ export async function setDocumentPrivacy(id: string, localOnly: boolean, exclude
 
 export async function deleteDocument(id: string): Promise<void> {
     // Soft delete for sync
-    const doc = await getDocument(id);
-    if (doc) {
-        doc._deleted = true;
-        doc.date_modified = new Date().toISOString();
-        await put(STORES.documents, doc);
-    }
+    if (!await getDocument(id)) return;
+    await mutateDocument(id, (doc) => ({ ...doc, _deleted: true, date_modified: new Date().toISOString() }));
 }
 
 export interface MemoryState {
@@ -1623,24 +1634,33 @@ export async function getChangedLearningItems(sinceSyncVersion: number): Promise
 
 export async function bulkPutDocuments(docs: Document[]): Promise<void> {
     return withRetry((database) => {
-        const tx = database.transaction(STORES.documents, 'readwrite');
+        const tx = database.transaction([STORES.documents, ...legacyFenceStores], 'readwrite');
         const store = tx.objectStore(STORES.documents);
+        let failure: unknown;
         for (const doc of docs) {
             const read = store.get(doc.id);
-            read.onsuccess = () => {
+            read.onsuccess = async () => {
+              try {
                 const existing = read.result as Document | undefined;
                 const localOnly = existing?.is_local_only === true || doc.is_local_only === true
                     || existing?.metadata?.isLocalOnly === true || doc.metadata?.isLocalOnly === true;
                 const excluded = existing?.is_ai_excluded === true || doc.is_ai_excluded === true
                     || existing?.metadata?.isAiExcluded === true || doc.metadata?.isAiExcluded === true;
                 const changed = existing && (localOnly !== (existing.is_local_only === true) || excluded !== (existing.is_ai_excluded === true));
-                store.put({ ...doc, is_local_only: localOnly, is_ai_excluded: excluded,
-                    privacy_version: existing ? (existing.privacy_version ?? 1) + (changed ? 1 : 0) : 1 });
+                const next = { ...doc, is_local_only: localOnly, is_ai_excluded: excluded,
+                    privacy_version: existing ? (existing.privacy_version ?? 1) + (changed ? 1 : 0) : 1 };
+                await rejectStaleDocumentMutation(tx, doc.id, existing, next);
+                store.put(next);
+              } catch (error) {
+                failure = error;
+                try { tx.abort(); } catch { /* already aborted */ }
+              }
             };
         }
         return new Promise((resolve, reject) => {
             tx.oncomplete = () => resolve();
             tx.onerror = () => reject(tx.error);
+            tx.onabort = () => reject(failure ?? tx.error);
         });
     });
 }

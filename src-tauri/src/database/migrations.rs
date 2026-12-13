@@ -7397,6 +7397,26 @@ pub const MIGRATIONS: &[Migration] = &[
             WHERE deleted_at_ms IS NULL;
         "#,
     ),
+    Migration::new(
+        "177_reading_continuation",
+        include_str!("reading_continuation.sql"),
+    ),
+    Migration::new(
+        "178_reading_migration_staging",
+        include_str!("reading_migration_staging.sql"),
+    ),
+    Migration::new(
+        "179_reading_legacy_fence",
+        include_str!("reading_legacy_fence.sql"),
+    ),
+    Migration::new(
+        "180_reading_activation",
+        "CREATE TABLE reading_consumed_invites (
+            owner TEXT NOT NULL REFERENCES reading_owners(owner),
+            token TEXT NOT NULL,
+            PRIMARY KEY(owner,token)
+        );",
+    ),
 ];
 
 /// Get the migrations directory path

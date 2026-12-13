@@ -1,0 +1,437 @@
+{
+  "src/api/algorithm.ts": {
+    "grade": 5,
+    "decision": 1
+  },
+  "src/api/documents.ts": {
+    "row": 4,
+    "decision": 2
+  },
+  "src/api/queue.ts": {
+    "decision": 4
+  },
+  "src/commandPalette/noteSaver.ts": {
+    "row": 2
+  },
+  "src/commandPalette/registry.tsx": {
+    "row": 1
+  },
+  "src/commands/undoableCommands.ts": {
+    "row": 2
+  },
+  "src/components/audio/CreateAudioEditionDialog.tsx": {
+    "row": 1
+  },
+  "src/components/common/ClipboardQuickAddWatcher.tsx": {
+    "row": 1
+  },
+  "src/components/common/ItemCategoryEditor.tsx": {
+    "row": 1
+  },
+  "src/components/common/ItemDetailsPopover.tsx": {
+    "row": 2,
+    "decision": 1
+  },
+  "src/components/documents/DocumentsView.tsx": {
+    "row": 5
+  },
+  "src/components/documents/usePriorityPopup.tsx": {
+    "row": 1
+  },
+  "src/components/import/WebArticleImportDialog.tsx": {
+    "row": 1
+  },
+  "src/components/media/RSSScrollMode.tsx": {
+    "row": 4
+  },
+  "src/components/media/rssArticleDocument.ts": {
+    "row": 2
+  },
+  "src/components/mobile/MobileQueueView.tsx": {
+    "decision": 2
+  },
+  "src/components/notebooklm/NotebookLMChat.tsx": {
+    "row": 3
+  },
+  "src/components/review/ReviewQueueView.tsx": {
+    "decision": 5
+  },
+  "src/components/review/ScrollModeArticleEditor.tsx": {
+    "row": 1
+  },
+  "src/components/schedule/ScheduleView.tsx": {
+    "decision": 3
+  },
+  "src/components/search/CommandCenter.tsx": {
+    "row": 1
+  },
+  "src/components/settings/LocalOnlyShieldToggle.tsx": {
+    "row": 1
+  },
+  "src/components/tabs/AudiobooksTab.tsx": {
+    "row": 1
+  },
+  "src/components/tabs/WebBrowserTab.tsx": {
+    "row": 1
+  },
+  "src/components/tabs/knowledge/KnowledgeSphereTab.tsx": {
+    "row": 1
+  },
+  "src/components/viewer/DocumentViewer.tsx": {
+    "row": 4,
+    "grade": 2,
+    "decision": 1
+  },
+  "src/components/viewer/DueDateRescheduleControl.tsx": {
+    "decision": 2
+  },
+  "src/components/viewer/YouTubeViewer.tsx": {
+    "row": 1,
+    "decision": 1
+  },
+  "src/hooks/useMarkdownBundleImport.ts": {
+    "row": 2
+  },
+  "src/lib/ai/android/lectureCapture.ts": {
+    "row": 1
+  },
+  "src/lib/ai/android/scanImport.ts": {
+    "row": 1
+  },
+  "src/lib/ai/apple/importVisionDocument.ts": {
+    "row": 1
+  },
+  "src/lib/ai/concepts/coverage.ts": {
+    "indexedDB": 1
+  },
+  "src/lib/browser-backend.ts": {
+    "row": 22,
+    "grade": 3
+  },
+  "src/lib/browserVideoExtracts.ts": {
+    "indexedDB": 6
+  },
+  "src/lib/bundleImageStore.ts": {
+    "indexedDB": 2
+  },
+  "src/lib/database.ts": {
+    "row": 5,
+    "indexedDB": 19
+  },
+  "src/lib/extension-bridge.ts": {
+    "row": 2
+  },
+  "src/lib/importRouting.ts": {
+    "row": 1
+  },
+  "src/lib/languageContentGeneration/pipeline.ts": {
+    "row": 1
+  },
+  "src/lib/languagePacks/manager.ts": {
+    "indexedDB": 6
+  },
+  "src/lib/smartTagging/browserOrganizationAdapter.ts": {
+    "row": 1
+  },
+  "src/lib/tagEditing/mutationAdapter.ts": {
+    "row": 1
+  },
+  "src/lib/tagEditing/storeReconciliation.ts": {
+    "row": 1
+  },
+  "src/pages/KnowledgeGraphPage.tsx": {
+    "row": 1
+  },
+  "src/pages/QueueScrollPage.tsx": {
+    "row": 3,
+    "grade": 2,
+    "decision": 4
+  },
+  "src/routes/queue.tsx": {
+    "sql": 1,
+    "decision": 2
+  },
+  "src/services/audio/browserAudioCheckpoints.ts": {
+    "indexedDB": 4
+  },
+  "src/stores/documentStore.ts": {
+    "row": 11
+  },
+  "src/stores/queueStore.ts": {
+    "decision": 5
+  },
+  "src/stores/smartTaggingQueueStore.ts": {
+    "row": 1
+  },
+  "src/test/issue6/browserFixture.ts": {
+    "row": 2
+  },
+  "src/themes/animatedImage/storage.ts": {
+    "indexedDB": 5
+  },
+  "src/themes/animatedImage/themeMutations.ts": {
+    "indexedDB": 10
+  },
+  "src/utils/appStateImport.ts": {
+    "row": 2
+  },
+  "src/utils/audioEditionPosition.ts": {
+    "indexedDB": 4
+  },
+  "src/utils/pushSubscription.ts": {
+    "indexedDB": 1
+  },
+  "src/utils/referenceImport.ts": {
+    "row": 2
+  },
+  "src/utils/ttsCache.ts": {
+    "indexedDB": 1
+  },
+  "src/visual/fixtures/audio-player-harness.tsx": {
+    "indexedDB": 2
+  },
+  "src-tauri/src/ai_learning/indexer.rs": {
+    "sql": 4
+  },
+  "src-tauri/src/ai_learning/mod.rs": {
+    "sql": 2
+  },
+  "src-tauri/src/ai_learning/retrieval.rs": {
+    "sql": 6
+  },
+  "src-tauri/src/ai_learning/test_support.rs": {
+    "sql": 1
+  },
+  "src-tauri/src/browser_sync_server.rs": {
+    "row": 6
+  },
+  "src-tauri/src/commands/algorithm.rs": {
+    "sql": 2,
+    "row": 4,
+    "grade": 2
+  },
+  "src-tauri/src/commands/analytics.rs": {
+    "row": 3
+  },
+  "src-tauri/src/commands/audio_sources.rs": {
+    "sql": 1
+  },
+  "src-tauri/src/commands/audiobook.rs": {
+    "row": 1
+  },
+  "src-tauri/src/commands/auto_postpone.rs": {
+    "sql": 10,
+    "row": 1
+  },
+  "src-tauri/src/commands/category.rs": {
+    "sql": 3
+  },
+  "src-tauri/src/commands/collection_archive.rs": {
+    "sql": 3
+  },
+  "src-tauri/src/commands/document.rs": {
+    "row": 10
+  },
+  "src-tauri/src/commands/document_bulk.rs": {
+    "row": 2
+  },
+  "src-tauri/src/commands/extract.rs": {
+    "row": 1
+  },
+  "src-tauri/src/commands/item_stats.rs": {
+    "sql": 1
+  },
+  "src-tauri/src/commands/learning_item.rs": {
+    "sql": 2,
+    "row": 1
+  },
+  "src-tauri/src/commands/legacy_import.rs": {
+    "sql": 1,
+    "row": 1
+  },
+  "src-tauri/src/commands/multipart_audiobook.rs": {
+    "sql": 1,
+    "row": 1
+  },
+  "src-tauri/src/commands/passage_scores.rs": {
+    "sql": 2
+  },
+  "src-tauri/src/commands/pdf_mobile.rs": {
+    "row": 2
+  },
+  "src-tauri/src/commands/podcast.rs": {
+    "row": 4
+  },
+  "src-tauri/src/commands/queue.rs": {
+    "row": 4
+  },
+  "src-tauri/src/commands/queue_bulk.rs": {
+    "sql": 7,
+    "row": 5
+  },
+  "src-tauri/src/commands/search.rs": {
+    "sql": 2
+  },
+  "src-tauri/src/commands/segmentation.rs": {
+    "row": 2
+  },
+  "src-tauri/src/commands/study_sources.rs": {
+    "sql": 6
+  },
+  "src-tauri/src/commands/tags.rs": {
+    "row": 3
+  },
+  "src-tauri/src/commands/video.rs": {
+    "row": 1
+  },
+  "src-tauri/src/commands/youtube_playlist.rs": {
+    "sql": 2
+  },
+  "src-tauri/src/database/assessment_blueprint_repository.rs": {
+    "sql": 1
+  },
+  "src-tauri/src/database/capture_repository.rs": {
+    "sql": 4,
+    "row": 3
+  },
+  "src-tauri/src/database/concept_repository.rs": {
+    "sql": 1
+  },
+  "src-tauri/src/database/document_privacy.rs": {
+    "sql": 1,
+    "row": 7
+  },
+  "src-tauri/src/database/document_repository.rs": {
+    "sql": 11,
+    "row": 13
+  },
+  "src-tauri/src/database/exam_grading_repository.rs": {
+    "sql": 1
+  },
+  "src-tauri/src/database/exam_session_repository.rs": {
+    "sql": 1
+  },
+  "src-tauri/src/database/item_activity_repository.rs": {
+    "sql": 2
+  },
+  "src-tauri/src/database/item_stats_repository.rs": {
+    "sql": 5
+  },
+  "src-tauri/src/database/language_lexicon_repository.rs": {
+    "sql": 2
+  },
+  "src-tauri/src/database/language_profile_repository.rs": {
+    "sql": 1
+  },
+  "src-tauri/src/database/learning_event_repository.rs": {
+    "row": 1
+  },
+  "src-tauri/src/database/learning_evidence_repository.rs": {
+    "sql": 1
+  },
+  "src-tauri/src/database/learning_goal_repository.rs": {
+    "row": 1
+  },
+  "src-tauri/src/database/learning_item_source.rs": {
+    "sql": 1,
+    "row": 1
+  },
+  "src-tauri/src/database/migrations.rs": {
+    "sql": 36,
+    "row": 1
+  },
+  "src-tauri/src/database/neural_queue_repository.rs": {
+    "sql": 2
+  },
+  "src-tauri/src/database/podcast_transcript_repository.rs": {
+    "sql": 2
+  },
+  "src-tauri/src/database/priority_rank.rs": {
+    "sql": 3
+  },
+  "src-tauri/src/database/reading_continuation.rs": {
+    "sql": 3
+  },
+  "src-tauri/src/database/reading_legacy_source.rs": {
+    "sql": 2
+  },
+  "src-tauri/src/database/reading_offer_preview.rs": {
+    "sql": 3
+  },
+  "src-tauri/src/database/recording_session_repository.rs": {
+    "sql": 6,
+    "row": 2
+  },
+  "src-tauri/src/database/repository.rs": {
+    "sql": 22,
+    "row": 39
+  },
+  "src-tauri/src/database/session_analysis_repository.rs": {
+    "sql": 1
+  },
+  "src-tauri/src/database/study_plan_repository.rs": {
+    "sql": 1
+  },
+  "src-tauri/src/database/study_source_repository.rs": {
+    "sql": 13
+  },
+  "src-tauri/src/database/video_extract_repository.rs": {
+    "sql": 1,
+    "row": 1
+  },
+  "src-tauri/src/golden_test_support.rs": {
+    "sql": 1
+  },
+  "src-tauri/src/integrations.rs": {
+    "row": 2
+  },
+  "src-tauri/src/issue6_test_support.rs": {
+    "sql": 1,
+    "row": 3
+  },
+  "src-tauri/src/kindle_clippings.rs": {
+    "sql": 3,
+    "row": 2
+  },
+  "src-tauri/src/lib.rs": {
+    "grade": 2
+  },
+  "src-tauri/src/mcp/tools.rs": {
+    "row": 5,
+    "grade": 4
+  },
+  "src-tauri/src/notebooklm.rs": {
+    "row": 2
+  },
+  "src-tauri/src/services/audio_playback.rs": {
+    "sql": 4
+  },
+  "src-tauri/src/services/position.rs": {
+    "sql": 1
+  },
+  "src-tauri/src/startup_fixture.rs": {
+    "sql": 1
+  },
+  "src-tauri/src/startup_fixture.sql": {
+    "sql": 1
+  },
+  "src-tauri/src/study_json_import.rs": {
+    "row": 1
+  },
+  "src-tauri/src/sync/full_state.rs": {
+    "sql": 11
+  },
+  "src-tauri/src/sync/merge.rs": {
+    "sql": 6
+  },
+  "src-tauri/src/twitter.rs": {
+    "row": 2
+  },
+  "src-tauri/src/youtube.rs": {
+    "sql": 2,
+    "row": 1
+  },
+  "src/visual/fixtures/reading-stop-session.ts": {
+    "row": 3
+  }
+}

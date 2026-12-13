@@ -14,6 +14,7 @@ vi.mock("../../../lib/tauri", () => ({
   isNativeMobile: tauriMocks.isNativeMobile,
   getPlatform: tauriMocks.getPlatform,
   invokeCommand: tauriMocks.invokeCommand,
+  listen: vi.fn(async () => () => {}),
 }));
 
 vi.mock("../../../lib/i18n", () => ({
@@ -102,10 +103,6 @@ vi.mock("../../../stores/settingsStore", async (importOriginal) => {
     },
   };
 });
-
-vi.mock("../../../utils/youtubeTranscriptBrowser", () => ({
-  fetchYouTubeTranscript: vi.fn(async () => []),
-}));
 
 vi.mock("../../video/VideoFeatures", () => ({
   VideoFeatures: () => null,

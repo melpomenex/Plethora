@@ -8,6 +8,7 @@ use super::types::{EntityType, SyncOperation, TableKind};
 pub const MAX_PUSH_RECORDS: usize = 500;
 pub const MAX_PUSH_BYTES: usize = 5 * 1024 * 1024;
 pub const SYNC_PROTOCOL_VERSION: &str = "1";
+pub const READING_CAPABILITY_EPOCH: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -67,6 +68,15 @@ pub struct PullResponseBody {
     pub has_more: bool,
     #[serde(default = "default_key_version")]
     pub account_key_epoch: u32,
+    #[serde(default = "default_key_version")]
+    pub reading_epoch: u32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapabilitiesResponseBody {
+    pub protocol_version: String,
+    pub reading_epoch: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -100,6 +110,7 @@ pub fn entity_type_for_table_kind(table_kind: &str) -> Option<EntityType> {
         "image_assets" | "image_asset" => Some(EntityType::ImageAsset),
         "tombstones" | "tombstone" => Some(EntityType::Tombstone),
         "learning_events" | "learning_event" => Some(EntityType::LearningEvent),
+        "reading_continuation_v2" => Some(EntityType::ReadingContinuationV2),
         _ => EntityType::parse(table_kind),
     }
 }

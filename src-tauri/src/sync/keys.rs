@@ -37,11 +37,6 @@ fn storage_root() -> Result<PathBuf> {
         .ok_or_else(|| PlethoraError::Internal("Sync key storage is not initialized".into()))
 }
 
-fn keyring_entry(account: &str) -> Result<keyring::Entry> {
-    keyring::Entry::new(SERVICE, account)
-        .map_err(|e| PlethoraError::Internal(format!("sync keyring entry: {e}")))
-}
-
 fn keys_dir() -> Result<PathBuf> {
     Ok(storage_root()?.join(SYNC_KEYS_DIR))
 }
@@ -137,18 +132,24 @@ fn decrypt_file(account: &str) -> Result<Option<Vec<u8>>> {
     Ok(Some(plaintext))
 }
 
+async fn protected_secret(
+    account: &str,
+    operation: &'static str,
+    value: Option<String>,
+) -> Result<Option<String>> {
+    let account = account.to_string();
+    tokio::task::spawn_blocking(move || {
+        crate::utils::keychain::credential_io(SERVICE, &account, operation, value.as_deref())
+            .map_err(PlethoraError::Internal)
+    })
+    .await
+    .map_err(|_| PlethoraError::Internal("Sync key storage interrupted".into()))?
+}
+
 async fn persist_secret(account: &str, value: &str) -> Result<()> {
     if keychain_enabled() {
-        let account = account.to_string();
-        let value = value.to_string();
-        tokio::task::spawn_blocking(move || {
-            let entry = keyring_entry(&account)?;
-            entry
-                .set_password(&value)
-                .map_err(|e| PlethoraError::Internal(format!("sync keyring set: {e}")))
-        })
-        .await
-        .map_err(|e| PlethoraError::Internal(format!("sync keyring set join: {e}")))?
+        protected_secret(account, "set", Some(value.to_owned())).await?;
+        Ok(())
     } else {
         encrypt_file(account, value.as_bytes())
     }
@@ -156,50 +157,40 @@ async fn persist_secret(account: &str, value: &str) -> Result<()> {
 
 async fn delete_secret(account: &str) -> Result<()> {
     if keychain_enabled() {
-        let account = account.to_string();
-        tokio::task::spawn_blocking(move || {
-            let entry = keyring_entry(&account)?;
-            match entry.delete_credential() {
-                Ok(()) => Ok(()),
-                Err(keyring::Error::NoEntry) => Ok(()),
-                Err(e) => Err(PlethoraError::Internal(format!("sync keyring delete: {e}"))),
-            }
-        })
-        .await
-        .map_err(|e| PlethoraError::Internal(format!("sync keyring delete join: {e}")))?
-    } else {
-        let path = file_path(account)?;
-        if path.exists() {
-            std::fs::remove_file(&path).map_err(|e| {
-                PlethoraError::Internal(format!(
-                    "Failed to delete sync key file {}: {e}",
-                    path.display()
-                ))
-            })?;
-        }
-        Ok(())
+        protected_secret(account, "clear", None).await?;
     }
+    let path = file_path(account)?;
+    if path.exists() {
+        std::fs::remove_file(&path)
+            .map_err(|_| PlethoraError::Internal("Failed to delete sync key file".into()))?;
+    }
+    Ok(())
 }
 
 async fn load_secret(account: &str) -> Result<Option<String>> {
     if keychain_enabled() {
-        let account = account.to_string();
-        tokio::task::spawn_blocking(move || {
-            let entry = keyring_entry(&account)?;
-            match entry.get_password() {
-                Ok(value) => Ok(Some(value)),
-                Err(keyring::Error::NoEntry) => Ok(None),
-                Err(e) => Err(PlethoraError::Internal(format!("sync keyring get: {e}"))),
-            }
-        })
-        .await
-        .map_err(|e| PlethoraError::Internal(format!("sync keyring get join: {e}")))?
-    } else {
-        Ok(decrypt_file(account)?
-            .map(|bytes| String::from_utf8(bytes))
-            .transpose()
-            .map_err(|e| PlethoraError::Internal(format!("Sync key file invalid UTF-8: {e}")))?)
+        if let Some(value) = protected_secret(account, "get", None).await? {
+            return Ok(Some(value));
+        }
     }
+    let value = decrypt_file(account)?
+        .map(String::from_utf8)
+        .transpose()
+        .map_err(|_| PlethoraError::Internal("Invalid legacy sync key".into()))?;
+    if let Some(secret) = &value {
+        if keychain_enabled() {
+            persist_secret(account, secret).await?;
+            if protected_secret(account, "get", None).await?.as_ref() != Some(secret) {
+                return Err(PlethoraError::Internal(
+                    "Could not verify migrated sync key".into(),
+                ));
+            }
+            std::fs::remove_file(file_path(account)?).map_err(|_| {
+                PlethoraError::Internal("Failed to remove migrated sync key file".into())
+            })?;
+        }
+    }
+    Ok(value)
 }
 
 pub async fn load_master_key() -> Result<Option<[u8; 32]>> {

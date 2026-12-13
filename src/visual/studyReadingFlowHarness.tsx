@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { readerCalendar } from '../lib/readingContinuation/hostCalendar';
 import { createRoot } from 'react-dom/client';
 import '../index.css';
 import '../styles/mobile.css';
@@ -20,6 +21,16 @@ import { first, makeBook, makePdf } from './fixtures/study-reading-sources';
 const now = '2026-11-17T00:00:00Z';
 const formats = ['markdown', 'html', 'epub', 'pdf'] as const;
 const pdf = makePdf();
+const richImageCapture = new URLSearchParams(location.search).has('articleImages');
+const readerFixtureParams = new URLSearchParams(location.search);
+const readingOffersEnabled = readerFixtureParams.has('readingOffers');
+const readingFixtureEnabled = readerFixtureParams.get('reader') === 'html' && readerFixtureParams.has('readingStop');
+const fixtureArticleText = '<p>A quorum can intersect across two majorities.</p>'.repeat(80);
+const capturedArticle = {
+  source: 'browser_extension',
+  browserImportMode: 'rich-preview' as const,
+  articleHtml: '<div><figure><img src="https://article-fixture.test/lead.svg" alt="Article banner"><figcaption>Banner caption</figcaption></figure><p>The article starts here.</p><figure><img src="https://article-fixture.test/chart.svg" alt="Data chart"><figcaption>Chart caption</figcaption></figure></div>',
+};
 const bookUrl = makeBook().then((bytes) =>
   URL.createObjectURL(new Blob([Uint8Array.from(bytes)], { type: 'application/epub+zip' })),
 );
@@ -28,9 +39,19 @@ const documents = formats.map((format): Document => ({
   contentHash: `revision-${format}`, contentUpdatedAt: now, dateAdded: now, dateModified: now, tags: [],
   isArchived: false, isFavorite: false, collectionId: 'fixture', extractCount: 0, learningItemCount: 0,
   priorityRating: 0, prioritySlider: 0, priorityScore: 0,
-  content: format === 'html' ? '<article><h1>HTML source</h1><p>A <strong>quorum</strong> can intersect across two majorities.</p></article>'
+  ...(format === 'html' && richImageCapture ? { metadata: capturedArticle } : {}),
+  content: format === 'html' ? (readingFixtureEnabled ? `<article><h1>Fixture reading document</h1>${fixtureArticleText}</article>`
+    : '<article><h1>HTML source</h1><p>A <strong>quorum</strong> can intersect across two majorities.</p></article>')
     : format === 'markdown' ? '# Markdown source\n\nA **quorum** can intersect across two majorities.' : first,
 }));
+if (readingOffersEnabled) {
+  for (const id of ["offer-oldest", "offer-priority", "offer-invited", "offer-outside"]) {
+    documents.push({
+      ...documents[1], id, title: id, contentHash: "revision-" + id,
+      content: `<article><h1>${id}</h1>${fixtureArticleText}</article>`,
+    });
+  }
+}
 const nodes = documents.map((doc, position): StudyPlanVersionNode => ({
   nodeId: 'topic-' + doc.id, title: `Evidence in ${doc.fileType.toUpperCase()}`, summary: '', position, included: true,
   learningObjectives: ['Explain how quorums intersect'], conceptLabel: '', conceptId: null, whyHere: null,
@@ -105,7 +126,7 @@ function beginAttempt(mode: 'exam' | 'practice'): AttemptDetail {
 const trailStorageKey = 'study-reading-flow-fixture';
 const missingDocument = new URLSearchParams(window.location.search).get('missing');
 const readerId = new URLSearchParams(window.location.search).get('reader');
-const Reader = readerId ? (await import('../components/viewer/DocumentViewer')).DocumentViewer : null;
+const Reader = readerId ? (await import('../components/viewer/DocumentViewerWrapper')).DocumentViewer : null;
 function readTrail(): StudyReadingTrail {
   return JSON.parse(localStorage.getItem(trailStorageKey) ?? 'null') ?? {
     planId: 'plan', versionId: 'v1', revision: 0, manifest: { assignments: [] }, session: null,
@@ -116,6 +137,9 @@ Object.defineProperty(window, '__TAURI_INTERNALS__', {
   value: {
     invoke: async (command: string, args?: Record<string, unknown>) => {
       switch (command) {
+        case 'get_reading_stop_context':
+        case 'submit_reading_stop':
+          return (fixtureReadingSession ?? fixtureReadingOffers)?.invoke(command, args) ?? null;
         case 'get_study_plan': return plan;
         case 'get_document': return args?.id === missingDocument ? null : documents.find((doc) => doc.id === args?.id) ?? null;
         case 'get_documents': return documents;
@@ -194,9 +218,59 @@ const planTab = { id: 'plan-tab', type: 'study-plans', title: 'Study Plan', cont
 const pane = createTabPane([planTab.id], planTab.id);
 useTabsStore.setState({ tabs: [planTab], rootPane: pane, activeTabHistory: [planTab.id], navigationPaneId: pane.id });
 
+const fixtureReadingSession = readingFixtureEnabled
+  ? await (await import("./fixtures/reading-stop-session")).openReadingStopFixture()
+  : undefined;
+if (fixtureReadingSession) Object.assign(window, { readingStopFixture: fixtureReadingSession.summary });
+const fixtureReadingOffers = readingOffersEnabled
+  ? await (await import("./fixtures/reading-stop-session")).openReadingOffersFixture()
+  : undefined;
+if (fixtureReadingOffers) Object.assign(window, { readingOffersFixture: fixtureReadingOffers.preview });
+
+function ReadingOffersFixture() {
+  type Proposal = Awaited<ReturnType<NonNullable<typeof fixtureReadingOffers>["prepare"]>>;
+  const [proposal, setProposal] = useState<Proposal>(null);
+  const [ready, setReady] = useState(false);
+  const [shown, setShown] = useState(false);
+  const [error, setError] = useState("");
+  const host = useRef<{ id: string; revision: string } | null>(null);
+  const presenting = useRef(false);
+  if (!Reader || !fixtureReadingOffers) return null;
+  const fixture = fixtureReadingOffers;
+  return <main className="flex h-dvh min-h-0 flex-col">
+    <div className="flex flex-wrap items-center gap-3 p-2">
+      <strong>Reading scheduler demo · sample data only</strong>
+      <button type="button" disabled={presenting.current} onClick={() => {
+        setReady(false); setShown(false); setError(""); host.current = null;
+        void fixture.prepare().then(setProposal, () => setError("Could not prepare an item"));
+      }}>Prepare next document</button>
+      <button type="button" disabled={!ready || shown || presenting.current} onClick={() => {
+        if (!proposal || presenting.current) return;
+        presenting.current = true;
+        void proposal.present(readerCalendar(), (id, revision) => document.visibilityState === "visible" &&
+          document.hasFocus() && host.current?.id === id && host.current?.revision === revision
+        ).then(() => setShown(true), () => setError("Could not show this item. Prepare it again."))
+          .finally(() => { presenting.current = false; });
+      }}>Show prepared document</button>
+      {error && <span role="alert">{error}</span>}
+      {shown && <span role="status">Presented {proposal?.document}</span>}
+    </div>
+    <div className="min-h-0 flex-1" style={{ visibility: shown ? "visible" : "hidden" }} aria-hidden={!shown}>
+      {proposal && <Reader key={proposal.document} documentId={proposal.document} onReadableHtml={(source) => {
+        if (source.id === proposal.document && source.revision === proposal.contentRevision) {
+          host.current = source;
+          setReady(true);
+        }
+      }} />}
+    </div>
+  </main>;
+}
+
+
 function App() {
   const tabs = useTabsStore((state) => state.tabs);
   const root = useTabsStore((state) => state.rootPane);
+  if (fixtureReadingOffers) return <ReadingOffersFixture />;
   if (Reader && readerId) {
     return <main className="h-dvh"><Reader documentId={readerId} /></main>;
   }

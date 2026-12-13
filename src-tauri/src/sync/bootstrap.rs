@@ -40,8 +40,18 @@ async fn load_bootstrap_state(
     Ok(row.unwrap_or_else(|| ("idle".to_string(), None, None, 0, 0)))
 }
 
+async fn owner_reading_epoch(tx: &mut sqlx::Transaction<'_, Sqlite>) -> Result<i64> {
+    let epoch: Option<i64> = sqlx::query_scalar("SELECT MAX(epoch) FROM reading_owners")
+        .fetch_one(&mut **tx)
+        .await
+        .ok()
+        .flatten();
+    Ok(epoch.unwrap_or(1))
+}
+
 pub async fn bootstrap_upload_scan(pool: &Pool<Sqlite>) -> Result<BootstrapProgress> {
     let mut tx = pool.begin().await?;
+    let reading_epoch = owner_reading_epoch(&mut tx).await?;
     let (phase, cursor_entity, cursor_id, total_entities, mut completed) =
         load_bootstrap_state(&mut tx).await?;
 
@@ -78,7 +88,10 @@ pub async fn bootstrap_upload_scan(pool: &Pool<Sqlite>) -> Result<BootstrapProgr
         total_entities
     } else {
         let mut sum = 0i64;
-        for (table, _) in tables {
+        for (table, entity_type) in tables {
+            if entity_type == EntityType::Document && reading_epoch >= 2 {
+                continue;
+            }
             let count: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
                 .fetch_one(&mut *tx)
                 .await?;
@@ -88,6 +101,9 @@ pub async fn bootstrap_upload_scan(pool: &Pool<Sqlite>) -> Result<BootstrapProgr
     };
 
     'outer: for (table, entity_type) in tables {
+        if entity_type == EntityType::Document && reading_epoch >= 2 {
+            continue;
+        }
         if let Some(ref cursor) = next_entity {
             if cursor.as_str() != table {
                 continue;
@@ -538,6 +554,31 @@ mod tests {
             .find(|(entity_type, _)| entity_type == "review_result")
             .expect("review result staged");
         assert_eq!(review.1, "append_event");
+    }
+
+    #[tokio::test]
+    async fn bootstrap_scan_fences_legacy_documents_at_reading_epoch_2() {
+        let pool = test_pool().await;
+        sqlx::query(
+            "INSERT INTO reading_owners (owner, epoch, writable, actor) VALUES ('local', 2, 0, 'actor-1')",
+        )
+        .execute(&pool)
+        .await
+        .expect("seed owner");
+        crate::golden_test_support::load_golden_corpus(&pool)
+            .await
+            .expect("seed corpus");
+
+        let progress = bootstrap_upload_scan(&pool).await.expect("bootstrap scan");
+        assert!(progress.phase != "error");
+
+        let doc_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sync_outbox WHERE entity_type = 'document'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("outbox count");
+        assert_eq!(doc_count, 0);
     }
 
     async fn seed_review_environment(pool: &Pool<Sqlite>) {

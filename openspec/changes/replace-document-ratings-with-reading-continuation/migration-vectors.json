@@ -1,0 +1,287 @@
+{
+  "now": 1797076800000,
+  "zone": {
+    "name": "America/New_York",
+    "version": "fixture-v1",
+    "from": 1790812800000,
+    "until": 1798761600000,
+    "offsets": [
+      [
+        1790812800000,
+        -14400
+      ],
+      [
+        1793512800000,
+        -18000
+      ]
+    ]
+  },
+  "rows": [
+    {
+      "date": "2026-02-29",
+      "previouslyScheduled": false,
+      "explicitPriority": false,
+      "prioritySlider": null,
+      "priorityRating": null,
+      "done": false,
+      "archived": false,
+      "dismissed": false,
+      "suspended": false,
+      "removed": false,
+      "allowed": true,
+      "lifecycleKnown": true,
+      "id": "z-malformed"
+    },
+    {
+      "date": null,
+      "previouslyScheduled": false,
+      "explicitPriority": true,
+      "prioritySlider": 0,
+      "priorityRating": null,
+      "done": false,
+      "archived": false,
+      "dismissed": false,
+      "suspended": false,
+      "removed": false,
+      "allowed": true,
+      "lifecycleKnown": true,
+      "id": "a-fresh"
+    },
+    {
+      "date": null,
+      "previouslyScheduled": true,
+      "explicitPriority": false,
+      "prioritySlider": null,
+      "priorityRating": null,
+      "done": false,
+      "archived": false,
+      "dismissed": false,
+      "suspended": false,
+      "removed": false,
+      "allowed": true,
+      "lifecycleKnown": true,
+      "id": "b-unclear"
+    },
+    {
+      "date": "2026-12-13T10:00:12.0001+05:30",
+      "previouslyScheduled": false,
+      "explicitPriority": false,
+      "prioritySlider": null,
+      "priorityRating": 5,
+      "done": false,
+      "archived": false,
+      "dismissed": false,
+      "suspended": false,
+      "removed": false,
+      "allowed": true,
+      "lifecycleKnown": true,
+      "id": "c-future"
+    },
+    {
+      "date": "2026-12-10 13:17:04",
+      "previouslyScheduled": false,
+      "explicitPriority": false,
+      "prioritySlider": null,
+      "priorityRating": null,
+      "done": false,
+      "archived": false,
+      "dismissed": false,
+      "suspended": false,
+      "removed": false,
+      "allowed": true,
+      "lifecycleKnown": true,
+      "id": "d-sqlite"
+    },
+    {
+      "date": "2026-12-11",
+      "previouslyScheduled": false,
+      "explicitPriority": false,
+      "prioritySlider": null,
+      "priorityRating": null,
+      "done": false,
+      "archived": false,
+      "dismissed": false,
+      "suspended": false,
+      "removed": false,
+      "allowed": true,
+      "lifecycleKnown": true,
+      "id": "e-past-day"
+    },
+    {
+      "date": "2026-12-11",
+      "previouslyScheduled": false,
+      "explicitPriority": false,
+      "prioritySlider": null,
+      "priorityRating": null,
+      "done": true,
+      "archived": false,
+      "dismissed": false,
+      "suspended": true,
+      "removed": false,
+      "allowed": true,
+      "lifecycleKnown": true,
+      "id": "f-excluded"
+    },
+    {
+      "date": "2026-12-11",
+      "previouslyScheduled": false,
+      "explicitPriority": false,
+      "prioritySlider": null,
+      "priorityRating": null,
+      "done": false,
+      "archived": false,
+      "dismissed": false,
+      "suspended": false,
+      "removed": false,
+      "allowed": true,
+      "lifecycleKnown": false,
+      "id": "g-unknown"
+    },
+    {
+      "date": null,
+      "previouslyScheduled": false,
+      "explicitPriority": false,
+      "prioritySlider": null,
+      "priorityRating": null,
+      "done": false,
+      "archived": false,
+      "dismissed": false,
+      "suspended": false,
+      "removed": false,
+      "allowed": false,
+      "lifecycleKnown": true,
+      "id": "h-disallowed"
+    },
+    {
+      "date": "2026-11-01",
+      "previouslyScheduled": false,
+      "explicitPriority": false,
+      "prioritySlider": null,
+      "priorityRating": null,
+      "done": false,
+      "archived": false,
+      "dismissed": false,
+      "suspended": false,
+      "removed": false,
+      "allowed": true,
+      "lifecycleKnown": true,
+      "id": "i-dst"
+    },
+    {
+      "date": "2020-01-15",
+      "previouslyScheduled": false,
+      "explicitPriority": false,
+      "prioritySlider": null,
+      "priorityRating": null,
+      "done": false,
+      "archived": false,
+      "dismissed": false,
+      "suspended": false,
+      "removed": false,
+      "allowed": true,
+      "lifecycleKnown": true,
+      "id": "j-no-zone"
+    },
+    {
+      "date": null,
+      "previouslyScheduled": false,
+      "explicitPriority": false,
+      "prioritySlider": null,
+      "priorityRating": null,
+      "done": false,
+      "archived": false,
+      "dismissed": false,
+      "suspended": false,
+      "removed": true,
+      "allowed": true,
+      "lifecycleKnown": true,
+      "id": "k-removed"
+    }
+  ],
+  "expected": [
+    [
+      "a-fresh",
+      null,
+      null,
+      true,
+      0
+    ],
+    [
+      "b-unclear",
+      null,
+      "missingDateAfterScheduling",
+      false,
+      50
+    ],
+    [
+      "c-future",
+      1797136212001,
+      null,
+      false,
+      90
+    ],
+    [
+      "d-sqlite",
+      1796908624000,
+      null,
+      true,
+      50
+    ],
+    [
+      "e-past-day",
+      1796965200000,
+      null,
+      true,
+      50
+    ],
+    [
+      "f-excluded",
+      1796965200000,
+      null,
+      false,
+      50
+    ],
+    [
+      "g-unknown",
+      1796965200000,
+      "unknownLifecycle",
+      false,
+      50
+    ],
+    [
+      "h-disallowed",
+      null,
+      null,
+      false,
+      50
+    ],
+    [
+      "i-dst",
+      1793505600000,
+      null,
+      true,
+      50
+    ],
+    [
+      "j-no-zone",
+      null,
+      "zoneDataRequired",
+      false,
+      50
+    ],
+    [
+      "k-removed",
+      null,
+      null,
+      false,
+      50
+    ],
+    [
+      "z-malformed",
+      null,
+      "malformedDate",
+      false,
+      50
+    ]
+  ]
+}

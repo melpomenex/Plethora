@@ -43,7 +43,7 @@ describe("previous session startup notice", () => {
     await screen.findByRole("status");
     fireEvent.click(screen.getByRole("button", { name: "View incident" }));
     expect(onViewIncident).toHaveBeenCalledWith("incident");
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: /^Dismiss$/ }));
     expect(acknowledgePreviousSession).toHaveBeenCalledOnce();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     unmount();

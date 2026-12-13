@@ -1,58 +1,28 @@
 /**
- * Store Release Readiness & Platform Policy Verification
- *
- * Verifies runtime invariants and build configuration required for
- * Apple App Store and Google Play commercial store approvals.
+ * The frontend can describe the intended channel, but has no access to the
+ * signed bytes, build provenance or release-owner evidence. Only the offline
+ * qualification CLI can make a release decision.
  */
-
-export interface StoreReleaseReport {
-  isStoreCompliant: boolean;
-  platform: 'ios' | 'android' | 'desktop' | 'web';
-  selfUpdaterDisabled: boolean;
-  inAppAccountDeletionSupported: boolean;
-  dataSafetyAnswers: {
-    collectedDataTypes: string[];
-    isEncryptedInTransit: boolean;
-    canUsersRequestDeletion: boolean;
-  };
-  policyNotes: string[];
-}
+export type StoreReadinessStatus =
+  | "PASS"
+  | "FAIL"
+  | "UNVERIFIED"
+  | "NOT_APPLICABLE"
+  | "MANUAL_REVIEW_REQUIRED";
 
 export function evaluateStoreReadiness(
-  platform: 'ios' | 'android' | 'desktop' | 'web',
-  buildTarget: 'store' | 'sideload' | 'development'
-): StoreReleaseReport {
-  const isStoreBuild = buildTarget === 'store';
-  const selfUpdaterDisabled = isStoreBuild || platform === 'ios';
-
-  const collectedDataTypes = [
-    'User Account Email (Authentication only)',
-    'Encrypted Sync Payloads (E2E Encrypted - Zero Knowledge)',
-    'Aggregated Anonymized Metric Counts (No Document Content)',
-  ];
-
-  const policyNotes: string[] = [];
-
-  if (platform === 'ios') {
-    policyNotes.push('Complies with Apple App Store Guideline 2.5.2 (No executable code downloads).');
-    policyNotes.push('Complies with Guideline 5.1.1(v) (In-app account deletion enabled).');
-  } else if (platform === 'android') {
-    if (isStoreBuild) {
-      policyNotes.push('REQUEST_INSTALL_PACKAGES permission omitted from Play release build.');
-    }
-    policyNotes.push('Complies with Google Play Data Safety policy and account deletion requirements.');
+  platform: "ios" | "android" | "desktop" | "web",
+  buildTarget: "store" | "sideload" | "development",
+): { platform: typeof platform; status: StoreReadinessStatus; reason: string } {
+  if (buildTarget !== "store") {
+    return { platform, status: "NOT_APPLICABLE", reason: "Non-store build" };
   }
-
+  if (platform !== "android" && platform !== "ios") {
+    return { platform, status: "FAIL", reason: "Unsupported mobile store target" };
+  }
   return {
-    isStoreCompliant: true,
     platform,
-    selfUpdaterDisabled,
-    inAppAccountDeletionSupported: true,
-    dataSafetyAnswers: {
-      collectedDataTypes,
-      isEncryptedInTransit: true,
-      canUsersRequestDeletion: true,
-    },
-    policyNotes,
+    status: "UNVERIFIED",
+    reason: "Inspect this signed artifact with scripts/store-qualification.py.",
   };
 }

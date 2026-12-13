@@ -1,3 +1,4 @@
+import { sendAudio } from "../../../lib/privacy/aiEgress";
 import { mapHttpError, readProviderMessage, TTSServiceError } from "../errors";
 import { createOwnedObjectUrl } from "../../../diagnostics/ownedObjectUrl";
 
@@ -33,12 +34,14 @@ export async function fetchJson(
   return runWithRetry(provider, async () => {
     let response: Response;
     try {
-      response = await fetch(url, init);
+      response = init.body
+        ? await sendAudio("tts", provider, url, init)
+        : await fetch(url, { ...init, redirect: "error", credentials: "omit" });
     } catch (error) {
       const rawMsg = error instanceof Error ? error.message : "Network error";
       const isOpaque = /load failed|failed to fetch|networkerror/i.test(rawMsg);
       const cleanMsg = isOpaque
-        ? `Could not connect to ${provider} service at ${url}. Ensure the service is running and accessible.`
+        ? `Could not connect to ${provider} service at the configured endpoint. Ensure the service is running and accessible.`
         : rawMsg;
       throw new TTSServiceError(cleanMsg, "network", true);
     }
@@ -70,12 +73,14 @@ export async function fetchBinary(
   return runWithRetry(provider, async () => {
     let response: Response;
     try {
-      response = await fetch(url, init);
+      response = init.body
+        ? await sendAudio("tts", provider, url, init)
+        : await fetch(url, { ...init, redirect: "error", credentials: "omit" });
     } catch (error) {
       const rawMsg = error instanceof Error ? error.message : "Network error";
       const isOpaque = /load failed|failed to fetch|networkerror/i.test(rawMsg);
       const cleanMsg = isOpaque
-        ? `Could not connect to ${provider} service at ${url}. Ensure the service is running and accessible.`
+        ? `Could not connect to ${provider} service at the configured endpoint. Ensure the service is running and accessible.`
         : rawMsg;
       throw new TTSServiceError(cleanMsg, "network", true);
     }

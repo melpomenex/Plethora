@@ -3,6 +3,8 @@
  * Supports OpenAI, Anthropic, and local Ollama models with streaming support
  */
 
+import { authorizeChat, isLocalChat } from "../../lib/privacy/aiEgress";
+import { isCloudAiDisclosed } from "../../lib/privacy/cloudAiDisclosure";
 import { invokeCommand, isTauri, listen, type UnlistenFn } from "../../lib/tauri";
 import { resolveRequestPolicy, type LlmRequestPolicy } from "./policy";
 import { normalizeLLMResponse, type LLMResponseKind } from "./response";
@@ -128,9 +130,22 @@ export interface StreamOptions {
 /**
  * Chat with LLM (non-streaming)
  */
+async function dispatchPermission(request: LLMRequest, signal?: AbortSignal) {
+  const scope = await authorizeChat(request, signal);
+  if (!isTauri() || isLocalChat(scope)) return {};
+  const dispatchTicket = await invokeCommand<string>("llm_authorize_dispatch", {
+    provider: scope.provider, baseUrl: scope.baseUrl, model: scope.model,
+  });
+  if (!dispatchTicket || signal?.aborted || !isCloudAiDisclosed(scope)) {
+    throw new Error("Cloud AI permission expired.");
+  }
+  return { dispatchTicket };
+}
+
 export async function chatWithLLM(request: LLMRequest): Promise<LLMResponse> {
   if (isSubscriptionProvider(request.provider)) return completeWithSubscription(request.provider, request);
   return normalizeLLMResponse(await invokeCommand<unknown>("llm_chat", {
+    ...await dispatchPermission(request),
     provider: request.provider,
     model: request.model,
     messages: request.messages,
@@ -252,6 +267,7 @@ export async function chatWithContext(
   );
   return normalizeLLMResponse(await invokeCommand<unknown>("llm_chat_with_context", {
     ...request,
+    ...await dispatchPermission(request),
     context: request.context,
   }));
 }
@@ -404,6 +420,7 @@ export async function streamChatWithLLM(
       throw Object.assign(new Error("Model stream was cancelled."), { code: "cancelled" });
     }
     await invokeCommand(request.context ? "llm_stream_chat_with_context" : "llm_stream_chat", {
+      ...await dispatchPermission(request, options.signal),
       provider: request.provider,
       model: request.model,
       messages: request.messages,

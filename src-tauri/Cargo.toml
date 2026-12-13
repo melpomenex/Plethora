@@ -11,6 +11,7 @@ name = "plethora_tauri_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
+serde_json = "1"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
@@ -34,8 +35,6 @@ tauri-plugin-dialog = "2.7"
 tauri-plugin-fs = "2"
 tauri-plugin-shell = "2"
 tauri-plugin-notification = "2"
-tauri-plugin-updater = "2"
-tauri-plugin-process = "2"
 # OS info plugin — used by the frontend to detect native mobile builds
 # (platform() returns "android"/"ios"/"macos"/...) so the mobile UI shell
 # renders inside the Android/iOS Tauri webview. Compiles for all targets,
@@ -69,7 +68,7 @@ plethora-storekit = { path = "plugins/plethora-storekit" }
 # platform_unsupported. Server-side acknowledgement is authoritative.
 # See plugins/plethora-playbilling/.
 plethora-playbilling = { path = "plugins/plethora-playbilling" }
-plethora-healthkit = { path = "plugins/plethora-healthkit" }
+plethora-healthkit = { optional = true, path = "plugins/plethora-healthkit" }
 plethora-healthconnect = { path = "plugins/plethora-healthconnect" }
 # In-repo mobile plugin for on-device TTS on Android via sherpa-onnx
 # (KittenTTS Micro / Kokoro-82M). The Rust side is a thin shim that registers
@@ -241,6 +240,8 @@ resvg = "0.51.0"
 # and src/screenshot.rs), and the `screenshot` cargo feature is a no-op there
 # because `xcap` is absent from the dependency graph on those targets.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-process = "2"
+tauri-plugin-updater = "2"
 # Must register before other plugins. Forwards argv from second instances to the
 # running process (see src/external_open.rs).
 tauri-plugin-single-instance = "2"
@@ -278,7 +279,14 @@ objc2-foundation = { version = "0.3", features = ["NSData"] }
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.61.3", features = ["Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_System_Com"] }
 
+[target.'cfg(target_os = "ios")'.dependencies]
+plethora-backup-exclusion = { path = "plugins/plethora-backup-exclusion" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+plethora-credential-vault = { path = "plugins/plethora-credential-vault" }
+
 [features]
+native-healthkit = ["dep:plethora-healthkit"]
 startup-bench = []
 # Disable custom-protocol to use http://localhost instead of tauri://
 # This allows YouTube iframe embeds to work properly without Error 153

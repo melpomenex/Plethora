@@ -1,3 +1,4 @@
+import { sendAudio } from "../lib/privacy/aiEgress";
 /**
  * Groq Transcription API
  * 
@@ -310,7 +311,7 @@ async function transcribeChunk(
   formData.append('timestamp_granularities[]', 'word');
   formData.append('temperature', '0');
   
-  const response = await fetch(`${GROQ_API_BASE}/audio/transcriptions`, {
+  const response = await sendAudio("transcription", "groq", `${GROQ_API_BASE}/audio/transcriptions`, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${apiKey}`,
@@ -469,7 +470,7 @@ async function transcribeUrl(options: GroqTranscriptionOptions): Promise<GroqTra
   const timeoutId = setTimeout(() => controller.abort(), 120_000);
   let response: Response;
   try {
-    response = await fetch(`${GROQ_API_BASE}/audio/transcriptions`, {
+    response = await sendAudio("transcription", "groq", `${GROQ_API_BASE}/audio/transcriptions`, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${apiKey}`,
@@ -557,7 +558,7 @@ async function transcribeSingleFile(
   const timeoutId = setTimeout(() => controller.abort(), 120_000);
   let response: Response;
   try {
-    response = await fetch(`${GROQ_API_BASE}/audio/transcriptions`, {
+    response = await sendAudio("transcription", "groq", `${GROQ_API_BASE}/audio/transcriptions`, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${apiKey}`,

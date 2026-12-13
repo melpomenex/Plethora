@@ -651,43 +651,7 @@ export function ItemDetailsPopover({
               </div>
             </div>
 
-            {target.type === "document" && details.intervalModifier != null && (
-              <div className="space-y-1.5">
-                <div className="text-xs text-muted-foreground">Interval Modifier</div>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    min="0.1"
-                    max="5.0"
-                    step="0.1"
-                    value={localModifier}
-                    onChange={(e) => setLocalModifier(e.target.value)}
-                    onBlur={() => void handleSaveModifier()}
-                    onKeyDown={(e) => { if (e.key === "Enter") void handleSaveModifier(); }}
-                    disabled={isSavingModifier}
-                    className="w-20 px-2 py-1 text-xs rounded border border-border bg-background focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
-                  />
-                  <span className="text-xs text-muted-foreground">x</span>
-                  {isSavingModifier && <CircleNotch className="w-3 h-3 animate-spin text-muted-foreground" />}
-                  {parseFloat(localModifier) !== 1.0 && (
-                    <button
-                      type="button"
-                      onClick={() => { setLocalModifier("1.0"); void handleSaveModifier(1.0); }}
-                      className="text-[10px] text-muted-foreground hover:text-foreground underline"
-                    >
-                      Reset
-                    </button>
-                  )}
-                </div>
-                {(() => {
-                  const v = parseFloat(localModifier);
-                  if (!Number.isNaN(v) && (v <= 0.3 || v >= 3.0)) {
-                    return <div className="text-[10px] text-amber-500">Extreme value — intervals will be significantly {v < 1 ? "shorter" : "longer"}</div>;
-                  }
-                  return null;
-                })()}
-              </div>
-            )}
+            {/* Document interval modifier retired: documents use Reading Continuation */}
 
             {details.firstReviewedAt && (
               <div className="text-xs">

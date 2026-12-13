@@ -121,6 +121,20 @@ describe("settingsStore scroll queue composition migration", () => {
     return useSettingsStore.getState().settings.scrollQueue.composition;
   }
 
+  it("defaults legacy libraries to bottom independently of rating preferences", async () => {
+    await rehydrateWith({ ratingOrbsPosition: "left" });
+    expect(useSettingsStore.getState().settings.scrollQueue).toMatchObject({
+      readingControlsPosition: "bottom", ratingOrbsPosition: "left",
+    });
+  });
+
+  it("restores the chosen reading edge and defaults unrecognized values", async () => {
+    await rehydrateWith({ readingControlsPosition: "top", ratingOrbsPosition: "right" });
+    expect(useSettingsStore.getState().settings.scrollQueue.readingControlsPosition).toBe("top");
+    await rehydrateWith({ readingControlsPosition: "invalid" });
+    expect(useSettingsStore.getState().settings.scrollQueue.readingControlsPosition).toBe("bottom");
+  });
+
   it("migrates the old default (30%, extracts count as flashcards) close to the new default", async () => {
     const composition = await rehydrateWith({
       flashcardPercentage: 30,

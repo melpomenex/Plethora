@@ -1,3 +1,4 @@
+import { sendAudio } from "../../../lib/privacy/aiEgress";
 import { ensureCloudAiDisclosure } from "../../../lib/privacy/cloudAiDisclosure";
 import { useSettingsStore } from "../../../stores/settingsStore";
 import {
@@ -100,7 +101,7 @@ export async function postGeminiTranscription(
 
   let response: Response;
   try {
-    response = await fetch(GEMINI_TRANSCRIPTION_URL, {
+    response = await sendAudio("transcription", "gemini", GEMINI_TRANSCRIPTION_URL, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,

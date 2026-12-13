@@ -86,20 +86,24 @@ export function DeleteAccountFlow({ open, onClose }: DeleteAccountFlowProps) {
       });
 
       if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
+        const errData = await res.json().catch(() => null);
+        const serverMessage =
+          typeof errData?.error?.message === 'string' && errData.error.message.trim().length > 0
+            ? errData.error.message
+            : null;
         const message =
-          errData?.error?.message ||
-          'Account deletion failed on the server. Your account and data remain intact — you are still signed in.';
+          serverMessage ??
+          'Deletion status could not be confirmed due to an unexpected server response. Check your connection and retry deletion, or try signing in again to verify. You remain signed in for now.';
         setStep({ kind: 'error', message });
         return;
       }
 
-      const data = await res.json().catch(() => ({}));
+      const data = await res.json().catch(() => null);
       if (data?.success !== true) {
         setStep({
           kind: 'error',
           message:
-            'The server did not confirm deletion. Your account and data remain intact — you are still signed in.',
+            'Deletion status could not be confirmed from the server response. Check your connection and retry deletion, or try signing in again to verify. You remain signed in for now.',
         });
         return;
       }
@@ -114,11 +118,11 @@ export function DeleteAccountFlow({ open, onClose }: DeleteAccountFlowProps) {
       });
       setStep({ kind: 'success' });
     } catch (err) {
-      // Network failure / unexpected error: remain signed in, offer retry.
+      // Network/timeout failure: status is unknown; remain signed in so user can retry or verify.
       const detail = err instanceof Error ? err.message : String(err);
       setStep({
         kind: 'error',
-        message: `Account deletion could not be completed (${detail}). Your account and data remain intact — you are still signed in.`,
+        message: `Deletion status could not be confirmed (${detail}). Your request may or may not have reached the server — check your connection and retry deletion, or try signing in again to verify. You remain signed in for now.`,
       });
     } finally {
       setIsDeleting(false);
@@ -145,11 +149,21 @@ export function DeleteAccountFlow({ open, onClose }: DeleteAccountFlowProps) {
             <h2 className="text-lg font-semibold text-destructive">Delete your Plethora account?</h2>
 
             <div className="space-y-2 text-sm text-muted-foreground">
-              <p className="font-medium text-foreground">This permanently deletes, for every device:</p>
+              <p className="font-medium text-foreground">What happens when you delete your account:</p>
               <ul className="list-disc pl-5 space-y-1">
-                <li>Your Plethora account and sign-in sessions</li>
-                <li>Cloud-synced data, sync history, and device registrations</li>
-                <li>API tokens, webhooks, and cloud usage records</li>
+                <li>
+                  Your Plethora account, sign-in sessions, and cloud database records (sync history,
+                  device registrations, API tokens, webhooks, and usage records) are deleted
+                  immediately
+                </li>
+                <li>
+                  Associated cloud storage objects (uploaded files and offloaded sync blobs) are
+                  queued for asynchronous cleanup and retried automatically until removed
+                </li>
+                <li>
+                  Routine infrastructure backups, if any, expire according to normal backup rotation
+                  rather than immediate purge
+                </li>
               </ul>
 
               <p className="font-medium text-foreground pt-2">This does NOT delete:</p>
@@ -202,8 +216,9 @@ export function DeleteAccountFlow({ open, onClose }: DeleteAccountFlowProps) {
             <h2 className="text-lg font-semibold text-destructive">Confirm account deletion</h2>
             <p className="text-sm text-muted-foreground">
               This cannot be undone. Type <span className="font-mono font-semibold text-foreground">DELETE</span>{' '}
-              to permanently delete your Plethora account and all cloud data. Your local library
-              stays on this device; an Apple subscription is not cancelled.
+              to permanently delete your Plethora account and cloud database records immediately
+              (associated cloud storage objects are queued for asynchronous cleanup). Your local
+              library stays on this device; an Apple subscription is not cancelled.
             </p>
             <input
               value={confirmText}
@@ -235,9 +250,10 @@ export function DeleteAccountFlow({ open, onClose }: DeleteAccountFlowProps) {
           <>
             <h2 className="text-lg font-semibold">Account deleted</h2>
             <p className="text-sm text-muted-foreground">
-              Your Plethora account and all cloud data have been permanently deleted. You have been
-              signed out and cloud sync is disabled; this device now works in local-only mode with
-              your local library intact.
+              Your Plethora account and cloud database records have been deleted, and any associated
+              cloud storage objects are queued for asynchronous cleanup. You have been signed out
+              and cloud sync is disabled; this device now works in local-only mode with your local
+              library intact.
             </p>
             <p className="text-sm text-muted-foreground">
               If you had an Apple subscription, note that it was <strong>not</strong> cancelled — it

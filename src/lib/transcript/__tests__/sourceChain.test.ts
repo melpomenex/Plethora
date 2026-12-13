@@ -1,208 +1,64 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { resolveTranscript } from "../sourceChain";
-import { useSettingsStore } from "../../../stores/settingsStore";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { importLocalCaptions, parseLocalCaptions, resolveTranscript } from "../sourceChain";
 
-// Mock tauri
-const mockInvokeCommand = vi.fn();
-vi.mock("../../tauri", () => ({
-  isTauri: () => true,
-  invokeCommand: (...args: any[]) => mockInvokeCommand(...args),
-}));
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("../../tauri", () => ({ invokeCommand: invoke }));
+const sample = "1\r\n00:00:02,200 --> 00:00:03,300\r\nHello\r\nworld";
+const file = { name: "captions.srt", size: 50, text: async () => sample } as File;
 
-// Mock browser transcript fetcher
-const mockFetchFromBrowser = vi.fn();
-vi.mock("../../../utils/youtubeTranscriptBrowser", () => ({
-  fetchYouTubeTranscript: (...args: any[]) => mockFetchFromBrowser(...args),
-}));
-
-// Mock settingsStore
-const originalSettings = useSettingsStore.getState().settings;
-
-describe("Transcript Source Chain", () => {
+describe("authorized local transcript provider", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    // Reset settings to default
-    useSettingsStore.setState({
-      settings: {
-        ...originalSettings,
-        youtube: {
-          apiKey: undefined,
-          enabled: false,
-          transcriptServerUrl: undefined,
-          transcriptServerApiKey: undefined,
-          transcriptOnDeviceEnabled: true,
-        },
-      },
-    });
+    invoke.mockReset();
+    vi.stubGlobal("fetch", vi.fn(() => { throw Error("unexpected network"); }));
   });
-
-  it("resolves from on-device when successful", async () => {
-    mockInvokeCommand.mockResolvedValue({
-      status: "ok",
-      segments: [{ text: "Hello", start: 0, duration: 1 }],
-      language: "en",
-    });
-
-    const result = await resolveTranscript("video123");
-
-    expect(result.source).toBe("on-device");
-    expect(result.segments).toEqual([{ text: "Hello", start: 0, duration: 1 }]);
-    expect(mockInvokeCommand).toHaveBeenCalledWith("fetch_youtube_transcript_on_device", {
-      videoId: "video123",
-      language: undefined,
-      documentId: null,
-      forceRefresh: false,
-    });
+  afterEach(() => {
+    expect(fetch).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
-
-  it("raises terminal error and does not fall through if NoCaptions", async () => {
-    mockInvokeCommand.mockResolvedValue({
-      status: "err",
-      kind: "NoCaptions",
-      detail: "No captions available",
-    });
-
-    await expect(resolveTranscript("video123")).rejects.toThrow("No captions available");
-    expect(mockFetchFromBrowser).not.toHaveBeenCalled();
+  it("reads saved transcripts without overwriting legacy provenance or word timings", async () => {
+    const cues = [{ start: 0, duration: 1, text: "hi", words: [{ word: "hi", start_ms: 0, end_ms: 500 }] }];
+    invoke.mockResolvedValueOnce(cues);
+    expect(await resolveTranscript("dQw4w9WgXcQ", "en")).toMatchObject({ segments: cues, authorization: "unknown" });
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith("get_youtube_transcript_by_id", expect.objectContaining({ language: "en" }));
   });
-
-  it("falls through to hosted relay if on-device returns non-terminal error", async () => {
-    mockInvokeCommand.mockResolvedValue({
-      status: "err",
-      kind: "PoTokenRequired",
-      detail: "Signature gate",
-    });
-
-    mockFetchFromBrowser.mockResolvedValue({
-      segments: [{ text: "Relay transcript", start: 1, duration: 2 }],
-      language: "en",
-      videoId: "video123",
-    });
-
-    const result = await resolveTranscript("video123");
-
-    expect(result.source).toBe("relay");
-    expect(result.segments).toEqual([{ text: "Relay transcript", start: 1, duration: 2 }]);
-    expect(mockFetchFromBrowser).toHaveBeenCalledWith("video123", undefined);
+  it.each([false, true])("never falls back on cache miss (forceRefresh=%s)", async forceRefresh => {
+    invoke.mockResolvedValueOnce([]);
+    await expect(resolveTranscript("dQw4w9WgXcQ", undefined, { forceRefresh })).rejects.toThrow("No local transcript");
+    expect(invoke).toHaveBeenCalledTimes(1);
   });
-
-  it("calls self-hosted server when url is configured and on-device fails", async () => {
-    mockInvokeCommand.mockResolvedValue({
-      status: "err",
-      kind: "PoTokenRequired",
-      detail: "Signature gate",
-    });
-
-    // Set self-hosted VPS URL
-    useSettingsStore.setState({
-      settings: {
-        ...originalSettings,
-        youtube: {
-          apiKey: undefined,
-          enabled: false,
-          transcriptServerUrl: "https://my-vps.com",
-          transcriptServerApiKey: "my-key",
-          transcriptOnDeviceEnabled: true,
-        },
-      },
-    });
-
-    // Mock fetch for VPS call
-    const mockFetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        success: true,
-        segments: [{ text: "VPS transcript", start: 2, duration: 3 }],
-        language: "en",
-      }),
-    });
-    globalThis.fetch = mockFetch;
-
-    const result = await resolveTranscript("video123");
-
-    expect(result.source).toBe("self-hosted");
-    expect(result.segments).toEqual([{ text: "VPS transcript", start: 2, duration: 3 }]);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "https://my-vps.com/api/youtube/transcript?videoId=video123",
-      expect.objectContaining({
-        headers: {
-          "Content-Type": "application/json",
-          "X-API-Key": "my-key",
-        },
-      })
-    );
+  it("preserves SRT text, language, provenance and timing", async () => {
+    const result = await importLocalCaptions("dQw4w9WgXcQ", "doc", file, "fr", true);
+    expect(result.authorization).toBe("user-confirmed");
+    expect(result.segments[0].duration).toBeCloseTo(1.1);
+    expect(invoke).toHaveBeenCalledWith("save_youtube_transcript_segments", expect.objectContaining({
+      authorized: true, language: "fr", segments: [expect.objectContaining({ start: 2.2, text: "Hello\nworld" })],
+    }));
   });
-
-  // Per-word timings drive the transcript panel's karaoke highlighting. They
-  // ride along on each segment as an optional `words` field, so every hop in
-  // this chain has to pass segments through rather than rebuild them — a
-  // field-by-field rebuild anywhere here silently drops the feature.
-  describe("per-word timing pass-through", () => {
-    const wordySegments = [
-      {
-        text: "Hello world",
-        start: 0,
-        duration: 1,
-        words: [
-          { word: "Hello", start_ms: 0, end_ms: 400 },
-          { word: "world", start_ms: 400, end_ms: 1000 },
-        ],
-      },
-    ];
-
-    it("returns on-device segments with their word timings intact", async () => {
-      mockInvokeCommand.mockResolvedValue({
-        status: "ok",
-        segments: wordySegments,
-        language: "en",
-      });
-
-      const result = await resolveTranscript("video123");
-
-      expect(result.segments).toEqual(wordySegments);
-    });
-
-    it("resolves normally when segments carry no word timings", async () => {
-      mockInvokeCommand.mockResolvedValue({
-        status: "ok",
-        segments: [{ text: "Hello", start: 0, duration: 1 }],
-        language: "en",
-      });
-
-      const result = await resolveTranscript("video123");
-
-      expect(result.segments[0].words).toBeUndefined();
-    });
-
-    it("round-trips word timings in the cache-warming upload body", async () => {
-      useSettingsStore.setState({
-        settings: {
-          ...originalSettings,
-          youtube: {
-            apiKey: undefined,
-            enabled: false,
-            transcriptServerUrl: "https://my-vps.com",
-            transcriptServerApiKey: "my-key",
-            transcriptOnDeviceEnabled: true,
-          },
-        },
-      });
-      mockInvokeCommand.mockResolvedValue({
-        status: "ok",
-        segments: wordySegments,
-        language: "en",
-      });
-      const mockFetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
-      globalThis.fetch = mockFetch;
-
-      await resolveTranscript("video123");
-
-      const uploadCall = mockFetch.mock.calls.find(([url]) =>
-        String(url).includes("/worker/upload")
-      );
-      expect(uploadCall).toBeDefined();
-      const body = JSON.parse(uploadCall![1].body);
-      expect(body.segments).toEqual(wordySegments);
-    });
+  it("does not write when user consent is absent", async () => {
+    await expect(importLocalCaptions("dQw4w9WgXcQ", "doc", file, "", false)).rejects.toThrow();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+  it("parses VTT cues and plain text", () => {
+    expect(parseLocalCaptions("cc.vtt", "WEBVTT\n\n00:01.000 --> 00:02.000 align:start\n<b>Hello</b>")).toEqual([{ start: 1, duration: 1, text: "Hello" }]);
+    expect(parseLocalCaptions("cc.txt", "a\nb")[0].text).toBe("a\nb");
+  });
+  it("skips empty timed cues without changing the surrounding caption timing", () => {
+    const vtt = [
+      "WEBVTT",
+      "00:01.000 --> 00:02.000\nFirst caption",
+      "00:02.000 --> 00:03.000",
+      "00:03.000 --> 00:04.000\n<i></i>",
+      "00:04.000 --> 00:05.000\nLast caption",
+    ].join("\n\n");
+    expect(parseLocalCaptions("cc.vtt", vtt)).toEqual([
+      { start: 1, duration: 1, text: "First caption" },
+      { start: 4, duration: 1, text: "Last caption" },
+    ]);
+    expect(() => parseLocalCaptions("cc.vtt", "WEBVTT\n\n00:02.000 --> 00:03.000")).toThrow("No caption cues found");
+  });
+  it.each(["", "bad", "00:04.000 --> 00:02.000\nHello", "00:99.000 --> 01:02.000\nHello", sample + "\n\nbad"])("rejects invalid captions %s", async text => {
+    await expect(importLocalCaptions("dQw4w9WgXcQ", "doc", { ...file, text: async () => text } as File, "", true)).rejects.toThrow();
+    expect(invoke).not.toHaveBeenCalled();
   });
 });

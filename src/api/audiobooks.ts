@@ -748,6 +748,11 @@ export async function transcribeAudiobookWithGroq(
     throw new Error("Groq API key not configured. Please add your API key in Audio Transcription settings.");
   }
 
+  const { authorizeAudioEgress } = await import("../lib/privacy/aiEgress");
+  await authorizeAudioEgress("transcription", "groq", "https://api.groq.com/openai/v1/audio/transcriptions", {
+    documentId,
+  });
+
   const { invokeCommand } = await import("../lib/tauri");
   const segmentCount = await invokeCommand<number>("transcribe_audio_file_groq", {
     documentId,
@@ -775,6 +780,10 @@ export async function transcribeAudiobookWithOpenRouter(
   }
 
   const modelId = model || "nvidia/nemotron-3.5-asr-streaming-multilingual-0.6b";
+  const { authorizeAudioEgress } = await import("../lib/privacy/aiEgress");
+  await authorizeAudioEgress("transcription", "openrouter", "https://openrouter.ai/api/v1/audio/transcriptions", {
+    documentId,
+  });
   const { invokeCommand } = await import("../lib/tauri");
   const segmentCount = await invokeCommand<number>("transcribe_audio_file_groq", {
     documentId,

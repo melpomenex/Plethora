@@ -217,6 +217,24 @@ pub async fn apply_remote_record(
         return Ok(outcome);
     }
 
+    if record.entity_type == EntityType::Document {
+        let fenced: Option<i64> =
+            sqlx::query_scalar("SELECT 1 FROM reading_owners WHERE epoch = 2 LIMIT 1")
+                .fetch_optional(&mut **tx)
+                .await
+                .ok()
+                .flatten();
+        if fenced.is_some() {
+            return Err(PlethoraError::InvalidInput(
+                "Legacy document sync is fenced at reading epoch 2".into(),
+            ));
+        }
+    }
+
+    if record.entity_type == EntityType::ReadingContinuationV2 {
+        return Ok(ApplyOutcome::SkippedDuplicate);
+    }
+
     // Aliased strong document identities share one local ordering key, so an
     // update/delete for either original UUID participates in the same LWW and
     // tombstone history.
@@ -244,7 +262,9 @@ pub async fn apply_remote_record(
     }
 
     let outcome = match record.entity_type {
-        EntityType::ReviewResult | EntityType::LearningEvent => unreachable!(),
+        EntityType::ReviewResult
+        | EntityType::LearningEvent
+        | EntityType::ReadingContinuationV2 => unreachable!(),
         EntityType::LearningItem => apply_learning_item(tx, record).await,
         EntityType::Document => apply_document(tx, record).await,
         EntityType::Extract => apply_extract(tx, record).await,

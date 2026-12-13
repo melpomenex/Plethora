@@ -536,9 +536,11 @@ export function SettingsPage() {
     String(state.settings.tts?.provider ?? "system"),
   );
 
+  const existingAccount = useAccountStore((state) => state.isAuthenticated);
   const searchAvailability = useMemo(
     () =>
       createSettingsSearchAvailabilitySnapshot({
+        existingAccount,
         companionEnabled: searchCompanionEnabled,
         fsrsEnabled: searchFsrsEnabled,
         daqeEnabled: searchDaqeEnabled,
@@ -548,6 +550,7 @@ export function SettingsPage() {
     // unavailable controls disappear rather than becoming dead results.
     [
       localeRevision,
+      existingAccount,
       searchCompanionEnabled,
       searchFsrsEnabled,
       searchDaqeEnabled,
@@ -2106,8 +2109,8 @@ function PrivacySettings({ onChange: _onChange }: { onChange: () => void }) {
         </p>
       </div>
 
-      {/* Cloud Data Export (hidden when Plethora Cloud is unavailable) */}
-      {isPlethoraCloudAvailable() && (
+      {/* Retain export and deletion for existing accounts even when registration is closed. */}
+      {(isAuthenticated || isPlethoraCloudAvailable()) && (
         <div className="p-6 bg-card border rounded-lg space-y-3">
           <SettingsSearchTarget id="privacy.exportCloudData" label="Machine-Readable Data Export">
             <h3 className="text-base font-semibold text-foreground">Machine-Readable Data Export</h3>
@@ -2126,7 +2129,7 @@ function PrivacySettings({ onChange: _onChange }: { onChange: () => void }) {
       )}
 
       {/* In-App Account Deletion (hidden when Plethora Cloud is unavailable) */}
-      {isPlethoraCloudAvailable() && (
+      {(isAuthenticated || isPlethoraCloudAvailable()) && (
         <div className="p-6 bg-destructive/5 border border-destructive/20 rounded-lg space-y-3">
           <SettingsSearchTarget id="privacy.deleteAccount" label="Delete Account & Wipe Cloud Storage">
             <h3 className="text-base font-semibold text-destructive">Delete Account & Wipe Cloud Storage</h3>
@@ -2146,7 +2149,7 @@ function PrivacySettings({ onChange: _onChange }: { onChange: () => void }) {
         </div>
       )}
 
-      {isPlethoraCloudAvailable() && showDeleteFlow && (
+      {(isAuthenticated || isPlethoraCloudAvailable()) && showDeleteFlow && (
         <DeleteAccountFlow open onClose={() => setShowDeleteFlow(false)} />
       )}
     </div>

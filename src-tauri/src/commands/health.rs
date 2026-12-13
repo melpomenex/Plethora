@@ -28,7 +28,7 @@ pub(crate) async fn open_vault(app: &AppHandle, app_dir: &Path) -> Result<Health
     {
         let health_dir = app_dir.join("health");
         std::fs::create_dir_all(&health_dir).map_err(|error| error.to_string())?;
-        let excluded = plethora_healthkit::exclude_health_dir_from_backup_via_app(
+        let excluded = plethora_backup_exclusion::exclude_health_dir_from_backup_via_app(
             app,
             health_dir.to_string_lossy().into_owned(),
         )

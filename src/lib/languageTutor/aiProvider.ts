@@ -398,6 +398,7 @@ export function createAiLanguageTutorProvider(
           const disclosed = await checkCloudDisclosure({
             featureClass: "ai_actions",
             provider: cloudConfig?.provider ?? "cloud",
+            baseUrl: cloudConfig?.baseUrl, model: cloudConfig?.model,
             isLocal: false,
           });
           throwIfAborted(request.signal);

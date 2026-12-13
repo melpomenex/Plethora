@@ -3,7 +3,6 @@
 use crate::database::Repository;
 use crate::error::{PlethoraError, Result};
 use crate::models::{Document, FileType, PlaylistSettings, PlaylistSubscription, PlaylistVideo};
-use crate::youtube::{extract_video_info, get_playlist_info};
 use sqlx::Row;
 use tauri::State;
 
@@ -22,6 +21,7 @@ async fn import_youtube_video_as_document(
 #[tauri::command]
 pub async fn subscribe_to_playlist(
     playlist_url: String,
+    playlist_info: serde_json::Value,
     repo: State<'_, Repository>,
 ) -> Result<PlaylistSubscription> {
     eprintln!("[YouTube Playlist] Subscribing to: {}", playlist_url);
@@ -39,20 +39,6 @@ pub async fn subscribe_to_playlist(
         eprintln!("[YouTube Playlist] Already subscribed, returning existing");
         return Ok(existing);
     }
-
-    let ytdlp_available = crate::youtube::check_ytdlp_installed()
-        .map_err(|e| PlethoraError::Internal(format!("Failed to check yt-dlp: {}", e)))?;
-
-    if !ytdlp_available {
-        return Err(PlethoraError::Internal(
-            "yt-dlp is not installed or not in PATH. Please install yt-dlp: https://github.com/yt-dlp/yt-dlp#installation".to_string()
-        ));
-    }
-
-    eprintln!("[YouTube Playlist] yt-dlp is available, fetching playlist info...");
-
-    let playlist_info = get_playlist_info(&playlist_url)
-        .map_err(|e| PlethoraError::Internal(format!("yt-dlp error: {}", e)))?;
 
     eprintln!(
         "[YouTube Playlist] Got playlist info: title={:?}, entries={:?}",
@@ -93,7 +79,6 @@ pub async fn subscribe_to_playlist(
     if let Some(entries) = playlist_info["entries"].as_array() {
         eprintln!("[YouTube Playlist] Processing {} entries", entries.len());
         for (position, entry) in entries.iter().enumerate() {
-            // With --flat-playlist, the ID might be in different fields
             let video_id = entry["id"].as_str().or_else(|| entry["url"].as_str());
 
             if let Some(video_id) = video_id {
@@ -244,15 +229,13 @@ pub async fn delete_playlist_subscription(
 pub async fn refresh_playlist(
     subscription_id: String,
     auto_import: bool,
+    playlist_info: serde_json::Value,
     repo: State<'_, Repository>,
 ) -> Result<PlaylistRefreshResult> {
     let subscription = repo
         .get_playlist_subscription(&subscription_id)
         .await?
         .ok_or_else(|| PlethoraError::Internal("Subscription not found".to_string()))?;
-
-    let playlist_info = get_playlist_info(&subscription.playlist_url)
-        .map_err(|e| PlethoraError::Internal(format!("Failed to fetch playlist: {}", e)))?;
 
     let mut new_videos_found = 0;
     let mut imported_count = 0;

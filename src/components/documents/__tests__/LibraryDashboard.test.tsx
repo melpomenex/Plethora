@@ -204,10 +204,6 @@ vi.mock("../../../api/youtube", () => ({
   extractYouTubeTimestamp: vi.fn(),
 }));
 
-vi.mock("../import/AnnaArchiveSearch", () => ({
-  AnnaArchiveSearch: () => null,
-}));
-
 vi.mock("../import/ArxivImportDialog", () => ({
   ArxivImportDialog: () => null,
 }));

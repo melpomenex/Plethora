@@ -34,10 +34,12 @@ mod kindle_clippings;
 mod laya_runtime;
 mod legacy_data;
 pub mod linux_runtime;
+#[cfg(any(plethora_local_mcp, plethora_remote_mcp))]
 mod mcp;
 mod media_control;
 mod migrations;
 pub mod models;
+#[cfg(plethora_cli)]
 mod notebooklm;
 mod notifications;
 mod ocr;
@@ -500,6 +502,7 @@ mod backend_ready_tests {
     }
 }
 
+#[cfg(plethora_apk)]
 #[tauri::command]
 async fn download_update_apk(
     app: tauri::AppHandle,
@@ -851,7 +854,14 @@ pub fn run() {
     // events into that logger, so tracing::warn!/info!/error! reach Logcat on
     // Android and stdout+logfile on desktop.
 
-    const LOCALHOST_PORT: u16 = 9527;
+    // The isolated rehearsal must not load assets from a concurrently running
+    // production app's localhost server. Both origins are in the desktop ACL.
+    #[cfg(all(not(dev), not(any(target_os = "android", target_os = "ios"))))]
+    let (frontend_host, frontend_port) = if utils::keychain::isolated_preview_enabled() {
+        ("127.0.0.1", 15173)
+    } else {
+        ("localhost", 9527)
+    };
 
     // EARLY LOG: Before chrono
     let _ = (|| -> anyhow::Result<()> {
@@ -998,8 +1008,12 @@ pub fn run() {
                 // extraction failures are error-level and stay visible.
                 .level_for("pdf_extract", log::LevelFilter::Error)
                 .build()
-        })
-        .plugin(tauri_plugin_shell::init())
+        });
+    #[cfg(not(plethora_store))]
+    {
+        builder = builder.plugin(tauri_plugin_shell::init());
+    }
+    builder = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_deep_link::init())
         // Filesystem access for writeTextFile/readFile from
@@ -1045,8 +1059,16 @@ pub fn run() {
         .plugin(plethora_android_vision::init())
         .plugin(plethora_android_nlp::init())
         .plugin(plethora_android_search::init())
-        .plugin(plethora_healthkit::init())
-        .plugin(plethora_healthconnect::init())
+
+        .plugin(plethora_healthconnect::init());
+    #[cfg(target_os = "ios")]
+    { builder = builder.plugin(plethora_backup_exclusion::init()); }
+    #[cfg(target_os = "android")]
+    { builder = builder.plugin(plethora_credential_vault::init()); }
+    #[cfg(feature = "native-healthkit")]
+    { builder = builder.plugin(plethora_healthkit::init()); }
+    #[cfg(not(plethora_store))]
+    { builder = builder
         // StoreKit 2 billing (iOS): native product query, purchase with
         // appAccountToken, verified entitlements, restore, and the
         // Transaction.updates listener. On non-iOS targets every command
@@ -1059,6 +1081,7 @@ pub fn run() {
         // platform_unsupported (the crate compiles everywhere so the command
         // surface exists; the Kotlin side loads on Android only).
         .plugin(plethora_playbilling::init());
+    }
 
     // Updater + process (relaunch after install) are desktop-only.
     // The plugin reads its config from the `plugins.updater` block in
@@ -1081,7 +1104,7 @@ pub fn run() {
     // tauri:// instead — the mobile WebView can't reach the loopback server.
     #[cfg(all(not(dev), not(any(target_os = "android", target_os = "ios"))))]
     {
-        builder = builder.plugin(tauri_plugin_localhost::Builder::new(LOCALHOST_PORT).build());
+        builder = builder.plugin(tauri_plugin_localhost::Builder::new(frontend_port).host(frontend_host).build());
     }
 
     // Desktop-only: persist the main window's size and maximized state across
@@ -1218,7 +1241,7 @@ pub fn run() {
     }
 
     builder
-        .setup(|app| {
+        .setup(move |app| {
             let app_handle = app.handle().clone();
             install_panic_hook(app_handle.clone());
             log_startup(&app_handle, "startup: begin");
@@ -1322,7 +1345,7 @@ pub fn run() {
                     not(dev),
                     not(any(target_os = "android", target_os = "ios"))
                 ))]
-                if let Ok(url) = Url::parse(&format!("http://localhost:{LOCALHOST_PORT}/")) {
+                if let Ok(url) = Url::parse(&format!("http://{frontend_host}:{frontend_port}/")) {
                     let _ = window.navigate(url);
                 }
                 #[cfg(all(
@@ -1382,10 +1405,22 @@ pub fn run() {
                 commands::ocr::ensure_processor_initialized().await;
                 startup_trace::mark("ocr-init-complete");
 
-                let app_dir = app
-                    .path()
-                    .app_data_dir()
-                    .context("Failed to get app data dir")?;
+                let isolated_preview = utils::keychain::isolated_preview_enabled();
+                let app_dir = if let Some(custom_dir) = std::env::var_os("PLETHORA_DATA_DIR")
+                    .filter(|v| !v.is_empty())
+                {
+                    std::path::PathBuf::from(custom_dir)
+                } else {
+                    let base = app
+                        .path()
+                        .app_data_dir()
+                        .context("Failed to get app data dir")?;
+                    if isolated_preview {
+                        base.join("reading-preview-sandbox")
+                    } else {
+                        base
+                    }
+                };
 
                 #[cfg(feature = "startup-bench")]
                 startup_fixture::validate_dir(&app_dir)?;
@@ -1409,7 +1444,7 @@ pub fn run() {
                 // the consent dialog itself lives in the frontend so it can
                 // be localized (see MainLayout).
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                {
+                if !isolated_preview {
                     if let Some(legacy_dir) = legacy_data::detect_pending_migration(&app_dir) {
                         log_startup(
                             &app_handle,
@@ -1560,7 +1595,9 @@ pub fn run() {
                 }
 
                 // Initialize cloud auth provider and AI key store (managed immediately so commands can access them)
-                let legacy_store_dir = {
+                let legacy_store_dir = if isolated_preview {
+                    None
+                } else {
                     let legacy = legacy_data::legacy_app_data_dir(&app_dir);
                     if legacy.is_dir() {
                         Some(legacy)
@@ -1859,6 +1896,7 @@ pub fn run() {
             commands::health::health_remove_watched_folder,
             commands::health::health_scan_watched_folders,
             commands::memory_scenario::get_memory_scenario_config,
+            #[cfg(plethora_apk)]
             download_update_apk,
             updater_bundle_type,
             consume_startup_notice,
@@ -2005,6 +2043,15 @@ pub fn run() {
             commands::saved_queues::get_active_saved_queue_id,
             commands::saved_queues::set_active_saved_queue_id,
             commands::get_document_position,
+            commands::reading_continuation::get_reading_stop_context,
+            commands::reading_continuation::submit_reading_stop,
+            commands::reading_continuation::preview_reading_migration,
+            commands::reading_continuation::upgrade_reading_library_on_device,
+            commands::reading_continuation::reading_library_upgrade_available,
+            commands::reading_continuation::preview_reading_offers,
+            commands::reading_continuation::commit_reading_foreground_activation,
+            commands::reading_continuation::list_recent_reading_receipts,
+            commands::reading_continuation::clear_reading_run,
             commands::audio_playback::claim_audio_owner,
             commands::audio_playback::commit_audio_checkpoint,
             commands::audio_playback::get_audio_checkpoint,
@@ -2291,23 +2338,12 @@ pub fn run() {
             commands::get_leech_dashboard,
             commands::get_workload_data,
             commands::get_workload_day_details,
-            youtube::check_ytdlp,
-            youtube::setup_ytdlp_auto,
-            youtube::get_ytdlp_path,
             youtube::get_youtube_video_info,
-            youtube::get_youtube_formats,
-            youtube::download_youtube_video,
             youtube::get_youtube_transcript,
             youtube::get_youtube_transcript_by_id,
             youtube::save_youtube_transcript_segments,
-            youtube::fetch_youtube_transcript_on_device,
-            youtube::on_device_transcript_available,
-            youtube::search_youtube_videos,
-            youtube::get_youtube_playlist_info,
             youtube::extract_youtube_video_id,
             youtube::import_youtube_video,
-            youtube::set_youtube_cookies_path,
-            youtube::get_youtube_cookies_path,
             twitter::import_twitter_video,
             twitter::get_twitter_video_info,
             twitter::get_twitter_thread,
@@ -2340,7 +2376,6 @@ pub fn run() {
             commands::rate_video_extract,
             commands::mark_video_extract_seen,
             commands::get_video_extract_lifecycle,
-            commands::check_youtube_runtime_health,
             commands::parse_audiobook_metadata,
             commands::import_podcast_audio_file,
             commands::scan_directory_for_audiobooks,
@@ -2412,39 +2447,70 @@ pub fn run() {
             integrations::delete_from_obsidian,
             integrations::sync_flashcard_to_anki,
             integrations::sync_flashcards_to_anki,
+            #[cfg(plethora_cli)]
             integrations::start_extension_server,
+            #[cfg(plethora_cli)]
             integrations::stop_extension_server,
+            #[cfg(plethora_cli)]
             integrations::get_extension_server_status,
             integrations::send_to_extension,
             integrations::process_extension_page,
             // NotebookLM integration commands
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_get_settings,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_set_settings,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_connect,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_disconnect,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_health,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_list_notebooks,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_create_notebook,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_select_notebook,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_list_sources,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_add_source,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_refresh_source,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_ask,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_research,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_generate_artifact,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_get_jobs,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_get_job,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_set_artifact_position,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_preview_flashcards,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_preview_quiz_import,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_sync_flashcards,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_sync_quiz,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_sync_preview_items,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_export_job_artifact,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_import_job_artifact,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_check_cli,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_cli_login,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_cli_logout,
+            #[cfg(plethora_cli)]
             notebooklm::notebooklm_cli_status,
             pocket_tts::pocket_tts_status,
             pocket_tts::pocket_tts_generate,
@@ -2586,27 +2652,37 @@ pub fn run() {
             commands::send_cards_due_notification,
             commands::send_review_completed_notification,
             commands::send_document_imported_notification,
-            // Anna's Archive commands
-            commands::search_books,
-            commands::download_book,
-            commands::get_available_mirrors,
             commands::schedule_study_reminders,
             commands::get_notification_settings,
             commands::update_notification_settings,
             commands::create_custom_notification,
+            #[cfg(any(plethora_local_mcp, plethora_remote_mcp))]
             commands::mcp::mcp_list_servers,
+            #[cfg(any(plethora_local_mcp, plethora_remote_mcp))]
             commands::mcp::mcp_add_server,
+            #[cfg(any(plethora_local_mcp, plethora_remote_mcp))]
             commands::mcp::mcp_remove_server,
+            #[cfg(any(plethora_local_mcp, plethora_remote_mcp))]
             commands::mcp::mcp_update_server,
+            #[cfg(any(plethora_local_mcp, plethora_remote_mcp))]
             commands::mcp::mcp_list_tools,
+            #[cfg(any(plethora_local_mcp, plethora_remote_mcp))]
             commands::mcp::mcp_call_tool,
+            #[cfg(any(plethora_local_mcp, plethora_remote_mcp))]
             commands::mcp::mcp_get_app_tools,
+            #[cfg(any(plethora_local_mcp, plethora_remote_mcp))]
             commands::mcp::mcp_call_app_tool,
             // Deprecated pre-rebrand aliases — removed after one release.
+            #[cfg(any(plethora_local_mcp, plethora_remote_mcp))]
             commands::mcp::mcp_get_incrementum_tools,
+            #[cfg(any(plethora_local_mcp, plethora_remote_mcp))]
             commands::mcp::mcp_call_incrementum_tool,
+            #[cfg(any(plethora_local_mcp, plethora_remote_mcp))]
             commands::mcp::mcp_get_server_tools,
+            #[cfg(any(plethora_local_mcp, plethora_remote_mcp))]
             commands::mcp::mcp_get_server_info,
+            commands::llm::llm_authorize_dispatch,
+            commands::llm::llm_revoke_dispatches,
             commands::llm::llm_chat,
             commands::llm::llm_chat_with_context,
             commands::llm::llm_stream_chat,
@@ -2666,16 +2742,27 @@ pub fn run() {
             commands::is_provider_available,
             commands::get_ocr_config,
             commands::update_ocr_config,
+            #[cfg(plethora_cli)]
             commands::nougat_runtime_status,
+            #[cfg(plethora_cli)]
             commands::nougat_install_managed_runtime,
+            #[cfg(plethora_cli)]
             laya_runtime::laya_server_status,
+            #[cfg(plethora_cli)]
             laya_runtime::laya_server_start,
+            #[cfg(plethora_cli)]
             laya_runtime::laya_server_stop,
+            #[cfg(plethora_cli)]
             commands::glm_runtime_status,
+            #[cfg(plethora_cli)]
             commands::glm_download_ollama_installer,
+            #[cfg(plethora_cli)]
             commands::glm_open_installer,
+            #[cfg(plethora_cli)]
             commands::glm_start_ollama_runtime,
+            #[cfg(plethora_cli)]
             commands::glm_stop_ollama_runtime,
+            #[cfg(plethora_cli)]
             commands::glm_pull_ollama_model,
             #[cfg(all(
                 feature = "screenshot",
@@ -2707,9 +2794,13 @@ pub fn run() {
             transcription::delete_transcription_model,
             transcription::start_transcription,
             transcription::transcription_compute_diagnostics,
+            #[cfg(plethora_cli)]
             transcription::gpu_runtime_status,
+            #[cfg(plethora_cli)]
             transcription::gpu_runtime_install,
+            #[cfg(plethora_cli)]
             transcription::gpu_runtime_install_cancel,
+            #[cfg(plethora_cli)]
             transcription::gpu_runtime_uninstall,
             models::hf::commands::hf_inspect_model,
             models::hf::commands::hf_install_model,
@@ -3089,25 +3180,45 @@ pub fn run() {
             diagnostics::diagnostics_export_bundle,
             diagnostics::diagnostics_cancel_export,
             diagnostics::diagnostics_trigger_fault,
+            #[cfg(plethora_cli)]
             commands::antigravity::antigravity_plan_status,
+            #[cfg(plethora_cli)]
             commands::antigravity::antigravity_diagram_models,
+            #[cfg(plethora_cli)]
             commands::antigravity::antigravity_draw,
+            #[cfg(plethora_cli)]
             commands::antigravity::antigravity_cancel,
+            #[cfg(plethora_cli)]
             commands::antigravity::chat::antigravity_chat_start,
+            #[cfg(plethora_cli)]
             commands::antigravity::chat::antigravity_chat_configure,
+            #[cfg(plethora_cli)]
             commands::antigravity::chat::antigravity_chat_send,
+            #[cfg(plethora_cli)]
             commands::antigravity::chat::antigravity_chat_stop,
+            #[cfg(plethora_cli)]
             commands::chatgpt_plan::chatgpt_plan_status,
+            #[cfg(plethora_cli)]
             commands::chatgpt_plan::chatgpt_plan_sign_in,
+            #[cfg(plethora_cli)]
             commands::chatgpt_plan::chatgpt_plan_disconnect,
+            #[cfg(plethora_cli)]
             commands::chatgpt_plan::chatgpt_plan_models,
+            #[cfg(plethora_cli)]
             commands::chatgpt_plan::chatgpt_plan_complete,
+            #[cfg(plethora_cli)]
             commands::chatgpt_plan::chatgpt_plan_cancel,
+            #[cfg(plethora_cli)]
             commands::copilot_plan::copilot_plan_status,
+            #[cfg(plethora_cli)]
             commands::copilot_plan::copilot_plan_sign_in,
+            #[cfg(plethora_cli)]
             commands::copilot_plan::copilot_plan_disconnect,
+            #[cfg(plethora_cli)]
             commands::copilot_plan::copilot_plan_models,
+            #[cfg(plethora_cli)]
             commands::copilot_plan::copilot_plan_complete,
+            #[cfg(plethora_cli)]
             commands::copilot_plan::copilot_plan_cancel,
             commands::minimax_plan::minimax_plan_status,
             commands::minimax_plan::minimax_plan_connect,

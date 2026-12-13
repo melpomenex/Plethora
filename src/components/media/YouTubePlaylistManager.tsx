@@ -593,20 +593,7 @@ export function YouTubePlaylistManager({
       await loadData();
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      if (message.includes("yt-dlp") || message.includes("playlist")) {
-        setError(
-          "Could not access playlist:\n\n" +
-            message +
-            "\n\nTips:\n" +
-            "• Make sure the playlist URL is correct\n" +
-            "• For unlisted playlists: open the playlist in your browser first\n" +
-            "• For private playlists: they cannot be imported\n" +
-            "• Try updating yt-dlp: yt-dlp -U\n" +
-            "• Check the terminal/console for detailed error logs"
-        );
-      } else {
-        setError(message);
-      }
+      setError(message);
     } finally {
       setIsAdding(false);
     }

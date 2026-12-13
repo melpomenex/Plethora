@@ -66,7 +66,6 @@ import { useSmartTaggingQueueStore } from "../../stores/smartTaggingQueueStore";
 import { useShallow } from "zustand/react/shallow";
 import { useCollectionStore } from "../../stores/collectionStore";
 import { useStudyDeckStore } from "../../stores/studyDeckStore";
-import { AnnaArchiveSearch } from "../import/AnnaArchiveSearch";
 import { ItemCategoryEditor } from "../common/ItemCategoryEditor";
 import { CategoryManagementView } from "../common/CategoryManagementView";
 import { ArxivImportDialog } from "../import/ArxivImportDialog";
@@ -370,7 +369,6 @@ export function DocumentsView({ onOpenDocument, onViewExtracts, onReadAlong, ena
   const [_collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
 
   const [showYouTubeImport, setShowYouTubeImport] = useState(false);
-  const [showAnnaArchiveSearch, setShowAnnaArchiveSearch] = useState(false);
   const [showArxivImport, setShowArxivImport] = useState(false);
   const [showWebArticleImport, setShowWebArticleImport] = useState(false);
   const [showAudiobookImport, setShowAudiobookImport] = useState(false);
@@ -381,9 +379,6 @@ export function DocumentsView({ onOpenDocument, onViewExtracts, onReadAlong, ena
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [youtubeError, setYoutubeError] = useState<string | null>(null);
   const [youtubeLoading, setYoutubeLoading] = useState(false);
-  const [ytdlpAvailable, setYtdlpAvailable] = useState<boolean | null>(null);
-  const [ytdlpInstalling, setYtdlpInstalling] = useState(false);
-  const [ytdlpInstallMessage, setYtdlpInstallMessage] = useState<string | null>(null);
 
   const savedViews = useSavedViewsStore((state) => state.savedViews);
   const createSavedView = useSavedViewsStore((state) => state.createView);
@@ -438,35 +433,6 @@ export function DocumentsView({ onOpenDocument, onViewExtracts, onReadAlong, ena
       window.localStorage.setItem(MODE_STORAGE_KEY, mode);
     }
   }, [mode]);
-
-  useEffect(() => {
-    if (!showYouTubeImport) return;
-    setYtdlpInstallMessage(null);
-    if (!isTauri() || isNativeMobile()) {
-      // yt-dlp can't be installed on native mobile (Android/iOS). Treat mobile
-      // like the PWA: don't gate the import on a yt-dlp check — the browser
-      // backend creates the document without it, and transcripts are fetched
-      // via the hosted readsync.org API.
-      setYtdlpAvailable(null);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      try {
-        const available = await invokeCommand<boolean>("check_ytdlp");
-        if (!cancelled) {
-          setYtdlpAvailable(available);
-          if (available) {
-            setYtdlpInstallMessage(null);
-          }
-        }
-      } catch {
-        if (!cancelled) {
-          setYtdlpAvailable(false);
-        }
-      }
-    })();
-  }, [showYouTubeImport]);
 
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
@@ -636,9 +602,9 @@ export function DocumentsView({ onOpenDocument, onViewExtracts, onReadAlong, ena
     })();
 
     async function resolveOneDocumentCover(doc: Document): Promise<void> {
-      // Step 1: backend resolver (embedded image / YouTube / Anna's Archive).
+      // Step 1: backend resolver (embedded image / YouTube).
       // For PDFs already marked "fallback" we know this found nothing before,
-      // so skip straight to the render path and avoid re-querying Anna.
+      // so skip straight to the render path.
       let resolved = doc;
       if (doc.fileType !== "pdf" || doc.coverImageSource !== "fallback") {
         const updated = await resolveDocumentCover(doc.id);
@@ -853,10 +819,6 @@ export function DocumentsView({ onOpenDocument, onViewExtracts, onReadAlong, ena
       setYoutubeError(t("documentsView.pleaseEnterYoutubeUrl"));
       return;
     }
-    if (isTauri() && !isNativeMobile() && ytdlpAvailable === false) {
-      setYoutubeError(t("documentsView.ytdlpNotInstalled"));
-      return;
-    }
     setYoutubeLoading(true);
     setYoutubeError(null);
     try {
@@ -882,23 +844,6 @@ export function DocumentsView({ onOpenDocument, onViewExtracts, onReadAlong, ena
       setYoutubeError(err instanceof Error ? err.message : "Failed to import YouTube video");
     } finally {
       setYoutubeLoading(false);
-    }
-  };
-
-  const handleInstallYtdlp = async () => {
-    setYtdlpInstalling(true);
-    setYoutubeError(null);
-    setYtdlpInstallMessage(null);
-    try {
-      const version = await invokeCommand<string>("setup_ytdlp_auto");
-      setYtdlpAvailable(true);
-      setYtdlpInstallMessage(`yt-dlp installed (${version}).`);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to install yt-dlp";
-      setYtdlpAvailable(false);
-      setYoutubeError(message);
-    } finally {
-      setYtdlpInstalling(false);
     }
   };
 
@@ -2606,57 +2551,6 @@ export function DocumentsView({ onOpenDocument, onViewExtracts, onReadAlong, ena
                   </div>
                 )}
 
-                {ytdlpAvailable === false && (
-                  <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive">
-                    <div className="flex items-start gap-2">
-                      <WarningCircle className="w-4 h-4 mt-0.5" />
-                      <div className="text-sm">
-                        <div>{t("documentsView.ytDlpMissing")}</div>
-                        <div className="mt-2 flex flex-wrap items-center gap-2">
-                          <button
-                            onClick={handleInstallYtdlp}
-                            disabled={!isTauri() || ytdlpInstalling}
-                            className="px-3 py-1.5 bg-destructive text-destructive-foreground rounded-md hover:opacity-90 disabled:opacity-50 flex items-center gap-2"
-                          >
-                            {ytdlpInstalling ? (
-                              <CircleNotch className="w-4 h-4 animate-spin" />
-                            ) : (
-                              <Download className="w-4 h-4" />
-                            )}
-                            {ytdlpInstalling
-                              ? t("documentsView.installing")
-                              : t("documentsView.installYtdlp")}
-                          </button>
-                          <a
-                            href="https://github.com/yt-dlp/yt-dlp#installation"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="underline text-sm"
-                          >
-                            {t("documentsView.manualInstallGuide")}
-                          </a>
-                        </div>
-                        {!isTauri() && (
-                          <div className="mt-2 text-xs text-destructive/80">
-                            {t("documentsView.oneClickInstallDesktop")}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {ytdlpInstallMessage && (
-                  <div className="p-3 bg-success/10 border border-success/20 rounded-lg flex items-center gap-2 text-success text-sm">
-                    <Check className="w-4 h-4" />
-                    <span>{ytdlpInstallMessage}</span>
-                  </div>
-                )}
-
-                <div className="text-xs text-muted-foreground">
-                  {t("documentsView.ytdlpRequiredNote")}
-                </div>
-
                 <div className="flex justify-end gap-2">
                   <button
                     onClick={() => {
@@ -2679,28 +2573,6 @@ export function DocumentsView({ onOpenDocument, onViewExtracts, onReadAlong, ena
                   </button>
                 </div>
               </div>
-            </div>
-          </div>
-        )}
-
-        {showAnnaArchiveSearch && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-            <div className="bg-card border border-border rounded-lg w-full max-w-4xl max-h-[90vh] overflow-auto">
-              <AnnaArchiveSearch
-                onImportComplete={async (path) => {
-                  // After download, trigger document import from the downloaded path
-                  try {
-                    const imported = await importFromFiles([path]);
-                    if (onOpenDocument && imported.length > 0) {
-                      onOpenDocument(imported[0]);
-                    }
-                  } catch (error) {
-                    console.error("Failed to import downloaded book:", error);
-                  }
-                  setShowAnnaArchiveSearch(false);
-                }}
-                onClose={() => setShowAnnaArchiveSearch(false)}
-              />
             </div>
           </div>
         )}
@@ -4591,7 +4463,6 @@ interface MobileImportMenuProps {
   onArxivClick: () => void;
   onWebArticleClick: () => void;
   onAudiobookClick: () => void;
-  onAnnaArchiveClick: () => void;
   onFolderClick?: () => void;
 }
 
@@ -4601,7 +4472,6 @@ function MobileImportMenu({
   onArxivClick,
   onWebArticleClick,
   onAudiobookClick,
-  onAnnaArchiveClick,
   onFolderClick,
 }: MobileImportMenuProps) {
   const { t } = useI18n();
@@ -4696,20 +4566,6 @@ function MobileImportMenu({
             </button>
           )}
 
-          {(false as boolean) && isTauri() && (
-            <>
-              <div className="my-1 border-t border-border" />
-              <button
-                onClick={() => handleAction(onAnnaArchiveClick)}
-                className="w-full px-3 py-2.5 flex items-center gap-3 text-sm text-foreground hover:bg-muted/60 transition-colors"
-              >
-                <div className="w-8 h-8 rounded-lg bg-purple-500/10 flex items-center justify-center flex-shrink-0">
-                  <BookOpen className="w-4 h-4 text-purple-500" />
-                </div>
-                <span>{t("documentsView.annasArchive")}</span>
-              </button>
-            </>
-          )}
         </div>
       )}
     </div>

@@ -13,10 +13,12 @@ pub fn entity_spec(entity_type: EntityType) -> Option<EntitySpec> {
             entity_type,
             merge_strategy: MergeStrategy::FieldLww,
         },
-        EntityType::ReviewResult | EntityType::LearningEvent => EntitySpec {
-            entity_type,
-            merge_strategy: MergeStrategy::AppendOnly,
-        },
+        EntityType::ReviewResult | EntityType::LearningEvent | EntityType::ReadingContinuationV2 => {
+            EntitySpec {
+                entity_type,
+                merge_strategy: MergeStrategy::AppendOnly,
+            }
+        }
         EntityType::Document
         | EntityType::Extract
         | EntityType::Setting
@@ -51,6 +53,9 @@ pub fn staging_operation(entity_type: EntityType) -> Option<SyncOperation> {
 }
 
 pub fn operation_allowed(entity_type: EntityType, operation: SyncOperation) -> bool {
+    if entity_type == EntityType::ReadingContinuationV2 {
+        return matches!(operation, SyncOperation::AppendEvent);
+    }
     match entity_spec(entity_type) {
         Some(spec) => match spec.merge_strategy {
             MergeStrategy::AppendOnly => matches!(
@@ -67,5 +72,31 @@ pub fn operation_allowed(entity_type: EntityType, operation: SyncOperation) -> b
             ),
         },
         None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reading_continuation_v2_only_allows_append_event() {
+        assert!(is_syncable(EntityType::ReadingContinuationV2));
+        assert!(operation_allowed(
+            EntityType::ReadingContinuationV2,
+            SyncOperation::AppendEvent
+        ));
+        assert!(!operation_allowed(
+            EntityType::ReadingContinuationV2,
+            SyncOperation::Create
+        ));
+        assert!(!operation_allowed(
+            EntityType::ReadingContinuationV2,
+            SyncOperation::Update
+        ));
+        assert!(!operation_allowed(
+            EntityType::ReadingContinuationV2,
+            SyncOperation::Delete
+        ));
     }
 }

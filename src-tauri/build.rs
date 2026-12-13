@@ -1,7 +1,37 @@
-use std::path::Path;
+mod distribution;
+use std::path::{Path, PathBuf};
+
+// Cargo can reuse the build-script executable when packaging the same source
+// snapshot from a different directory. Resolve the current manifest at runtime
+// so generated ACLs and bundle resources belong to the checkout being built.
+fn cargo_manifest_dir() -> PathBuf {
+    PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("Cargo manifest directory"))
+}
+
+fn cfg_allows_command(cfg_expr: &str, active_cfgs: &[&str]) -> bool {
+    let expr = cfg_expr
+        .trim()
+        .strip_prefix("#[cfg(")
+        .and_then(|s| s.strip_suffix(")]"))
+        .map(str::trim);
+    let Some(expr) = expr else {
+        return true;
+    };
+    if let Some(inner) = expr.strip_prefix("not(").and_then(|s| s.strip_suffix(')')) {
+        let flag = inner.trim();
+        if flag.starts_with("plethora_") {
+            return !active_cfgs.contains(&flag);
+        }
+        return true;
+    }
+    if expr.starts_with("plethora_") {
+        return active_cfgs.contains(&expr);
+    }
+    true
+}
 
 /// Parse `generate_handler![...]` command names from `src/lib.rs` for ACL codegen.
-fn parse_invoke_commands(manifest_dir: &Path) -> Vec<String> {
+fn parse_invoke_commands(manifest_dir: &Path, active_cfgs: &[&str]) -> Vec<String> {
     let lib_rs = std::fs::read_to_string(manifest_dir.join("src/lib.rs")).expect("read src/lib.rs");
     let marker = ".invoke_handler(tauri::generate_handler![";
     let start = lib_rs.find(marker).expect("invoke_handler block in lib.rs") + marker.len();
@@ -12,24 +42,40 @@ fn parse_invoke_commands(manifest_dir: &Path) -> Vec<String> {
     let block = &rest[..end];
 
     let mut commands = Vec::new();
+    let mut cfg_buf = String::new();
     let mut in_cfg = false;
+    let mut skip_next = false;
     for line in block.lines() {
         let line = line.trim();
         if line.starts_with("#[cfg") {
             in_cfg = true;
+            cfg_buf.clear();
+            cfg_buf.push_str(line);
             if line.ends_with(")]") {
                 in_cfg = false;
+                if !cfg_allows_command(&cfg_buf, active_cfgs) {
+                    skip_next = true;
+                }
             }
             continue;
         }
         if in_cfg {
+            cfg_buf.push(' ');
+            cfg_buf.push_str(line);
             if line.ends_with(")]") {
                 in_cfg = false;
+                if !cfg_allows_command(&cfg_buf, active_cfgs) {
+                    skip_next = true;
+                }
             }
             continue;
         }
         if let Some(name) = parse_command_ident(line) {
-            commands.push(name);
+            if skip_next {
+                skip_next = false;
+            } else {
+                commands.push(name);
+            }
         }
     }
     commands
@@ -147,7 +193,7 @@ fn read_rpaths(binary: &std::path::Path) -> Vec<String> {
 
 fn embed_pocket_tts_configs() {
     let root =
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/pocket-tts/configs");
+        cargo_manifest_dir().join("resources/pocket-tts/configs");
     println!("cargo:rerun-if-changed={}", root.display());
     let mut files = std::fs::read_dir(root)
         .expect("read Pocket TTS config directory")
@@ -176,6 +222,7 @@ fn embed_pocket_tts_configs() {
 }
 
 fn main() {
+    let (acl_pattern, active_cfgs) = distribution::configure();
     embed_pocket_tts_configs();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=windows/app.manifest");
@@ -186,7 +233,7 @@ fn main() {
     // CVT1100 (duplicate resource) / LNK1123.
     #[cfg(target_os = "windows")]
     let windows_app_manifest = std::fs::read_to_string(
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("windows/app.manifest"),
+        cargo_manifest_dir().join("windows/app.manifest"),
     )
     .ok();
     #[cfg(not(target_os = "windows"))]
@@ -198,6 +245,10 @@ fn main() {
     // `std::env::var("TARGET")` is only available here in build.rs, not in lib code.
     let target_triple = std::env::var("TARGET").unwrap_or_default();
     println!("cargo:rustc-env=TAURI_TARGET_TRIPLE={}", target_triple);
+    if target_triple.contains("android") {
+        // Android 15+ / Google Play requires 16 KB ELF segment alignment on arm64-v8a.
+        println!("cargo:rustc-link-arg=-Wl,-z,max-page-size=16384");
+    }
 
     // Ensure 0-byte sidecar placeholders exist for the current target.
     // Tauri's bundler requires every externalBin entry to be present at build time.
@@ -206,7 +257,7 @@ fn main() {
     // empty/placeholder sidecar and returns a clear "sidecar not available" error
     // instead of trying to execute it; model_manager.rs reports such models as not
     // installed.
-    let bin_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bin");
+    let bin_dir = cargo_manifest_dir().join("bin");
     if bin_dir.is_dir() {
         let target = std::env::var("TARGET").unwrap_or_default();
         if !target.is_empty() {
@@ -289,7 +340,7 @@ fn main() {
         // inherit an LC_RPATH or dyld dies before main() with "Check with the developer…".
         println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
 
-        let bin_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bin");
+        let bin_dir = cargo_manifest_dir().join("bin");
 
         // Both production and dev rpaths must be present on every macOS sidecar.
         const RPATHS: [&str; 2] = [
@@ -381,17 +432,18 @@ fn main() {
         }
     }
 
-    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest_dir = cargo_manifest_dir();
     println!(
         "cargo:rerun-if-changed={}",
         manifest_dir.join("src/lib.rs").display()
     );
 
-    let app_commands = parse_invoke_commands(manifest_dir);
-    write_app_command_permissions(manifest_dir, &app_commands);
+    let app_commands = parse_invoke_commands(&manifest_dir, &active_cfgs);
+    write_app_command_permissions(&manifest_dir, &app_commands);
     let command_refs = leaked_command_slice(&app_commands);
 
     let mut attributes = tauri_build::Attributes::new()
+        .capabilities_path_pattern(acl_pattern)
         .app_manifest(tauri_build::AppManifest::new().commands(command_refs));
     if let Some(manifest) = windows_app_manifest {
         attributes = attributes

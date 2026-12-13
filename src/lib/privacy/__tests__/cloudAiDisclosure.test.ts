@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  acknowledgeCloudAiDisclosure,
   ensureCloudAiDisclosure,
   getAcknowledgedProviderClass,
   isCloudAiDisclosed,
   resetCloudAiDisclosure,
   resolveCloudAiProviderClass,
   setCloudAiDisclosurePresenter,
+  setNativeRevocationHandler,
 } from '../cloudAiDisclosure';
 
 function presenterStub(accept: boolean) {
@@ -19,7 +19,7 @@ beforeEach(() => {
   setCloudAiDisclosurePresenter(null);
 });
 
-describe('cloud-AI first-use disclosure gate (Change C §4.2)', () => {
+describe('cloud-AI first-use disclosure gate (v2 recipient-aware)', () => {
   it('local providers never trigger the disclosure', async () => {
     const presenter = presenterStub(true);
     setCloudAiDisclosurePresenter(presenter);
@@ -30,39 +30,62 @@ describe('cloud-AI first-use disclosure gate (Change C §4.2)', () => {
     expect(getAcknowledgedProviderClass()).toBeNull();
   });
 
-  it('prompts once per provider class and persists acceptance', async () => {
+  it('re-prompts when recipient, featureClass, origin, or data scope changes, and caches identical scope', async () => {
     const presenter = presenterStub(true);
     setCloudAiDisclosurePresenter(presenter);
 
+    // First grant: openai ai_actions
     await expect(
       ensureCloudAiDisclosure({ featureClass: 'ai_actions', provider: 'openai' })
     ).resolves.toBe(true);
     expect(presenter).toHaveBeenCalledTimes(1);
     expect(getAcknowledgedProviderClass()).toBe('byo-key');
 
-    // Same class, different feature: no re-prompt ("don't ask again" honored).
+    // Equivalent request to same recipient & scope: does NOT re-prompt
+    await expect(
+      ensureCloudAiDisclosure({ featureClass: 'ai_actions', provider: 'openai' })
+    ).resolves.toBe(true);
+    expect(presenter).toHaveBeenCalledTimes(1);
+
+    // Different recipient (cohere): MUST re-prompt
     await expect(
       ensureCloudAiDisclosure({ featureClass: 'embeddings', provider: 'cohere' })
     ).resolves.toBe(true);
-    expect(presenter).toHaveBeenCalledTimes(1);
+    expect(presenter).toHaveBeenCalledTimes(2);
+
+    // Same recipient (openai) but gateway/origin changed: MUST re-prompt
+    await expect(
+      ensureCloudAiDisclosure({
+        featureClass: 'ai_actions',
+        provider: 'openai',
+        baseUrl: 'https://gateway.example.com/v1',
+      })
+    ).resolves.toBe(true);
+    expect(presenter).toHaveBeenCalledTimes(3);
+
+    // Same recipient & origin, expanded categories: MUST re-prompt
+    await expect(
+      ensureCloudAiDisclosure({
+        featureClass: 'ai_actions',
+        provider: 'openai',
+        categories: ['images'],
+      })
+    ).resolves.toBe(true);
+    expect(presenter).toHaveBeenCalledTimes(4);
   });
 
-  it('re-prompts when the provider class changes', async () => {
+  it('re-prompts when switching to Plethora-hosted class', async () => {
     const presenter = presenterStub(true);
     setCloudAiDisclosurePresenter(presenter);
 
     await ensureCloudAiDisclosure({ featureClass: 'tts', provider: 'openai' });
     expect(getAcknowledgedProviderClass()).toBe('byo-key');
 
-    // Switching to the Plethora-hosted class re-prompts once.
     await expect(
       ensureCloudAiDisclosure({ featureClass: 'embeddings', provider: 'plethora' })
     ).resolves.toBe(true);
     expect(presenter).toHaveBeenCalledTimes(2);
     expect(getAcknowledgedProviderClass()).toBe('plethora-hosted');
-
-    await ensureCloudAiDisclosure({ featureClass: 'ai_actions', provider: 'plethora' });
-    expect(presenter).toHaveBeenCalledTimes(2);
   });
 
   it('a denial does not persist; no presenter proceeds without persisting', async () => {
@@ -70,56 +93,89 @@ describe('cloud-AI first-use disclosure gate (Change C §4.2)', () => {
     setCloudAiDisclosurePresenter(deny);
 
     await expect(
-      ensureCloudAiDisclosure({ featureClass: 'transcription', provider: 'groq' })
+      ensureCloudAiDisclosure({ featureClass: 'ai_actions', provider: 'openai' })
     ).resolves.toBe(false);
-    expect(isCloudAiDisclosed('byo-key')).toBe(false);
+    expect(isCloudAiDisclosed({ featureClass: 'ai_actions', provider: 'openai' })).toBe(false);
 
-    // No presenter registered (headless/test context): the operation may
-    // proceed but nothing is acknowledged, so a later presenter still asks.
+    // Without a presenter, fail closed.
     setCloudAiDisclosurePresenter(null);
     await expect(
-      ensureCloudAiDisclosure({ featureClass: 'transcription', provider: 'groq' })
-    ).resolves.toBe(true);
-    expect(getAcknowledgedProviderClass()).toBeNull();
+      ensureCloudAiDisclosure({ featureClass: 'ai_actions', provider: 'openai' })
+    ).resolves.toBe(false);
   });
 
   it('degrades to asking every session when persistence fails', async () => {
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('QuotaExceededError');
+    });
     const presenter = presenterStub(true);
     setCloudAiDisclosurePresenter(presenter);
-    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('quota exceeded');
-    });
 
-    await expect(
-      ensureCloudAiDisclosure({ featureClass: 'ai_actions', provider: 'anthropic' })
-    ).resolves.toBe(true);
-    // Acceptance could not be persisted → asks again next time.
-    await expect(
-      ensureCloudAiDisclosure({ featureClass: 'ai_actions', provider: 'anthropic' })
-    ).resolves.toBe(true);
-    expect(presenter).toHaveBeenCalledTimes(2);
-    setItemSpy.mockRestore();
+    try {
+      await expect(
+        ensureCloudAiDisclosure({ featureClass: 'ai_actions', provider: 'openai' })
+      ).resolves.toBe(true);
+      await expect(
+        ensureCloudAiDisclosure({ featureClass: 'ai_actions', provider: 'openai' })
+      ).resolves.toBe(true);
+      expect(presenter).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
-  it('corrupt or foreign persisted records are ignored', () => {
-    localStorage.setItem('plethora.privacy.cloudAiDisclosure.v1', JSON.stringify({ providerClass: 'bogus' }));
+  it('corrupt or legacy v1 persisted records are ignored', () => {
+    localStorage.setItem('plethora.privacy.cloudAiDisclosure.v1', '["byo-key"]');
+    localStorage.setItem('plethora.privacy.cloudAiDisclosure.v2', '{not-json');
+    expect(isCloudAiDisclosed({ featureClass: 'ai_actions', provider: 'openai' })).toBe(false);
     expect(getAcknowledgedProviderClass()).toBeNull();
-    localStorage.setItem('plethora.privacy.cloudAiDisclosure.v1', 'not json{');
-    expect(isCloudAiDisclosed('byo-key')).toBe(false);
   });
 
   it('classifies only the Plethora-hosted destination as its own class', () => {
     expect(resolveCloudAiProviderClass('plethora')).toBe('plethora-hosted');
-    for (const p of ['openai', 'anthropic', 'deepseek', 'openrouter', 'groq', 'cohere']) {
-      expect(resolveCloudAiProviderClass(p)).toBe('byo-key');
-    }
+    expect(resolveCloudAiProviderClass('openai')).toBe('byo-key');
+    expect(resolveCloudAiProviderClass('ollama')).toBe('byo-key');
   });
 
-  it('explicit acknowledgment API round-trips', () => {
-    acknowledgeCloudAiDisclosure('plethora-hosted');
-    expect(isCloudAiDisclosed('plethora-hosted')).toBe(true);
-    expect(isCloudAiDisclosed('byo-key')).toBe(false);
+  it('blocks cloud disclosure in strictLocalOnly mode and revokes on reset', async () => {
+    const revokeNative = vi.fn();
+    setNativeRevocationHandler(revokeNative);
+
+    let strictLocalOnly = false;
+    const presenter = presenterStub(true);
+    setCloudAiDisclosurePresenter(presenter, () => ({ profile: 'local', strictLocalOnly }));
+
+    await expect(
+      ensureCloudAiDisclosure({ featureClass: 'ai_actions', provider: 'openai' })
+    ).resolves.toBe(true);
+
+    strictLocalOnly = true;
+    expect(isCloudAiDisclosed({ featureClass: 'ai_actions', provider: 'openai' })).toBe(false);
+    await expect(
+      ensureCloudAiDisclosure({ featureClass: 'ai_actions', provider: 'openai' })
+    ).resolves.toBe(false);
+
+    strictLocalOnly = false;
     resetCloudAiDisclosure();
-    expect(getAcknowledgedProviderClass()).toBeNull();
+    expect(revokeNative).toHaveBeenCalledTimes(1);
+    expect(isCloudAiDisclosed({ featureClass: 'ai_actions', provider: 'openai' })).toBe(false);
+  });
+
+  it('deduplicates concurrent first-use requests and invalidates on revocation mid-dialog', async () => {
+    let resolveDialog!: (v: boolean) => void;
+    const presenter = vi.fn(
+      () => new Promise<boolean>((resolve) => { resolveDialog = resolve; })
+    );
+    setCloudAiDisclosurePresenter(presenter, () => ({ profile: 'local', strictLocalOnly: false }));
+
+    const p1 = ensureCloudAiDisclosure({ featureClass: 'ai_actions', provider: 'openai' });
+    const p2 = ensureCloudAiDisclosure({ featureClass: 'ai_actions', provider: 'openai' });
+    await Promise.resolve();
+    expect(presenter).toHaveBeenCalledTimes(1);
+
+    resetCloudAiDisclosure();
+    resolveDialog(true);
+    await expect(p1).resolves.toBe(false);
+    await expect(p2).resolves.toBe(false);
   });
 });

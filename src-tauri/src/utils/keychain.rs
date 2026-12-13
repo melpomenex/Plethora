@@ -38,9 +38,16 @@ thread_local! {
     static TEST_FORCE_KEYRING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Returns `true` only when the user has explicitly opted into OS keychain use
+/// Returns `true` when running in an isolated reading-continuation preview
+/// sandbox, which must never touch the OS keychain, sibling legacy data, or
+/// production sync accounts.
+pub fn isolated_preview_enabled() -> bool {
+    std::env::var("PLETHORA_ISOLATED_PREVIEW").as_deref() == Ok("1")
+}
+
+/// Always enabled on native mobile. Desktop users explicitly opt into OS keychain use
 /// via `PLETHORA_USE_KEYCHAIN=1` (legacy `INCREMENTUM_USE_KEYCHAIN=1`
-/// accepted). Defaults to `false`.
+/// accepted). Defaults to `false`. Always `false` in isolated preview mode.
 pub fn keychain_enabled() -> bool {
     #[cfg(test)]
     {
@@ -48,7 +55,11 @@ pub fn keychain_enabled() -> bool {
             return true;
         }
     }
-    env_or_legacy("PLETHORA_USE_KEYCHAIN").as_deref() == Some("1")
+    if isolated_preview_enabled() {
+        return false;
+    }
+    cfg!(any(target_os = "ios", target_os = "android"))
+        || env_or_legacy("PLETHORA_USE_KEYCHAIN").as_deref() == Some("1")
 }
 
 /// Force-enable the keychain path for the scope of a test on the current
@@ -98,26 +109,48 @@ pub trait KeyringIo: Send + Sync {
 /// Real OS keychain backend (`keyring` crate).
 pub struct OsKeyring;
 
+/// Android's keyring crate default backend lacks persistent Keystore storage.
+/// Keep missing entries distinct from an unavailable or locked vault.
+pub fn credential_io(
+    service: &str,
+    username: &str,
+    operation: &str,
+    value: Option<&str>,
+) -> Result<Option<String>, String> {
+    #[cfg(target_os = "android")]
+    {
+        plethora_credential_vault::access(service, username, operation, value)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let entry = keyring::Entry::new(service, username)
+            .map_err(|_| "Credential storage unavailable")?;
+        let result = match operation {
+            "get" => entry.get_password().map(Some),
+            "set" => entry.set_password(value.ok_or("Missing credential")?).map(|_| None),
+            "clear" => entry.delete_credential().map(|_| None),
+            _ => return Err("Invalid credential operation".into()),
+        };
+        match result {
+            Ok(value) => Ok(value),
+            Err(keyring::Error::NoEntry) if operation != "set" => Ok(None),
+            Err(_) => Err("Credential storage operation failed".into()),
+        }
+    }
+}
+
 impl KeyringIo for OsKeyring {
     fn set(&self, service: &str, username: &str, value: &str) -> Result<(), String> {
-        keyring::Entry::new(service, username)
-            .map_err(|e| format!("keyring error: {e}"))?
-            .set_password(value)
-            .map_err(|e| format!("keyring set: {e}"))
+        credential_io(service, username, "set", Some(value)).map(|_| ())
     }
 
     fn get(&self, service: &str, username: &str) -> Result<String, String> {
-        keyring::Entry::new(service, username)
-            .map_err(|e| format!("keyring error: {e}"))?
-            .get_password()
-            .map_err(|e| format!("keyring get: {e}"))
+        credential_io(service, username, "get", None)?
+            .ok_or_else(|| "keyring get: No matching entry found in secure storage".into())
     }
 
     fn delete(&self, service: &str, username: &str) -> Result<(), String> {
-        keyring::Entry::new(service, username)
-            .map_err(|e| format!("keyring error: {e}"))?
-            .delete_credential()
-            .map_err(|e| format!("keyring delete: {e}"))
+        credential_io(service, username, "clear", None).map(|_| ())
     }
 }
 

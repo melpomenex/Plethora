@@ -1854,39 +1854,7 @@ async fn handle_import_request(
                 });
             }
             Err(e) => {
-                warn!("Failed to import YouTube video via yt-dlp internal importer: {}. Falling back to noembed metadata fetch.", e);
-                if let Some(video_id) = crate::youtube::extract_video_id(&payload.url) {
-                    let noembed_url = format!(
-                        "https://noembed.com/embed?url=https://www.youtube.com/watch?v={}",
-                        video_id
-                    );
-                    let client = reqwest::Client::new();
-                    if let Ok(resp) = client.get(&noembed_url).send().await {
-                        if resp.status().is_success() {
-                            if let Ok(json) = resp.json::<serde_json::Value>().await {
-                                if let Some(t) = json.get("title").and_then(|v| v.as_str()) {
-                                    if !t.trim().is_empty() {
-                                        title = t.to_string();
-                                    }
-                                }
-                                if let Some(thumb) =
-                                    json.get("thumbnail_url").and_then(|v| v.as_str())
-                                {
-                                    if !thumb.trim().is_empty() {
-                                        cover_image_url = Some(thumb.to_string());
-                                        cover_image_source = Some("youtube".to_string());
-                                    }
-                                }
-                                if let Some(auth) = json.get("author_name").and_then(|v| v.as_str())
-                                {
-                                    if !auth.trim().is_empty() {
-                                        author = Some(auth.to_string());
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                return Err(crate::error::PlethoraError::Internal(e));
             }
         }
     } else {

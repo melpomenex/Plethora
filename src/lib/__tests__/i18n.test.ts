@@ -108,3 +108,22 @@ describe("i18n", () => {
     expect(result.current.t).not.toBe(firstT);
   });
 });
+
+describe("reading controls translations", () => {
+  const keys = Object.keys(en).filter((key) =>
+    key.startsWith("readingStop.") ||
+    key.startsWith("queueScroll.dock.") ||
+    /^queueScroll\.(reading|lastReading|helpTextReading|ratingPosition|autoProceed|wheelNavigation)/.test(key)
+      && !key.startsWith("queueScroll.ratingFailed"),
+  ).concat(["queue.undo", "common.dismiss"]);
+  it.each(Object.entries(allLocales))("ships reading controls in %s with matching placeholders", (locale, dict) => {
+    for (const key of keys) {
+      expect(dict[key], `${locale}: ${key}`).toBeTruthy();
+      const placeholders = (str: string) => [...(str ?? "").matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+      expect(placeholders(dict[key]), `${locale}: ${key}`).toEqual(placeholders(en[key]));
+      if (locale !== "en" && !["readingStop.presetPair", "readingStop.datedPreset"].includes(key)) {
+        expect(dict[key], `${locale}: ${key}`).not.toBe(en[key]);
+      }
+    }
+  });
+});

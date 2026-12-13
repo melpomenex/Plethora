@@ -6782,6 +6782,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "plethora-backup-exclusion"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+]
+
+[[package]]
+name = "plethora-credential-vault"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+]
+
+[[package]]
 name = "plethora-folder-import"
 version = "0.1.0"
 dependencies = [
@@ -6908,6 +6926,8 @@ dependencies = [
  "plethora-android-tts",
  "plethora-android-vision",
  "plethora-apple-intelligence",
+ "plethora-backup-exclusion",
+ "plethora-credential-vault",
  "plethora-folder-import",
  "plethora-haptics",
  "plethora-healthconnect",

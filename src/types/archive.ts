@@ -37,6 +37,7 @@ export interface CollectionArchivePayload {
   reviewSessions?: unknown[];
   reviewResults?: unknown[];
   categories?: unknown[];
+  readingContinuationV2?: unknown;
 }
 
 export interface ParsedCollectionArchive {

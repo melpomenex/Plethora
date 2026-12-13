@@ -1,3 +1,4 @@
+import { permitsDistribution } from "../../lib/distributionPolicy";
 /**
  * AI Provider Settings Component
  * LLM Provider configuration and MCP Servers configuration
@@ -683,6 +684,7 @@ export function AISettings({ onChange }: { onChange: () => void }) {
       </SettingsSection>
 
       {/* MCP Servers Configuration */}
+      {(permitsDistribution("localMcp") || permitsDistribution("remoteMcp")) && (
       <SettingsSearchTarget id="ai.mcp" label="MCP Servers">
       <MCPServersSettings
         servers={mcpServers}
@@ -693,6 +695,7 @@ export function AISettings({ onChange }: { onChange: () => void }) {
         maxServers={3}
       />
       </SettingsSearchTarget>
+      )}
 
       {/* Auto-Generation Settings */}
       <SettingsSection

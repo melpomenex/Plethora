@@ -4,7 +4,7 @@
  *
  * Renders the real QueueScrollPage with its boundaries mocked — stores,
  * src/api/*, and the heavy viewer surfaces — and drives the exact regression
- * sequence end-to-end: optimal session [epub, flashcard, epub] → rate the
+ * sequence end-to-end: optimal session [epub, flashcard, epub] → stop reading the
  * epub → the rating lock releases → a documents store reload (new array
  * identity, the sync engine's debounced `loadDocuments`) lands → the
  * flashcard must still be the current, rendered, unrated item. Whatever
@@ -248,13 +248,29 @@ vi.mock("../../api/undoable", () => ({
 
 // ── Leaf component boundary ──────────────────────────────────────────────────
 
-vi.mock("../../components/viewer/DocumentViewer", () => ({
-  DocumentViewer: ({ documentId }: { documentId: string }) => (
-    <div data-testid="document-viewer" data-document-id={documentId}>
-      Viewer for {documentId}
-    </div>
-  ),
+const reading = vi.hoisted(() => ({ context: vi.fn(), submit: vi.fn() }));
+vi.mock("../../lib/readingContinuation/commands", () => ({
+  getReadingStopContext: reading.context,
+  submitReadingStopCommand: reading.submit,
+  previewReadingOffers: vi.fn(async () => null),
+  commitReadingForegroundActivation: vi.fn(async () => ({})),
+  listRecentReadingReceipts: vi.fn(async () => []),
+  clearReadingRun: vi.fn(async () => {}),
 }));
+vi.mock("../../components/viewer/DocumentViewer", async () => {
+  const { ReadingStopActions } = await import("../../components/viewer/ReadingStopActions");
+  type Props = import("react").ComponentProps<typeof import("../../components/viewer/DocumentViewer").DocumentViewer>;
+  return {
+    DocumentViewer: ({ documentId, readingStopSession }: Props) => (
+      <div data-testid="document-viewer" data-document-id={documentId}>
+        Viewer for {documentId}
+        {readingStopSession && <ReadingStopActions {...readingStopSession}
+          commit={(id, action) => readingStopSession.commit(id, action, () => ({ type: "page", page: 3 }))}
+        />}
+      </div>
+    ),
+  };
+});
 vi.mock("../../components/tabs/TabRegistry", () => ({
   DocumentViewer: () => <div data-testid="tab-registry-viewer" />,
 }));
@@ -278,9 +294,6 @@ vi.mock("../../components/common/Tabs/TabContent", () => ({
   usePaneId: () => "pane-1",
   useIsActiveTab: () => true,
 }));
-vi.mock("../../lib/i18n", () => ({
-  useI18n: () => ({ t: (key: string) => key }),
-}));
 vi.mock("../../utils/rssSummary", () => ({
   useSummaryCache: () => ({
     getCachedSummary: vi.fn(async () => null),
@@ -296,6 +309,7 @@ vi.mock("../../lib/autoFileSyncDownload", () => ({
 }));
 
 import { QueueScrollPage } from "../QueueScrollPage";
+import { initial } from "../../lib/readingContinuation/model";
 import { useDocumentStore } from "../../stores/documentStore";
 import { IFRAME_POINTER_ACTIVITY_EVENT } from "../../utils/iframePointerActivity";
 
@@ -428,13 +442,15 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  reading.context.mockReset().mockResolvedValue(null);
+  reading.submit.mockReset();
   mocks.settingsState.settings.smartQueue.queueOrderingMode = "adaptive";
   sessionStorage.clear();
   localStorage.clear();
 
   api.getSmartStartPosition.mockResolvedValue({ position: 0, shouldShowToast: false, lastPosition: 0 });
   api.rateDocumentEngaging.mockResolvedValue({ success: true } as any);
-  api.submitReview.mockResolvedValue({ success: true } as any);
+  api.submitReview.mockResolvedValue({ ...card1, due_date: "2099-01-01T00:00:00Z" });
   api.getDueItems.mockResolvedValue([card1]);
   api.getLearningItem.mockResolvedValue(null);
   api.updateLearningItemPriority.mockImplementation(async (_id: string, slider: number) => ({
@@ -492,15 +508,23 @@ describe("QueueScrollPage session rebuild stability (optimal path)", () => {
     await awaitDocumentCurrent("doc-1");
   }, 20000);
 
-  it("6.2/6.3: keeps the flashcard across a post-rating documents reload, then rates it into the next epub", async () => {
+  it("6.2/6.3: keeps the flashcard across a reading stop and reload, then grades it into the next epub", async () => {
+    const source = { owner: "o", generation: "g", revision: "r", currentRequest: null,
+      position: null, state: initial(), heads: {} };
+    reading.context.mockImplementation(async (doc) => doc === "doc-1" ? source : null);
+    reading.submit.mockImplementation(async () => ({
+      key: ["1", "actor", "1"], before: source.state,
+      after: { ...source.state, intent: { ...source.state.intent, gate: {
+        day: "2027-01-15", zone: "UTC", at: Date.parse("2027-01-15"),
+      } } },
+    }));
     render(<QueueScrollPage />);
 
     // Initial composition: [doc-1, card-1, doc-2].
     expect(await screen.findByTestId("document-viewer")).toHaveAttribute("data-document-id", "doc-1");
-
-    // Rate the epub (the page's own keyboard rating path → handleRating).
-    await rateCurrentViaKeyboard("3");
-    expect(api.rateDocumentEngaging).toHaveBeenCalledWith("doc-1", 3, expect.any(Number));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue later" }));
+    await waitFor(() => expect(reading.submit).toHaveBeenCalledTimes(1));
+    expect(api.rateDocumentEngaging).not.toHaveBeenCalled();
 
     // advanceAfterRemoval revealed the flashcard; it is current and unrated.
     await awaitFlashcardCurrent();
@@ -579,6 +603,81 @@ describe("QueueScrollPage session rebuild stability (queue-list path)", () => {
       ],
     };
   });
+
+  it("advances only after a saved stop and Undo does not rewind to the document", async () => {
+    const source = { owner: "o", generation: "g", revision: "r", currentRequest: null,
+      position: null, state: initial(), heads: {} };
+    reading.context.mockImplementation(async (doc) => doc === "doc-1" ? source : null);
+    reading.submit.mockRejectedValueOnce(new Error("write interrupted"))
+      .mockImplementation(async (input) => ({
+        key: ["1", "actor", "1"],
+        before: source.state,
+        after: "Undo" in input.mutation ? source.state : {
+          ...source.state, intent: { ...source.state.intent, gate: {
+            day: "2026-12-13", zone: "UTC", at: Date.parse("2026-12-13"),
+          } },
+        },
+      }));
+    render(<QueueScrollPage />);
+    const stop = await screen.findByRole("button", { name: "Continue later" });
+    fireEvent.click(stop);
+    await screen.findByText(/Couldn’t save your reading decision/);
+    expect(screen.getByTestId("document-viewer")).toHaveAttribute("data-document-id", "doc-1");
+
+    fireEvent.click(stop);
+    await awaitFlashcardCurrent();
+    expect(api.rateDocumentEngaging).not.toHaveBeenCalled();
+    const [failed, resumed] = reading.submit.mock.calls;
+    expect(failed[0].request).toBe(resumed[0].request);
+    expect(resumed[0].checkpoint.position).toEqual({ type: "page", page: 3 });
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(reading.submit).toHaveBeenCalledTimes(3));
+    expect(reading.submit.mock.calls[2][0].mutation).toEqual({ Undo: resumed[0].request });
+    expect(flashcardInView()).toBe(true);
+    expect(documentInView()).not.toBeInTheDocument();
+  }, 20000);
+
+  it("auto-hides the saved notice but keeps Undo available in Queue Settings", async () => {
+    const source = { owner: "o", generation: "g", revision: "r", currentRequest: null,
+      position: null, state: initial(), heads: {} };
+    reading.context.mockImplementation(async (doc) => doc === "doc-1" ? source : null);
+    reading.submit.mockImplementation(async () => ({
+      key: ["1", "actor", "1"], before: source.state, after: source.state,
+    }));
+    // Capture only this notification's clock without faking async queue hydration.
+    const realSetTimeout = window.setTimeout.bind(window);
+    let expire: (() => void) | undefined;
+    const timer = vi.spyOn(window, "setTimeout").mockImplementation((handler, delay, ...args) => {
+      if (delay === 8000 && typeof handler === "function") {
+        expire = () => handler(...args);
+        return 0;
+      }
+      return realSetTimeout(handler, delay, ...args);
+    });
+    try {
+      render(<QueueScrollPage />);
+      fireEvent.click(await screen.findByRole("button", { name: "Continue later" }));
+      await awaitFlashcardCurrent();
+      expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+      expect(expire).toBeDefined();
+      act(() => expire?.());
+      expect(screen.queryByText(/Reading decision saved/)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: /^(Queue )?settings$/i }));
+      expect(screen.getByText("Last reading decision")).toBeVisible();
+      const position = screen.getByRole("combobox", { name: "Reading controls position" });
+      expect(position).toHaveValue("bottom");
+      fireEvent.change(position, { target: { value: "left" } });
+      expect(mocks.settingsState.updateSettingsCategory).toHaveBeenCalledWith("scrollQueue", { readingControlsPosition: "left" });
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      await waitFor(() => expect(reading.submit).toHaveBeenCalledTimes(2));
+      expect(reading.submit.mock.calls[1][0].mutation).toEqual({ Undo: reading.submit.mock.calls[0][0].request });
+      expect(flashcardInView()).toBe(true);
+    } finally {
+      timer.mockRestore();
+    }
+  }, 20000);
 
   it("ranks a saved subset without topping up from outside it", async () => {
     mocks.settingsState.settings.smartQueue.queueOrderingMode = "strict_manual";
@@ -830,8 +929,8 @@ describe("QueueScrollPage overlay controls recovery from the content iframe", ()
       return null;
     };
     const controlsHidden = () =>
-      overlayRootOf(screen.queryByTitle("queueScroll.exitScrollMode"))?.classList.contains("invisible") ?? true;
-    expect(screen.getByTitle("queueScroll.exitScrollMode")).toBeInTheDocument();
+      overlayRootOf(screen.queryByTitle("Exit Scroll Mode (Esc)"))?.classList.contains("invisible") ?? true;
+    expect(screen.getByTitle("Exit Scroll Mode (Esc)")).toBeInTheDocument();
     expect(controlsHidden()).toBe(true);
 
     // A pointer move inside the content iframe — where the parent window's

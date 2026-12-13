@@ -104,6 +104,9 @@ impl HealthTokenStore {
             {
                 return Ok(());
             }
+            if cfg!(any(target_os = "android", target_os = "ios")) {
+                return Err("Mobile credential storage unavailable".into());
+            }
         }
 
         let dir = self.tokens_dir();

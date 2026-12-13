@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fetchYouTubePlaylist, normalizeYtdlpPlaylist } from "../youtube";
+import { fetchYouTubePlaylist } from "../youtube";
 
 const mockInvokeCommand = vi.fn();
 const mockIsTauri = vi.fn(() => true);
@@ -21,7 +21,7 @@ vi.mock("../../lib/youtubeDataApi", () => ({
   parseDuration: (iso: string) => (iso === "PT4M15S" ? 255 : 0),
 }));
 
-describe("fetchYouTubePlaylist & normalizeYtdlpPlaylist", () => {
+describe("fetchYouTubePlaylist", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockIsTauri.mockReturnValue(true);
@@ -29,71 +29,14 @@ describe("fetchYouTubePlaylist & normalizeYtdlpPlaylist", () => {
     mockIsYouTubeApiEnabled.mockReturnValue(false);
   });
 
-  it("normalizes yt-dlp flat playlist entries into YouTubePlaylist", () => {
-    const raw = {
-      title: "Neural Networks: Zero to Hero",
-      channel: "Andrej Karpathy",
-      channel_id: "UCXUPKJO5MZQN11PqgIvyuvQ",
-      description: "A course on neural networks",
-      entries: [
-        {
-          id: "VMj-3S1tku0",
-          title: "The spelled-out intro to neural networks and backpropagation",
-          duration: 8742,
-          view_count: 1500000,
-          channel: "Andrej Karpathy",
-          thumbnails: [{ url: "https://i.ytimg.com/vi/VMj-3S1tku0/hqdefault.jpg" }],
-        },
-        {
-          url: "https://www.youtube.com/watch?v=PaCmpygFfXo",
-          title: "The spelled-out intro to language modeling: building makemore",
-          duration: "7020",
-        },
-      ],
-    };
-
-    const playlist = normalizeYtdlpPlaylist("PLAqhIrjkxbuWI23v9cThsA9GvCAUhRvKZ", raw);
-    expect(playlist).not.toBeNull();
-    expect(playlist?.id).toBe("PLAqhIrjkxbuWI23v9cThsA9GvCAUhRvKZ");
-    expect(playlist?.title).toBe("Neural Networks: Zero to Hero");
-    expect(playlist?.channel).toBe("Andrej Karpathy");
-    expect(playlist?.videoCount).toBe(2);
-    expect(playlist?.videos).toHaveLength(2);
-    expect(playlist?.videos[0].id).toBe("VMj-3S1tku0");
-    expect(playlist?.videos[0].duration).toBe(8742);
-    expect(playlist?.videos[1].id).toBe("PaCmpygFfXo");
-    expect(playlist?.videos[1].duration).toBe(7020);
+  it.each([true, false])("never invokes an extractor without Data API access (native %s)", async native => {
+    mockIsTauri.mockReturnValue(native);
+    expect(await fetchYouTubePlaylist("https://www.youtube.com/playlist?list=PL12345")).toBeNull();
+    expect(mockInvokeCommand).not.toHaveBeenCalled();
+    expect(mockFetchPlaylistInfo).not.toHaveBeenCalled();
   });
 
-  it("fetches playlist via Tauri get_youtube_playlist_info command when available", async () => {
-    mockInvokeCommand.mockResolvedValueOnce({
-      title: "Category Theory",
-      channel: "Bartosz Milewski",
-      entries: [
-        {
-          id: "I8LbkfSSR58",
-          title: "Category Theory 1.1: Motivation and Philosophy",
-          duration: 2850,
-        },
-      ],
-    });
-
-    const result = await fetchYouTubePlaylist(
-      "https://www.youtube.com/playlist?list=PLbgaMIhjbmEnaH_LTkxLI7FMa2HsnawM_"
-    );
-
-    expect(mockInvokeCommand).toHaveBeenCalledWith("get_youtube_playlist_info", {
-      url: "https://www.youtube.com/playlist?list=PLbgaMIhjbmEnaH_LTkxLI7FMa2HsnawM_",
-    });
-    expect(result).not.toBeNull();
-    expect(result?.id).toBe("PLbgaMIhjbmEnaH_LTkxLI7FMa2HsnawM_");
-    expect(result?.title).toBe("Category Theory");
-    expect(result?.videos).toHaveLength(1);
-    expect(result?.videos[0].id).toBe("I8LbkfSSR58");
-  });
-
-  it("falls back to YouTube Data API fetchPlaylistInfo when Tauri fails or is unavailable", async () => {
-    mockInvokeCommand.mockRejectedValueOnce(new Error("yt-dlp failed"));
+  it("uses the configured YouTube Data API", async () => {
     mockIsYouTubeApiEnabled.mockReturnValue(true);
     mockFetchPlaylistInfo.mockResolvedValueOnce({
       id: "PL12345",

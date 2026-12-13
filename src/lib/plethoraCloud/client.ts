@@ -1,5 +1,7 @@
 import { PLETHORA_API_URL } from '../../config/product';
 import { useAccountStore } from '../../stores/accountStore';
+import { useSettingsStore } from '../../stores/settingsStore';
+import { ensureCloudAiDisclosure } from '../privacy/cloudAiDisclosure';
 import { isTauri, invoke } from '../tauri';
 import type { QuotaState } from '../../types/entitlements';
 
@@ -37,11 +39,25 @@ function getAuthHeader(): Record<string, string> {
   return {};
 }
 
+function assertCloudAllowed(): void {
+  if (useSettingsStore.getState().settings?.ai?.strictLocalOnly) {
+    throw new Error('Cloud processing is disabled in strict local-only mode.');
+  }
+}
+
 export async function submitCloudJob<TParams extends Record<string, unknown>, TResult = unknown>(
   kind: string,
   params: TParams,
   idempotencyKey?: string
 ): Promise<CloudJob<TParams, TResult>> {
+  assertCloudAllowed();
+  if (!await ensureCloudAiDisclosure({
+    featureClass: 'ai_actions',
+    provider: 'plethora-cloud',
+    baseUrl: PLETHORA_API_URL,
+  })) {
+    throw new Error('Cloud AI permission required.');
+  }
   if (isTauri()) {
     try {
       const job = await invoke<CloudJob<TParams, TResult>>('cloud_job_submit', {
@@ -75,6 +91,7 @@ export async function submitCloudJob<TParams extends Record<string, unknown>, TR
 export async function getCloudJobStatus<TParams = unknown, TResult = unknown>(
   jobId: string
 ): Promise<CloudJob<TParams, TResult>> {
+  assertCloudAllowed();
   if (isTauri()) {
     try {
       const job = await invoke<CloudJob<TParams, TResult> | null>('cloud_job_get_status', { jobId });
@@ -97,6 +114,7 @@ export async function getCloudJobStatus<TParams = unknown, TResult = unknown>(
 }
 
 export async function cancelCloudJob(jobId: string): Promise<boolean> {
+  assertCloudAllowed();
   if (isTauri()) {
     try {
       const ok = await invoke<boolean>('cloud_job_cancel', { jobId });
@@ -115,6 +133,7 @@ export async function cancelCloudJob(jobId: string): Promise<boolean> {
 }
 
 export async function getCloudUsage(): Promise<UsageResponse> {
+  assertCloudAllowed();
   const res = await fetch(`${PLETHORA_API_URL}/v1/usage`, {
     headers: getAuthHeader(),
   });

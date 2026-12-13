@@ -10,6 +10,7 @@ const tauri = vi.hoisted(() => {
 
 vi.mock("../../../lib/tauri", () => ({
   isTauri: () => true,
+  isNativeMobile: () => false,
   invokeCommand: (cmd: string, args?: Record<string, unknown>) => tauri.invoke(cmd, args),
 }));
 
@@ -269,4 +270,21 @@ describe("ScheduleView — leaving the workspace (3.2–3.5)", () => {
     fireEvent.click(back);
     expect(onExit).toHaveBeenCalledTimes(1);
   });
+});
+
+it.each(["row", "menu"])("dismisses the source via the %s without deleting it", async (origin) => {
+  if (origin === "row") localStorage.setItem("plethora_schedule_view_mode", "agenda");
+  mockScheduleData([makeRustItem({ id: "wrapper", item_type: "document" })]);
+  render(<ScheduleView />);
+  const row = (await screen.findByText("Doc")).closest(".group") as HTMLElement;
+  mockScheduleData([]);
+  if (origin === "menu") {
+    fireEvent.contextMenu(row);
+    fireEvent.click(within(await screen.findByRole("menu")).getByText("Dismiss"));
+  } else {
+    fireEvent.click(within(row).getByLabelText("Dismiss"));
+  }
+  expect(await screen.findByText("No items scheduled")).toBeInTheDocument();
+  expect(tauri.invoke).toHaveBeenCalledWith("dismiss_document", { id: "doc-1", dismissed: true });
+  expect(tauri.invoke.mock.calls.filter(([cmd]) => cmd.includes("delete"))).toEqual([]);
 });

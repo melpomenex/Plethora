@@ -130,6 +130,7 @@ export async function enforceAssistantPrivacyAndConsent(
     const disclosed = await ensureCloudAiDisclosure({
       featureClass: "ai_actions",
       provider: options.providerId,
+      baseUrl: options.baseUrl, model: options.model,
       isLocal: false,
     });
     if (!disclosed) {

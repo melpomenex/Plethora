@@ -10,7 +10,7 @@ import type { VideoViewerContext } from "../lib/ai/assistant/scopes";
 import { SELECTION_ASK_EVENT, type SelectionAskEventDetail } from "../utils/selectionAskHandoff";
 import { emitInteractionFeedback, createFeedbackInteractionId } from "../lib/feedback/orchestrator";
 import { playDocumentRatedSound } from "../utils/soundService";
-import { useContext, useEffect, useState, useRef, useCallback, useMemo } from "react";
+import { useContext, useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useShallow } from "zustand/react/shallow";
 import { useI18n } from "../lib/i18n";
@@ -56,6 +56,22 @@ import {
   reconcileItemRating,
   type SessionState,
 } from "../lib/sessionTransition";
+import { useReaderStopSession } from "../lib/readingContinuation/useReaderStopSession";
+import {
+  commitReadingForegroundActivation,
+  getReadingStopContext,
+  listRecentReadingReceipts,
+  previewReadingOffers,
+  submitReadingStopCommand,
+  type ReadingForegroundProposal,
+} from "../lib/readingContinuation/commands";
+import { readerCalendar } from "../lib/readingContinuation/hostCalendar";
+import type { OfferLane } from "../lib/readingContinuation/projection";
+import {
+  buildScrollReadingScope,
+  nextEligibleReadingSlot,
+} from "./queueScrollReadingStop";
+import type { ReadingStopActionsProps } from "../components/viewer/ReadingStopActions";
 import { rateDocumentEngaging, getSmartStartPosition } from "../api/algorithm";
 import { getDueItems, getLearningItem, type LearningItem } from "../api/learning-items";
 import { normalizeLearningItem } from "../api/normalizeLearningItem";
@@ -149,10 +165,11 @@ import { RelevanceIndicator } from "../components/media/RelevanceIndicator";
 import { ItemDetailsPopover, type ItemDetailsTarget } from "../components/common/ItemDetailsPopover";
 import type { TaggedItemSummary } from "../api/tags";
 import { useUndoableOperations } from "../api/undoable";
-import { AssistantPanel, type AssistantContext, type AssistantPosition, READER_MIN_WIDTH } from "../components/assistant/AssistantPanel";
+import { AssistantPanel, type AssistantContext, type AssistantPosition, ASSISTANT_MIN_WIDTH, READER_MIN_WIDTH } from "../components/assistant/AssistantPanel";
 import { AskSheet, type AskSheetRequest } from "../components/assistant/AskSheet";
 import { useToast } from "../components/common/Toast";
 import { useMobileShell } from "../hooks/useMobileShell";
+import { usePresentation } from "../contexts/PresentationContext";
 import { RSSQueueSettingsModal } from "../components/settings/RSSQueueSettings";
 import { createDocument, updateDocumentContent, updateDocumentPriority, dismissDocument, getDocument, extractDocumentText } from "../api/documents";
 import { trimToTokenWindow } from "../utils/tokenizer";
@@ -910,6 +927,8 @@ export function QueueScrollPage() {
     });
   }, [mobileShell, mobileAssistant]);
   const isMobile = mobileShell;
+  const { viewportWidth } = usePresentation();
+  const canFitAssistant = viewportWidth >= READER_MIN_WIDTH + ASSISTANT_MIN_WIDTH;
   const [rssSelectedText, setRssSelectedText] = useState("");
   const lastRssSelectionRef = useRef("");
   const activeRssSelection = rssSelectedText || lastRssSelectionRef.current;
@@ -1985,6 +2004,67 @@ export function QueueScrollPage() {
         compositionTargets,
       );
 
+      let orderedDocItems = docItems;
+      let readingContinuationActive = false;
+      if (!strictManual && !customSubset) {
+        try {
+          const scopeDef = buildScrollReadingScope({
+            scope: {
+              collections: activeCollectionId ? [activeCollectionId] : null,
+            },
+            candidateDocuments: documents,
+          });
+          const runStorageKey = `plethora:reading-run:${scopeDef.scopeKey}`;
+          let runId = readingRunIdRef.current.get(scopeDef.scopeKey);
+          if (!runId && typeof sessionStorage !== "undefined") {
+            runId = sessionStorage.getItem(runStorageKey) ?? undefined;
+          }
+          if (!runId) {
+            runId = crypto.randomUUID();
+            if (typeof sessionStorage !== "undefined") {
+              sessionStorage.setItem(runStorageKey, runId);
+            }
+          }
+          readingRunIdRef.current.set(scopeDef.scopeKey, runId);
+          readingScopeRef.current = { ...scopeDef, run: runId };
+          const preview = await previewReadingOffers({
+            scope: scopeDef.scopeKey,
+            run: runId,
+            members: scopeDef.members,
+            seen: [...activatedReadingDocIdsRef.current],
+            failed: [...failedReadingDocIdsRef.current],
+            now: Date.now(),
+            limit: 10,
+          });
+          if (preview && !cancelled) {
+            readingContinuationActive = true;
+            readingOwnerRef.current = preview.owner;
+            for (const id of preview.seen) {
+              activatedReadingDocIdsRef.current.add(id);
+            }
+            preview.ids.forEach((id, idx) => {
+              const reason = preview.reasons[idx];
+              if (reason) offerReasonMapRef.current.set(id, reason);
+            });
+            const byId = new Map(docItems.map((item) => [item.documentId ?? item.id, item]));
+            const prioritizedIds = [
+              ...(preview.activeDocument ? [preview.activeDocument] : []),
+              ...preview.ids.filter((id) => id !== preview.activeDocument),
+            ];
+            const rfpDocs: ScrollItem[] = [];
+            for (const id of prioritizedIds) {
+              const found = byId.get(id);
+              if (found) rfpDocs.push(found);
+            }
+            if (rfpDocs.length > 0) {
+              orderedDocItems = rfpDocs;
+            }
+          }
+        } catch {
+          // Fall back to existing queue order if continuation preview is unavailable.
+        }
+      }
+
       const rssSettings = settings.rssQueue ?? defaultSettings.rssQueue;
       let rssItems: ScrollItem[] = [];
 
@@ -2170,7 +2250,7 @@ export function QueueScrollPage() {
       // documents availability alongside documents themselves. The shares are
       // passed unmodified — the composition is authoritative for this path.
       const targets = settings.scrollQueue.composition;
-      const nonReviewItems = [...docItems, ...rssItems, ...podcastItems];
+      const nonReviewItems = [...orderedDocItems, ...rssItems, ...podcastItems];
       const available = {
         documents: nonReviewItems.length,
         extracts: extractItems.length,
@@ -2238,7 +2318,9 @@ export function QueueScrollPage() {
         composedTotal > 0
           ? (composed.documents + composed.extracts) / composedTotal
           : 0.5;
-      const mixedItems = strictManual ? orderManual(composedItems) : orderScrollItemsByCombinedCriterion(
+      const mixedItems = (strictManual || readingContinuationActive)
+        ? (strictManual ? orderManual(composedItems) : composedItems)
+        : orderScrollItemsByCombinedCriterion(
         composedItems,
         {
           ...DEFAULT_COMBINED_SORT_CONFIG,
@@ -2417,6 +2499,32 @@ export function QueueScrollPage() {
 
   // Rendered item tracks the active item identity (R06)
   const renderedItem = scrollItems[currentIndex];
+  const readingStopHost = useReaderStopSession(
+    renderedItem?.type === "document" ? renderedItem.documentId : undefined
+  );
+  const [readingDock, setReadingDock] = useState<HTMLDivElement | null>(null);
+  const [readingDockLift, setReadingDockLift] = useState(0);
+  const readingDockPosition = settings.scrollQueue.readingControlsPosition ?? "bottom";
+  useLayoutEffect(() => {
+    if (!readingDock || readingDockPosition !== "bottom" || isMobile || !isActiveTab) {
+      setReadingDockLift(0);
+      return;
+    }
+    const measure = () => {
+      const top = readingDock.getBoundingClientRect().top;
+      setReadingDockLift(Math.max(0, Math.ceil(window.innerHeight - top)));
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(readingDock);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [readingDock, readingDockPosition, isMobile, isActiveTab]);
+  const allowsNumericReadingRating = currentItem?.type !== "document" || readingStopHost.legacyAllowed;
+
   const rss = renderedItem?.rssItem;
   const rssSource = showFullContent ? fullContentMap.get(rss?.id ?? "") || rss?.fullContent
     : rss?.content || rss?.description;
@@ -3296,6 +3404,211 @@ export function QueueScrollPage() {
     }
   }, [currentIndex, scrollItems.length, isTransitioning, isRating, resetScrollToTop, activeTabId, activeTabQueueData.guidedStageKey]);
 
+  const [recentReadingStop, setRecentReadingStop] = useState<{
+    request: string;
+    title: string;
+    undo: () => Promise<unknown>;
+  } | null>(null);
+  const [readingNoticeRequest, setReadingNoticeRequest] = useState<string | null>(null);
+  const [readingNoticeHovered, setReadingNoticeHovered] = useState(false);
+  const [readingNoticeFocused, setReadingNoticeFocused] = useState(false);
+  const seenReadingStops = useRef(new Set<string>());
+  const [undoingReadingStop, setUndoingReadingStop] = useState<string | null>(null);
+  const readingUndoPending = useRef(false);
+  const currentReadingHost = useRef({ active: isActiveTab, tab: activeTabId, item: renderedItem?.id });
+  currentReadingHost.current = { active: isActiveTab, tab: activeTabId, item: renderedItem?.id };
+  const readingRunIdRef = useRef(new Map<string, string>());
+  const readingScopeRef = useRef<{ scopeKey: string; members: string[]; run: string } | null>(null);
+  const readingOwnerRef = useRef<string | null>(null);
+  const activatedReadingDocIdsRef = useRef(new Set<string>());
+  const failedReadingDocIdsRef = useRef(new Set<string>());
+  const offerReasonMapRef = useRef(new Map<string, OfferLane>());
+  const pendingActivationRef = useRef<ReadingForegroundProposal | null>(null);
+  const [readingActivationError, setReadingActivationError] = useState<string | null>(null);
+  const [readingLoadError, setReadingLoadError] = useState<{ id: string; message: string } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listRecentReadingReceipts(5)
+      .then((receipts) => {
+        if (cancelled || !receipts || receipts.length === 0) return;
+        const latest = receipts[0];
+        setRecentReadingStop((previous) => {
+          if (previous) return previous;
+          return {
+            request: latest.requestId,
+            title: latest.documentTitle || latest.documentId,
+            undo: () => {
+              const cal = readerCalendar();
+              return submitReadingStopCommand({
+                version: 2,
+                owner: latest.owner,
+                document: latest.documentId,
+                generation: latest.generation,
+                request: crypto.randomUUID(),
+                now: cal.now,
+                zone: cal.zone,
+                expected: latest.heads,
+                mutation: { Undo: latest.requestId },
+              });
+            },
+          };
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isActiveTab || !readingNoticeRequest || readingNoticeHovered || readingNoticeFocused ||
+        undoingReadingStop === readingNoticeRequest) return;
+    const timer = window.setTimeout(() => {
+      setReadingNoticeRequest((previous) => previous === readingNoticeRequest ? null : previous);
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [isActiveTab, readingNoticeRequest, readingNoticeHovered, readingNoticeFocused, undoingReadingStop]);
+
+  function undoRecentReadingStop() {
+    if (readingUndoPending.current || !recentReadingStop) return;
+    const { request, undo } = recentReadingStop;
+    readingUndoPending.current = true;
+    setUndoingReadingStop(request);
+    void undo().then(
+      () => {
+        setRecentReadingStop((previous) => previous?.request === request ? null : previous);
+        setReadingNoticeRequest((previous) => previous === request ? null : previous);
+      },
+      () => toast.error(t("queueScroll.readingUndoFailed")),
+    ).finally(() => {
+      readingUndoPending.current = false;
+      setUndoingReadingStop(null);
+    });
+  }
+
+  const commitForegroundReadingSlot = useCallback(
+    async (source: { id: string; revision: string }) => {
+      if (strictManual || isNeuralMode || activeTabQueueData.customQueueItems?.length) return;
+      if (!isActiveTab || (typeof document !== "undefined" && document.visibilityState !== "visible")) return;
+      if (renderedItem?.type !== "document" || renderedItem.documentId !== source.id) return;
+      if (activatedReadingDocIdsRef.current.has(source.id)) return;
+      const scopeInfo = readingScopeRef.current;
+      if (!scopeInfo || !readingOwnerRef.current) return;
+
+      const existingPending = pendingActivationRef.current;
+      if (existingPending && existingPending.document === source.id) {
+        try {
+          await commitReadingForegroundActivation({
+            proposal: existingPending,
+            now: Date.now(),
+            readable: true,
+          });
+          pendingActivationRef.current = null;
+          setReadingActivationError(null);
+          activatedReadingDocIdsRef.current.add(source.id);
+        } catch {
+          setReadingActivationError("queueScroll.readingActivationFailed");
+        }
+        return;
+      }
+
+      try {
+        const preview = await previewReadingOffers({
+          scope: scopeInfo.scopeKey,
+          run: scopeInfo.run,
+          members: scopeInfo.members,
+          seen: [...activatedReadingDocIdsRef.current],
+          failed: [...failedReadingDocIdsRef.current],
+          now: Date.now(),
+          limit: 1,
+        });
+        if (!preview?.topCandidate) return;
+        if (
+          preview.topCandidate.document !== source.id ||
+          preview.topCandidate.contentRevision !== source.revision
+        ) {
+          return;
+        }
+        const proposal: ReadingForegroundProposal = {
+          owner: preview.owner,
+          scope: scopeInfo.scopeKey,
+          run: scopeInfo.run,
+          request: crypto.randomUUID(),
+          document: preview.topCandidate.document,
+          generation: preview.topCandidate.generation,
+          contentRevision: preview.topCandidate.contentRevision,
+          projectionRevision: preview.revision,
+          intentHeads: preview.topCandidate.intentHeads,
+          phase: preview.phase,
+          members: scopeInfo.members,
+          failed: [...failedReadingDocIdsRef.current],
+          repairs: [],
+        };
+        pendingActivationRef.current = proposal;
+        await commitReadingForegroundActivation({
+          proposal,
+          now: Date.now(),
+          readable: true,
+        });
+        pendingActivationRef.current = null;
+        setReadingActivationError(null);
+        activatedReadingDocIdsRef.current.add(source.id);
+        offerReasonMapRef.current.set(source.id, preview.topCandidate.reason);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes("Stale")) {
+          pendingActivationRef.current = null;
+          return;
+        }
+        setReadingActivationError("queueScroll.readingActivationFailed");
+      }
+    },
+    [strictManual, isNeuralMode, activeTabQueueData.customQueueItems, isActiveTab, renderedItem]
+  );
+
+  const onReadingStop: ReadingStopActionsProps["onCommitted"] = (receipt, action) => {
+    if (!readingStopHost.session || !renderedItem?.documentId) return;
+    if (
+      action !== "Continue" && action !== "Skip" &&
+      !(typeof action === "object" && ("Pick" in action ||
+        ("Flag" in action && action.Flag[0] === "done" && action.Flag[1])))
+    ) return;
+    if (seenReadingStops.current.has(receipt.requestId)) return;
+    seenReadingStops.current.add(receipt.requestId);
+    const session = readingStopHost.session;
+    const origin = currentReadingHost.current;
+    const undoId = crypto.randomUUID();
+    if (!origin.active || !origin.tab || isTransitioning || isRating) return;
+    if (activeTabQueueData.guidedStageKey &&
+      (!guidedSessionController.ownsTab(origin.tab) || !guidedSessionController.canInteract())) return;
+
+    // Preserve the established composition and re-check a document's dates
+    // instead of trusting a stale preview. This does not spend an R/F/P turn.
+    const slots = scrollItemsRef.current;
+    const index = currentIndexRef.current;
+    const stillCurrent = () => {
+      const current = currentReadingHost.current;
+      return current.active && current.tab === origin.tab && current.item === origin.item &&
+        scrollItemsRef.current === slots && currentIndexRef.current === index;
+    };
+    void nextEligibleReadingSlot(slots, index, getReadingStopContext, Date.now, stillCurrent).then((next) => {
+      if (next === null || !stillCurrent()) return;
+      setRecentReadingStop({
+        request: receipt.requestId,
+        title: renderedItem.documentTitle || "",
+        undo: () => session.undo(undoId, receipt.requestId),
+      });
+      setReadingNoticeHovered(false);
+      setReadingNoticeFocused(false);
+      setReadingNoticeRequest(receipt.requestId);
+      currentIndexRef.current = next;
+      setCurrentIndex(next);
+      setRenderedIndex(next);
+      resetScrollToTop();
+    });
+  };
+
   const goToPrevious = useCallback(() => {
     if (activeTabQueueData.guidedStageKey && (!activeTabId || !guidedSessionController.ownsTab(activeTabId) || !guidedSessionController.canInteract())) return;
     if (currentIndex > 0 && !isTransitioning && !isRating) {
@@ -3747,6 +4060,7 @@ export function QueueScrollPage() {
       return;
     }
     const handleWheel = (e: WheelEvent) => {
+      if (e.target instanceof Element && e.target.closest("[data-reading-controls-dock]")) return;
       const now = Date.now();
 
       if (now - lastScrollTime.current < scrollCooldown) {
@@ -3785,7 +4099,7 @@ export function QueueScrollPage() {
 
       // Find the scrollable content element
       const target = e.target as HTMLElement;
-      if (target.closest(".assistant-panel")) {
+      if (target.closest(".assistant-panel, [data-reading-controls-dock]")) {
         return;
       }
       const transcriptScrollElement = target.closest('[data-transcript-scroll="true"]') as HTMLElement | null;
@@ -3904,7 +4218,7 @@ export function QueueScrollPage() {
       ) {
         return;
       }
-      if (typeof target?.closest === "function" && target.closest(".assistant-panel")) {
+      if (typeof target?.closest === "function" && target.closest(".assistant-panel, [data-reading-controls-dock]")) {
         return;
       }
 
@@ -4198,6 +4512,7 @@ export function QueueScrollPage() {
   // the backend schedules natively instead of collapsing via rating_to_grade;
   // the equivalent legacy 1-4 `rating` is still populated.
   const handleRating = async (rating: number, grade?: number) => {
+    if (!allowsNumericReadingRating) return;
     if (activeTabQueueData.guidedStageKey && (!activeTabId || !guidedSessionController.ownsTab(activeTabId) || !guidedSessionController.canInteract())) return;
 
     if (!currentItem) {
@@ -4709,7 +5024,7 @@ export function QueueScrollPage() {
       const velocity = deltaTime > 0 ? Math.sqrt(deltaX * deltaX + deltaY * deltaY) / deltaTime : 0;
 
       const target = e.target as HTMLElement;
-      if (target.closest(".assistant-panel")) return;
+      if (target.closest(".assistant-panel, [data-reading-controls-dock]")) return;
 
       if (isStationaryTap(
         { x: touchStartX, y: touchStartY },
@@ -5148,6 +5463,10 @@ export function QueueScrollPage() {
           composition={settings.scrollQueue.composition}
           autoProceed={settings.scrollQueue.autoProceed}
           ratingOrbsPosition={settings.scrollQueue.ratingOrbsPosition}
+          readingControlsPosition={settings.scrollQueue.readingControlsPosition}
+          recentReadingDecision={recentReadingStop?.title}
+          onUndoReadingDecision={recentReadingStop ? undoRecentReadingStop : undefined}
+          undoReadingDecisionPending={undoingReadingStop !== null}
           onUpdateSetting={(key, value) => updateSettingsCategory("scrollQueue", { [key]: value })}
           onUpdateComposition={(composition) => updateSettingsCategory("scrollQueue", { composition })}
           compositionReport={compositionReport}
@@ -5176,7 +5495,7 @@ export function QueueScrollPage() {
       <div
         className="flex h-full min-h-0 w-full overflow-hidden"
       >
-        {!isMobile && isAssistantVisible && renderedItem && renderedItem.type !== "flashcard" && assistantPosition === "left" && (
+        {!isMobile && canFitAssistant && isAssistantVisible && renderedItem && renderedItem.type !== "flashcard" && assistantPosition === "left" && (
           <>
             {/* Model Chooser - Above Assistant */}
             <div className="flex-shrink-0 flex flex-col items-center gap-2 p-2 border-r border-border bg-card z-10">
@@ -5230,7 +5549,7 @@ export function QueueScrollPage() {
             isTransitioning ? "opacity-0" : "opacity-100"
           )}
           style={{
-            minWidth: READER_MIN_WIDTH,
+            minWidth: `min(100%, ${READER_MIN_WIDTH}px)`,
             ["--queue-chrome-top" as any]: "68px",
             ["--queue-chrome-bottom" as any]: "92px",
           }}
@@ -5291,6 +5610,20 @@ export function QueueScrollPage() {
               <DocumentViewer
                 key={renderedItem.documentId}
                 documentId={renderedItem.documentId!}
+                onReadingControlsDock={setReadingDock}
+                readingStopSession={readingStopHost.session ? {
+                  ...readingStopHost.session,
+                  offerReason: offerReasonMapRef.current.get(renderedItem.documentId!),
+                  onCommitted: onReadingStop,
+                } : null}
+                onReadableSource={(source) => {
+                  void commitForegroundReadingSlot(source);
+                }}
+                onLoadFailure={(id, message) => {
+                  failedReadingDocIdsRef.current.add(id);
+                  setReadingLoadError({ id, message });
+                }}
+                initialJump={readingStopHost.session?.initialJump}
                 openedFrom="queue"
                 listenToEdition={isAudioEdition}
                 autoPlay={shouldAutoPlayEdition}
@@ -5618,7 +5951,7 @@ export function QueueScrollPage() {
 
           {!isMobile && extractPlaybackControls}
         </div>
-        {!isMobile && isAssistantVisible && renderedItem && renderedItem.type !== "flashcard" && assistantPosition === "right" && (
+        {!isMobile && canFitAssistant && isAssistantVisible && renderedItem && renderedItem.type !== "flashcard" && assistantPosition === "right" && (
           <>
             <div className="flex-shrink-0 h-full min-h-0 z-10">
               <AssistantPanel
@@ -6013,6 +6346,10 @@ export function QueueScrollPage() {
         autoProceed={settings.scrollQueue.autoProceed}
         wheelNavigationEnabled={settings.scrollQueue.wheelNavigationEnabled ?? true}
         ratingOrbsPosition={settings.scrollQueue.ratingOrbsPosition}
+        readingControlsPosition={settings.scrollQueue.readingControlsPosition}
+        recentReadingDecision={recentReadingStop?.title}
+        onUndoReadingDecision={recentReadingStop ? undoRecentReadingStop : undefined}
+        undoReadingDecisionPending={undoingReadingStop !== null}
         onUpdateSetting={(key, value) => updateSettingsCategory('scrollQueue', { [key]: value })}
         onUpdateComposition={(composition) => updateSettingsCategory('scrollQueue', { composition })}
         compositionReport={compositionReport}
@@ -6020,7 +6357,8 @@ export function QueueScrollPage() {
 
       {/* End-of-Item Micro-Triage Bar above [data-rating-dock] */}
       {showControls && renderedItem && renderedItem.type !== "flashcard" && !isMobile && (
-        <div className="fixed bottom-[88px] left-1/2 -translate-x-1/2 z-20 pointer-events-auto">
+        <div className="fixed bottom-[88px] left-1/2 -translate-x-1/2 z-20 pointer-events-auto"
+          style={readingDockLift > 0 ? { bottom: readingDockLift + 120 } : undefined}>
           <EndOfItemTriageBar
             enableSpaceKey={renderedItem.type === "extract"}
             onNext={goToNext}
@@ -6058,9 +6396,64 @@ export function QueueScrollPage() {
       )}
 
       {/* Overlay Controls */}
+      {readingActivationError && pendingActivationRef.current && (
+        <div role="alert" className="absolute inset-x-2 top-14 z-30 mx-auto flex max-w-md items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-card p-2 text-sm shadow-md">
+          <span>{t(readingActivationError)}</span>
+          <button
+            type="button"
+            className="min-h-11 rounded bg-primary px-3 font-medium text-primary-foreground"
+            onClick={() => {
+              const p = pendingActivationRef.current;
+              if (p) void commitForegroundReadingSlot({ id: p.document, revision: p.contentRevision });
+            }}
+          >
+            {t("common.retry")}
+          </button>
+        </div>
+      )}
+      {readingLoadError && (
+        <div role="alert" className="absolute inset-x-2 top-14 z-30 mx-auto flex max-w-md items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-card p-2 text-sm shadow-md">
+          <span>{t("queueScroll.readingLoadFailed", { error: readingLoadError.message })}</span>
+          <button
+            type="button"
+            className="min-h-11 rounded bg-primary px-3 font-medium text-primary-foreground"
+            onClick={() => {
+              failedReadingDocIdsRef.current.delete(readingLoadError.id);
+              setReadingLoadError(null);
+            }}
+          >
+            {t("common.retry")}
+          </button>
+        </div>
+      )}
+      {isActiveTab && recentReadingStop && recentReadingStop.request === readingNoticeRequest && (
+        <div
+          className="absolute inset-x-2 top-[max(3.5rem,env(safe-area-inset-top))] z-30 mx-auto flex max-w-md flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-2 text-sm shadow-md"
+          onMouseEnter={() => setReadingNoticeHovered(true)}
+          onMouseLeave={() => setReadingNoticeHovered(false)}
+          onFocus={() => setReadingNoticeFocused(true)}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setReadingNoticeFocused(false);
+          }}
+        >
+          <span role="status" className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+            {t("queueScroll.readingDecisionSaved")} {recentReadingStop.title}
+          </span>
+          <button type="button" className="min-h-11 px-3 font-medium disabled:opacity-50"
+            disabled={undoingReadingStop !== null}
+            onClick={undoRecentReadingStop}>
+            {t("queue.undo")}
+          </button>
+          <button type="button" className="min-h-11 px-2" onClick={() => setReadingNoticeRequest(null)}>
+            {t("common.dismiss")}
+          </button>
+        </div>
+      )}
+
       <ScrollOverlayControls
+        readingDockLift={readingDockLift}
         showControls={showControls}
-        showRatingControls={!isMobile || showRatingControls}
+        showRatingControls={allowsNumericReadingRating && (!isMobile || showRatingControls)}
         isMobile={isMobile}
         mobileRatingFooter={isMobile ? mobileExtractRatingFooter : null}
         ratingOrbsPosition={settings.scrollQueue.ratingOrbsPosition}
@@ -6086,7 +6479,7 @@ export function QueueScrollPage() {
             : false)
         }
         scrollViewMode={scrollViewMode}
-        helpText={currentItem?.type === "document" ? (() => {
+        helpText={readingStopHost.session ? t("queueScroll.helpTextReadingControls") : currentItem?.type === "document" ? (() => {
           const doc = documents.find(d => d.id === currentItem?.documentId);
           const fileType = doc?.fileType || doc?.filePath?.split('.').pop()?.toLowerCase();
           return fileType === "epub" || fileType === "pdf" || fileType === "audio"

@@ -70,6 +70,7 @@ export const SETTINGS_SEARCH_COVERAGE: readonly SettingsSearchCoverageRow[] = [
     catalogPrefixes: ["section.smart-queue", "smartQueue."],
     exclusions: [
       "Individual ranking knobs are one repeated editor template; the ranking group covers them.",
+      "The reading and rating dock positions are configured in the session’s Queue Settings, outside the global Settings tree.",
       "Model download controls are consequential actions and are reached through the ranking group, not invoked by search.",
     ],
   },
@@ -151,7 +152,7 @@ export const SETTINGS_SEARCH_COVERAGE: readonly SettingsSearchCoverageRow[] = [
     section: SettingsTab.Integrations,
     sources: ["IntegrationSettings.tsx", "NotebookLMWorkspace.tsx", "../media/YouTubePlaylistManager.tsx",
       "HealthWearablesSettings.tsx", "../health/DataSourcesPanel.tsx"],
-    catalogPrefixes: ["section.integrations", "integrations.", "setting-youtube-cookie-file"],
+    catalogPrefixes: ["section.integrations", "integrations."],
     exclusions: [
       "Vault paths, cookies, and tokens are private values and are not indexed.",
       "Wearable scope, order, and consent history are reached through groups. Search never opens device permissions, reads selected files, or deletes data.",

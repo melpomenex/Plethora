@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { listen } from '@tauri-apps/api/event';
 import { invoke, isTauri } from '../lib/tauri';
+import { vaultClearSecret, vaultGetSecret, vaultSetSecret } from '../lib/secureVault';
 import { isTauriRuntimeTarget } from '../lib/runtimeTarget';
 import { PLETHORA_API_URL, isCloudApiEnabled } from '../config/product';
 import { useEntitlementStore } from './entitlementStore';
@@ -383,6 +384,7 @@ export const useAccountStore = create<AccountStoreState>()(
 
           if (isTauri()) {
             await invoke('account_sign_out', { localOnly }).catch(() => {});
+            await vaultClearSecret('account-tokens');
           }
         } finally {
           set({
@@ -554,7 +556,26 @@ export const useAccountStore = create<AccountStoreState>()(
         // expired one would make /v1/entitlements answer 401 (correctly), so
         // refresh it FIRST whenever it is missing, undecodable, or near
         // expiry — token expiry must never become an entitlement downgrade.
-        if (isAuthenticated && user && tokens?.refreshToken && accessTokenExpiring(tokens.accessToken)) {
+        // Restore tokens from OS secure storage if not in localStorage (or migrate legacy tokens).
+        let effectiveTokens = tokens;
+        if (isTauri()) {
+          if (effectiveTokens?.accessToken) {
+            const vaulted = await vaultSetSecret('account-tokens', JSON.stringify(effectiveTokens));
+            if (vaulted) {
+              // Trigger re-persist without plaintext tokens in localStorage
+              set({ tokens: effectiveTokens });
+            }
+          } else if (isAuthenticated) {
+            const raw = await vaultGetSecret('account-tokens');
+            if (raw) {
+              try {
+                effectiveTokens = JSON.parse(raw) as AccountTokens;
+                set({ tokens: effectiveTokens });
+              } catch { /* ignore */ }
+            }
+          }
+        }
+        if (isAuthenticated && user && effectiveTokens?.refreshToken && accessTokenExpiring(effectiveTokens.accessToken)) {
           await get().refresh();
         }
         const currentTokens = get().tokens;
@@ -602,9 +623,20 @@ export const useAccountStore = create<AccountStoreState>()(
       partialize: (state) => ({
         isAuthenticated: state.isAuthenticated,
         user: state.user,
-        tokens: state.tokens,
+        tokens: isTauri() ? null : state.tokens,
         deviceId: state.deviceId,
       }),
     }
   )
 );
+
+if (typeof window !== 'undefined') {
+  useAccountStore.subscribe((state, prev) => {
+    if (!isTauri() || state.tokens === prev.tokens) return;
+    if (state.tokens?.accessToken) {
+      void vaultSetSecret('account-tokens', JSON.stringify(state.tokens));
+    } else if (prev.tokens) {
+      void vaultClearSecret('account-tokens');
+    }
+  });
+}

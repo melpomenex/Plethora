@@ -1,149 +1,159 @@
-/**
- * Cloud-AI first-use disclosure gate (Change C §4 / design decision 4).
- *
- * One-time modal PER PROVIDER CLASS (not per action): the first time a user
- * invokes a feature that transmits content to a configured cloud AI provider
- * (AI actions, embeddings, transcription, TTS), they are told what content
- * leaves the device, which provider class receives it, why, whether it is a
- * BYO key or Plethora-hosted destination, and what the local alternative is.
- *
- * Semantics:
- * - Local-first providers (Ollama, on-device, system engines) NEVER trigger it
- *   (`isLocal: true` short-circuits to allowed).
- * - The acceptance is persisted per provider class; "don't ask again" is
- *   honored. A change of provider class (e.g. BYO key → Plethora-hosted)
- *   re-prompts once.
- * - If persistence is unavailable (storage failure), the gate degrades to
- *   asking every session rather than silently transmitting (design Failure
- *   Behavior).
- * - A registered presenter that is DECLINED denies the operation outright.
- * - No presenter at all (headless/test contexts) proceeds without persisting;
- *   the app shell always registers one, so end users are always asked.
- *
- * This module is UI-free; the app shell wires a presenter via
- * `setCloudAiDisclosurePresenter` (see `cloudAiDisclosureUi.ts`). Billing
- * consent (`aiBillingConsent.ts`) is a SEPARATE concern and continues to run
- * independently at its own call sites.
- */
-
-/** Provider classes that trigger distinct disclosures. */
+/** Device-local cloud permission. Provider classes are presentation labels only. */
 export type CloudAiProviderClass = 'plethora-hosted' | 'byo-key';
-
-/** Feature classes that can transmit content to cloud AI. */
 export type CloudAiFeatureClass = 'ai_actions' | 'embeddings' | 'transcription' | 'tts';
-
-const STORAGE_KEY = 'plethora.privacy.cloudAiDisclosure.v1';
-
-interface AckRecord {
-  providerClass: CloudAiProviderClass;
-  acknowledgedAt: string;
+export interface EnsureCloudAiDisclosureOptions {
+  featureClass: CloudAiFeatureClass;
+  provider: string;
+  baseUrl?: string;
+  model?: string;
+  processors?: readonly string[];
+  categories?: readonly string[];
+  purpose?: string;
+  isLocal?: boolean;
+  signal?: AbortSignal;
 }
+export interface CloudAiDisclosureInfo {
+  featureClass: CloudAiFeatureClass;
+  providerClass: CloudAiProviderClass;
+  provider: string;
+  origin: string;
+  purpose: string;
+  processors: string[];
+  categories: string[];
+}
+export type CloudAiDisclosurePresenter = (info: CloudAiDisclosureInfo) => Promise<boolean>;
+interface ConsentContext { profile: string; strictLocalOnly: boolean }
+interface Grant { scope: string; grantedAt: number; providerClass: CloudAiProviderClass }
+const STORAGE_KEY = 'plethora.privacy.cloudAiDisclosure.v2';
+const REVISION = 2;
+const origins: Record<string, string> = {
+  openai: 'https://api.openai.com', anthropic: 'https://api.anthropic.com',
+  gemini: 'https://generativelanguage.googleapis.com', cohere: 'https://api.cohere.com',
+  deepseek: 'https://api.deepseek.com', openrouter: 'https://openrouter.ai',
+  groq: 'https://api.groq.com', deepgram: 'https://api.deepgram.com',
+  elevenlabs: 'https://api.elevenlabs.io', fal: 'https://fal.run',
+  'minimax-plan': 'https://api.minimax.io',
+  ollama: 'http://localhost:11434',
+};
+const services: Record<string, string> = {
+  plethora: 'Plethora hosted gateway',
+  'chatgpt-plan': 'OpenAI ChatGPT plan',
+  'copilot-plan': 'GitHub Copilot CLI',
+  antigravity: 'Google Antigravity CLI',
+};
+const data: Record<CloudAiFeatureClass, string[]> = {
+  ai_actions: ['prompts', 'chat history', 'document excerpts'],
+  embeddings: ['search text', 'document excerpts'],
+  transcription: ['audio recording'], tts: ['text to read aloud'],
+};
+let presenter: CloudAiDisclosurePresenter | null = null;
+let context: () => ConsentContext = () => ({ profile: 'local', strictLocalOnly: false });
+let generation = 0;
+let revokeNative: (() => void) | undefined;
+export function setNativeRevocationHandler(handler: () => void) { revokeNative = handler; }
+let storageRevoked = false;
+const pending = new Map<string, Promise<boolean>>();
+let lastDialog: Promise<unknown> | undefined;
 
-/**
- * Map a concrete provider id onto its disclosure class. Only the
- * Plethora-hosted destination is its own class; every other cloud provider is
- * user-configured ("bring your own key" or an external hosted endpoint).
- */
+export function setCloudAiDisclosurePresenter(p: CloudAiDisclosurePresenter | null,
+  readContext?: () => ConsentContext): void {
+  presenter = p;
+  if (readContext) context = readContext;
+}
 export function resolveCloudAiProviderClass(provider: string): CloudAiProviderClass {
   return provider === 'plethora' ? 'plethora-hosted' : 'byo-key';
 }
 
-function readAck(): AckRecord | null {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as AckRecord;
-    if (parsed.providerClass !== 'plethora-hosted' && parsed.providerClass !== 'byo-key') {
-      return null;
-    }
-    return parsed;
-  } catch {
-    // Storage failure or corrupt record: degrade to asking again.
-    return null;
+function resolve(opts: EnsureCloudAiDisclosureOptions): CloudAiDisclosureInfo | 'local' | null {
+  const provider = opts.provider.trim().toLowerCase();
+  const endpoint = opts.baseUrl?.trim() || (Object.hasOwn(origins, provider) ? origins[provider] : '');
+  let origin = Object.hasOwn(services, provider) ? services[provider] : '';
+  if (endpoint) {
+    try {
+      const url = new URL(endpoint);
+      if (url.username || url.password || !['http:', 'https:'].includes(url.protocol)) return null;
+      if (['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname)) return opts.isLocal === false && !opts.baseUrl ? null : 'local';
+      if (url.protocol !== 'https:') return null;
+      origin = url.origin;
+    } catch { return null; }
+  } else if (opts.isLocal && ['system', 'ondevice', 'android', 'pocket', 'apple'].includes(provider)) {
+    return 'local';
   }
+  if (!origin || !provider || !data[opts.featureClass]) return null;
+  const processors = new Set(opts.processors);
+  if (['openrouter', 'copilot-plan', 'plethora', 'antigravity'].includes(provider)) {
+    processors.add(opts.model?.split('/')[0] || 'provider-selected model services');
+  }
+  const categories = new Set([...data[opts.featureClass], ...(opts.categories ?? [])]);
+  return {
+    featureClass: opts.featureClass, provider, providerClass: resolveCloudAiProviderClass(provider),
+    origin, purpose: opts.purpose ?? opts.featureClass, processors: [...processors].sort(),
+    categories: [...categories].sort(),
+  };
 }
 
-/** The provider class the user already acknowledged, if any. */
+function key(info: CloudAiDisclosureInfo): string {
+  return JSON.stringify([REVISION, context().profile, info]);
+}
+function grants(): Grant[] {
+  if (storageRevoked) return [];
+  try {
+    const rows: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || '[]');
+    return Array.isArray(rows) ? rows.filter(row => typeof row?.scope === 'string'
+      && Number.isSafeInteger(row.grantedAt) && row.grantedAt > 0
+      && ['byo-key', 'plethora-hosted'].includes(row.providerClass)) : [];
+  } catch { return []; }
+}
 export function getAcknowledgedProviderClass(): CloudAiProviderClass | null {
-  return readAck()?.providerClass ?? null;
+  const prefix = JSON.stringify([REVISION, context().profile]).slice(0, -1) + ',';
+  return grants().filter(g => g.scope.startsWith(prefix)).at(-1)?.providerClass ?? null;
 }
-
-/** True when this exact provider class was already disclosed and accepted. */
-export function isCloudAiDisclosed(providerClass: CloudAiProviderClass): boolean {
-  return readAck()?.providerClass === providerClass;
+export function isCloudAiDisclosed(opts: EnsureCloudAiDisclosureOptions): boolean {
+  const info = resolve(opts);
+  if (info === 'local') return true;
+  return !!info && !context().strictLocalOnly && grants().some(g => g.scope === key(info));
 }
-
-/** Persist acceptance for a provider class. Storage failure is swallowed on purpose. */
-export function acknowledgeCloudAiDisclosure(providerClass: CloudAiProviderClass): void {
-  try {
-    const record: AckRecord = {
-      providerClass,
-      acknowledgedAt: new Date().toISOString(),
-    };
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(record));
-  } catch {
-    // Design Failure Behavior: without persistence the gate asks every session.
-  }
-}
-
-/** Clear any persisted acknowledgment (Privacy Center "ask me again" affordance). */
+/** Deletion represents revocation. Also invalidate pending dialogs, including queued work. */
 export function resetCloudAiDisclosure(): void {
+  generation++;
+  revokeNative?.();
+  pending.clear();
+  storageRevoked = true;
   try {
     window.localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // ignore
+    window.localStorage.removeItem('plethora.privacy.cloudAiDisclosure.v1');
+    storageRevoked = false;
+  } catch { /* fail closed for this session */ }
+}
+
+export async function ensureCloudAiDisclosure(opts: EnsureCloudAiDisclosureOptions,
+  show = presenter): Promise<boolean> {
+  if (opts.signal?.aborted) return false;
+  const info = resolve(opts);
+  if (info === 'local') return true;
+  if (!info || context().strictLocalOnly || !show) return false;
+  const scope = key(info);
+  const epoch = generation;
+  const valid = () => !opts.signal?.aborted && epoch === generation &&
+    !context().strictLocalOnly && scope === key(info);
+  if (grants().some(g => g.scope === scope)) return valid();
+  let dialog = pending.get(scope);
+  if (!dialog) {
+    // The app has a single modal host. Serialize distinct scopes and share identical prompts.
+    const ask = async () => {
+      if (!valid() || !await show(info) || !valid()) return false;
+      try {
+        const rows = grants().filter(g => g.scope !== scope);
+        rows.push({ scope, grantedAt: Date.now(), providerClass: info.providerClass });
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(rows.slice(-128)));
+        storageRevoked = false;
+      } catch { /* Explicit permission is valid only for this dispatch. */ }
+      return true;
+    };
+    dialog = Promise.resolve(lastDialog).then(ask).catch(() => false);
+    lastDialog = dialog;
+    pending.set(scope, dialog);
   }
-}
-
-export interface CloudAiDisclosureInfo {
-  featureClass: CloudAiFeatureClass;
-  providerClass: CloudAiProviderClass;
-  /** Concrete provider id/label for message copy. */
-  provider: string;
-}
-
-export type CloudAiDisclosurePresenter = (info: CloudAiDisclosureInfo) => Promise<boolean>;
-
-let presenter: CloudAiDisclosurePresenter | null = null;
-
-/** Register the modal presenter (app shell) or null to disable prompting. */
-export function setCloudAiDisclosurePresenter(p: CloudAiDisclosurePresenter | null): void {
-  presenter = p;
-}
-
-export interface EnsureCloudAiDisclosureOptions {
-  featureClass: CloudAiFeatureClass;
-  provider: string;
-  /**
-   * True for local-first destinations (Ollama, localhost endpoints, on-device
-   * engines, system TTS). Local providers never transmit off-device content,
-   * so they never trigger the disclosure.
-   */
-  isLocal?: boolean;
-}
-
-/**
- * Gate a cloud-AI egress point. Returns true when the operation may proceed:
- * the destination is local, or the provider class was already disclosed, or
- * the user just accepted.
- *
- * Presenter handling:
- * - A registered presenter that resolves false DENIES the operation (fail
- *   closed — a user decline never silently transmits).
- * - NO presenter (headless/tests before the app shell registers one)
- *   proceeds WITHOUT persisting an acknowledgment: the disclosure is a UI
- *   concern, and the real app shell always registers the default presenter,
- *   so end users are always asked once per provider class.
- */
-export async function ensureCloudAiDisclosure(
-  opts: EnsureCloudAiDisclosureOptions
-): Promise<boolean> {
-  if (opts.isLocal) return true;
-  const providerClass = resolveCloudAiProviderClass(opts.provider);
-  if (isCloudAiDisclosed(providerClass)) return true;
-  const p = presenter;
-  if (!p) return true;
-  const accepted = await p({ featureClass: opts.featureClass, providerClass, provider: opts.provider });
-  if (accepted) acknowledgeCloudAiDisclosure(providerClass);
-  return accepted;
+  try { return await dialog && valid(); }
+  finally { if (pending.get(scope) === dialog) pending.delete(scope); }
 }

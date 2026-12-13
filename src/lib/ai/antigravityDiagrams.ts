@@ -1,3 +1,4 @@
+import { ensureCloudAiDisclosure } from "../privacy/cloudAiDisclosure";
 import { invokeCommand, isTauri, isNativeMobile } from "../tauri";
 import { sanitizeSvg } from "../visuals/svg/sanitizer";
 
@@ -75,12 +76,15 @@ export function normalizeAntigravitySvg(response: string): string {
   return "Generated with your Google Antigravity plan.\n\n```plethora-svg\n" + checked.sanitizedSvg + "\n```";
 }
 
-export function drawWithAntigravity(question: string, requestId: string, signal: AbortSignal): Promise<string> {
+export async function drawWithAntigravity(question: string, requestId: string, signal: AbortSignal): Promise<string> {
   if (signal.aborted) return Promise.reject(new Error("cancelled"));
+  const model = readAntigravityDiagramModel();
+  if (!await ensureCloudAiDisclosure({
+    featureClass: "ai_actions", provider: "antigravity", model, signal, purpose: "automatic diagram",
+  })) throw new Error("Diagram permission required.");
   const cancel = () => { void invokeCommand("antigravity_cancel", { requestId }).catch(() => {}); };
   signal.addEventListener("abort", cancel, { once: true });
   const prompt = "Draw one accurate teaching diagram for the learner’s question. Return a single fenced svg block, with a viewBox and readable labels. Use SVG shapes, text and arrows only; no external resources, markup outside the SVG, scripts or tools. Use reasonable contrast on a solid background. Do not open files or web pages.\n\nLearner question:\n" + question;
-  const model = readAntigravityDiagramModel();
   return invokeCommand<string>("antigravity_draw", { requestId, prompt, ...(model ? { model } : {}) }).then(normalizeAntigravitySvg)
     .finally(() => signal.removeEventListener("abort", cancel));
 }

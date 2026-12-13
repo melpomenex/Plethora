@@ -71,6 +71,12 @@ impl MCPClient {
     /// because the closures would borrow the long-lived child's stdin/stdout
     /// and `spawn_blocking` requires `Send + 'static`. This is therefore
     /// deferred as an invasive change; see the fix for finding E.
+    #[cfg(not(plethora_local_mcp))]
+    async fn start_stdio(&mut self) -> Result<(), String> {
+        Err("Local MCP is unavailable in this distribution".into())
+    }
+
+    #[cfg(plethora_local_mcp)]
     async fn start_stdio(&mut self) -> Result<(), String> {
         // Spawn the MCP server process
         let mut child = Command::new(&self.config.command)

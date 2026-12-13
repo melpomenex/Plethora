@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { ScrollOverlayControls } from "../ScrollOverlayControls";
 import { SESSION_CHROME_BOUNDS } from "../SessionChromeHeader";
@@ -67,6 +67,20 @@ describe("UX01-T01 Interleaved Session Chrome Standardization", () => {
 
     expect(headerClasses.size).toBe(1);
     expect(rowClasses.size).toBe(1);
+  });
+
+  it("exposes Queue Settings on phone-sized document sessions", () => {
+    const onShowSettings = vi.fn();
+    render(<ScrollOverlayControls {...baseOverlayProps} itemType="document" isMobile
+      showRatingControls={false} onShowSettings={onShowSettings} />);
+    fireEvent.click(screen.getByRole("button", { name: "Queue settings" }));
+    expect(onShowSettings).toHaveBeenCalledOnce();
+  });
+
+  it("keeps queue navigation above a bottom reading dock", () => {
+    render(<ScrollOverlayControls {...baseOverlayProps} itemType="document"
+      showRatingControls={false} readingDockLift={78} />);
+    expect(screen.getByTitle("Next").parentElement?.style.bottom).toBe("86px");
   });
 
   it("renders FlashcardScrollItem with standardized top/bottom safe padding and non-colliding in-flow header", () => {

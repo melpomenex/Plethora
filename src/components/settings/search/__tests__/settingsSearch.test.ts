@@ -247,6 +247,13 @@ describe("Settings search matcher", () => {
     expect(idsFor("obsidian", "en", availability)).toContain("integrations.obsidian");
   });
 
+  it("retains deletion and export for existing sessions when registration closes", () => {
+    const availability = desktop({ cloudAvailable: false, existingAccount: true });
+    expect(idsFor("delete account", "en", availability)).toContain("privacy.deleteAccount");
+    expect(idsFor("export cloud data", "en", availability)).toContain("privacy.exportCloudData");
+    expect(idsFor("subscription", "en", availability)).not.toContain("account.profile");
+  });
+
   it("shows account and cloud destinations when Plethora Cloud is available", () => {
     const availability = desktop({ cloudAvailable: true });
     expect(idsFor("subscription", "en", availability)).toContain("account.profile");

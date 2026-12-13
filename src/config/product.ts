@@ -1,3 +1,4 @@
+import { permitsDistribution } from "../lib/distributionPolicy";
 import type { PlanId } from '../types/entitlements';
 
 /**
@@ -46,7 +47,7 @@ export const isCloudApiEnabled = (): boolean => PLETHORA_API_URL !== 'off';
  * variable VITE_PLETHORA_CLOUD_AVAILABLE=true for test builds).
  */
 export const PLETHORA_CLOUD_PUBLICLY_AVAILABLE: boolean =
-  typeof import.meta !== 'undefined' && import.meta.env?.VITE_PLETHORA_CLOUD_AVAILABLE === 'true'
+  permitsDistribution('commercial') && typeof import.meta !== 'undefined' && import.meta.env?.VITE_PLETHORA_CLOUD_AVAILABLE === 'true'
     ? true
     : false;
 

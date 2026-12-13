@@ -715,15 +715,7 @@ export async function fetchUrlContent(url: string): Promise<FetchedUrlContent> {
 /**
  * Import a YouTube video as a document.
  *
- * Desktop: uses the Rust `import_youtube_video` command, which fetches metadata
- * and the transcript via yt-dlp.
- *
- * Native mobile (Android/iOS): yt-dlp can't run, and the app's documents are
- * persisted in the Rust SQLite store (not IndexedDB), so we must NOT route
- * through the browser backend (that would write to IndexedDB and the doc would
- * never appear). Instead create the document directly via the Rust
- * `create_document` command with fileType "youtube"; the viewer fetches the
- * transcript on demand from the hosted readsync.org API.
+ * Save a URL and optional title without obtaining audio, video or captions.
  */
 export async function importYouTubeVideo(url: string, collectionId?: string): Promise<Document> {
   // Dedupe by video id: re-importing the same YouTube URL used to create a new
@@ -749,14 +741,14 @@ export async function importYouTubeVideo(url: string, collectionId?: string): Pr
     let title = `YouTube: ${url}`;
     try {
       const resp = await fetch(
-        `https://noembed.com/embed?url=${encodeURIComponent(url)}`
+        `https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`
       );
       if (resp.ok) {
         const data = await resp.json();
         if (data?.title) title = data.title;
       }
     } catch {
-      // noembed is best-effort; keep the URL-based fallback title.
+      // oEmbed is best-effort; keep the URL-based fallback title.
     }
     return await invokeCommand<Document>("create_document", {
       title,

@@ -1796,7 +1796,7 @@ export function EPUBViewer({
             height: "100%",
             spread: "none",
             flow: preferPaginated ? "paginated" : "scrolled",
-            allowScriptedContent: true,
+            allowScriptedContent: false,
             manager: preferPaginated ? "default" : "continuous",
           });
 

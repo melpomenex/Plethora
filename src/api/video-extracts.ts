@@ -100,10 +100,11 @@ export interface VideoTranscript {
   segments: VideoTranscriptSegment[];
 }
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+const API_BASE_URL = import.meta.env.DEV ? (import.meta.env.VITE_API_URL || 'http://localhost:3000') : '';
 
 async function fetchAPI(endpoint: string, options?: RequestInit): Promise<Response> {
-  const token = localStorage.getItem('auth_token');
+  if (import.meta.env.PROD && isTauri()) throw new Error("Video data requires native storage");
+  const token = import.meta.env.DEV ? localStorage.getItem('auth_token') : null;
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
     ...options?.headers,
@@ -336,13 +337,11 @@ export async function generateVideoTranscript(
 /**
  * Get YouTube chapters for a video URL
  * Auto-detects chapters from video metadata or description
- * NOTE: This feature is Tauri-only as it requires yt-dlp on the backend
  */
 export async function getYouTubeChapters(
   url: string,
   documentId?: string
 ): Promise<VideoChapter[]> {
-  // YouTube chapters require yt-dlp, so this is Tauri-only
   if (isTauri()) {
     return await invokeCommand<VideoChapter[]>("get_youtube_chapters", {
       url,
@@ -350,8 +349,6 @@ export async function getYouTubeChapters(
     });
   }
 
-  // For Web/PWA, return empty array with a console warning
-  console.warn('YouTube chapter detection requires Tauri desktop app with yt-dlp');
   return [];
 }
 

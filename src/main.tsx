@@ -567,18 +567,28 @@ import('./lib/paidConsent/registerPaidConsentHandler')
     console.error('[Paid Consent] Handler registration failed:', error);
   });
 
-// Cloud-AI first-use disclosure presenter (Change C §4): the modal shown once
-// per provider class before content is sent to a cloud AI provider. The gate
-// (src/lib/privacy/cloudAiDisclosure.ts) consults it at every cloud-AI entry
-// point; without this registration headless contexts proceed un-persisted.
-import('./lib/privacy/cloudAiDisclosureUi')
-  .then(({ defaultCloudAiDisclosurePresenter }) => {
-    return import('./lib/privacy/cloudAiDisclosure').then(
-      ({ setCloudAiDisclosurePresenter }) => {
-        setCloudAiDisclosurePresenter(defaultCloudAiDisclosurePresenter);
-      }
-    );
-  })
+// No cloud requests before the disclosure host and privacy settings are ready.
+Promise.all([
+  import('./lib/privacy/cloudAiDisclosureUi'),
+  import('./lib/privacy/cloudAiDisclosure'),
+  import('./stores/accountStore'),
+  import('./stores/settingsStore'),
+]).then(([ui, gate, account, settings]) => {
+  if (isTauri()) {
+    gate.setNativeRevocationHandler(() => {
+      void import("./lib/tauri").then(({ invokeCommand }) => invokeCommand("llm_revoke_dispatches")).catch(() => {});
+    });
+  }
+  gate.setCloudAiDisclosurePresenter(ui.defaultCloudAiDisclosurePresenter, () => {
+    const id = account.useAccountStore.getState().user?.id;
+    return {
+      profile: id ? `account:${id}` : "local",
+      strictLocalOnly: !account.useAccountStore.persist.hasHydrated() ||
+        !settings.useSettingsStore.persist.hasHydrated() ||
+        settings.useSettingsStore.getState().settings.ai.strictLocalOnly === true,
+    };
+  });
+})
   .catch((error) => {
     console.error('[Cloud AI Disclosure] Presenter registration failed:', error);
   });

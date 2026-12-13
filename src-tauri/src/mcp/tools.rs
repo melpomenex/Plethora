@@ -278,7 +278,7 @@ impl MCPToolRegistry {
 
         self.register_tool(ToolDefinition {
             name: "rate_document".to_string(),
-            description: "Rate a document and schedule its next review using FSRS".to_string(),
+            description: "Rate a legacy unmigrated document (refused once reading continuation is active)".to_string(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -287,6 +287,18 @@ impl MCPToolRegistry {
                     "time_taken": {"type": "number", "description": "Time spent in seconds (optional)"}
                 },
                 "required": ["document_id", "rating"]
+            }),
+        });
+
+        self.register_tool(ToolDefinition {
+            name: "reading_continuation_action".to_string(),
+            description: "Submit a typed reading continuation action (Continue, Skip, Pick, Priority, Flag, or Undo) for a document".to_string(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "command": {"type": "object"}
+                },
+                "required": ["command"]
             }),
         });
 
@@ -497,6 +509,7 @@ impl MCPToolRegistry {
             "get_review_queue" => self.execute_get_review_queue(arguments).await,
             "submit_review" => self.execute_submit_review(arguments).await,
             "rate_document" => self.execute_rate_document(arguments).await,
+            "reading_continuation_action" => self.execute_reading_continuation_action(arguments).await,
             "rate_extract" => self.execute_rate_extract(arguments).await,
             "get_statistics" => self.execute_get_statistics(arguments).await,
             "add_pdf_selection" => self.execute_add_pdf_selection(arguments).await,
@@ -1179,6 +1192,39 @@ impl MCPToolRegistry {
         }
     }
 
+    async fn execute_reading_continuation_action(
+        &self,
+        args: serde_json::Value,
+    ) -> Result<ToolCallResult, String> {
+        let cmd: crate::database::reading_continuation::Command =
+            serde_json::from_value(args["command"].clone())
+                .map_err(|e| format!("Invalid reading continuation command: {e}"))?;
+        let context = crate::database::reading_continuation::reader_context(
+            self.repository.pool(),
+            &cmd.document,
+        )
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Reading upgrade required".to_string())?;
+        if context.owner != cmd.owner || context.generation != cmd.generation {
+            return Err("Reading generation changed".to_string());
+        }
+        let committed = crate::database::reading_continuation::submit(
+            self.repository.pool(),
+            &context.owner,
+            &cmd,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        Ok(ToolCallResult {
+            content: vec![ToolContent {
+                r#type: "text".to_string(),
+                text: serde_json::to_string(&committed).unwrap_or_default(),
+            }],
+            is_error: Some(false),
+        })
+    }
+
     async fn execute_rate_document(
         &self,
         args: serde_json::Value,
@@ -1189,6 +1235,26 @@ impl MCPToolRegistry {
         let document_id = args["document_id"]
             .as_str()
             .ok_or("document_id is required")?;
+        let migrated: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM reading_projection WHERE document = ?1 AND deleted = 0)",
+        )
+        .bind(document_id)
+        .fetch_one(self.repository.pool())
+        .await
+        .unwrap_or(false);
+        if migrated {
+            return Ok(ToolCallResult {
+                content: vec![ToolContent {
+                    r#type: "text".to_string(),
+                    text: json!({
+                        "success": false,
+                        "error": "Document rating is refused for migrated documents; use reading_continuation_action"
+                    })
+                    .to_string(),
+                }],
+                is_error: Some(true),
+            });
+        }
         let rating = args["rating"].as_u64().ok_or("rating is required")?;
         let time_taken = args["time_taken"].as_i64().map(|t| t as i32);
 

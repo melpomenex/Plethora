@@ -465,6 +465,10 @@ export async function transcribePodcastEpisodeWithGroq(
   }
 
   try {
+    const { authorizeAudioEgress } = await import("../lib/privacy/aiEgress");
+    await authorizeAudioEgress("transcription", "groq", "https://api.groq.com/openai/v1/audio/transcriptions", {
+      documentId: episodeId,
+    });
     // Resolve the redirect chain to the final media URL first. Many podcast
     // audio URLs are wrapped in tracking-redirect chains (podtrac → ... → CDN)
     // that Groq does NOT follow (it fails with "received status code: 302").
@@ -533,6 +537,10 @@ export async function transcribePodcastEpisodeWithOpenRouter(
   const modelId = model || "nvidia/nemotron-3.5-asr-streaming-multilingual-0.6b";
 
   try {
+    const { authorizeAudioEgress } = await import("../lib/privacy/aiEgress");
+    await authorizeAudioEgress("transcription", "openrouter", "https://openrouter.ai/api/v1/audio/transcriptions", {
+      documentId: episodeId,
+    });
     let resolvedUrl = audioUrl;
     try {
       resolvedUrl = await resolvePodcastAudioUrl(audioUrl);
@@ -768,9 +776,19 @@ async function transcribeEpisodeChunked(
     const timeoutId = setTimeout(() => controller.abort(), 120_000);
     let resp: Response;
     try {
-      resp = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
-        method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: form, signal: controller.signal,
-      });
+      const { sendAudio } = await import("../lib/privacy/aiEgress");
+      resp = await sendAudio(
+        "transcription",
+        "groq",
+        "https://api.groq.com/openai/v1/audio/transcriptions",
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${apiKey}` },
+          body: form,
+          signal: controller.signal,
+        },
+        { documentId: episodeId },
+      );
     } catch (e) {
       clearTimeout(timeoutId);
       throw new Error(`Chunk ${i + 1} upload failed: ${e instanceof Error ? e.message : String(e)}`);

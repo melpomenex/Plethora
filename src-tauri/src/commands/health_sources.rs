@@ -7,6 +7,7 @@ use crate::health::models::{
     HealthProviderId, HealthSyncReport, ProviderReadinessState,
 };
 use crate::health::native_healthconnect::{normalize_healthconnect_payload, HealthConnectPayload};
+#[cfg(feature = "native-healthkit")]
 use crate::health::native_healthkit::HealthKitPayload;
 use crate::health::oauth::HealthOAuthManager;
 use crate::health::provider::NormalizedIngestionBatch;
@@ -163,12 +164,24 @@ async fn sync_native(
 
     match provider {
         HealthProviderId::AppleHealthkit => {
-            sync_healthkit(app, &vault, connection, audit.as_ref()).await
+            #[cfg(feature = "native-healthkit")]
+            {
+                sync_healthkit(app, &vault, connection, audit.as_ref()).await
+            }
+            #[cfg(not(feature = "native-healthkit"))]
+            {
+                Err(HealthProviderError::new(
+                    "feature_disabled_compliance",
+                    "Apple Health is unavailable in this build.",
+                    false,
+                ))
+            }
         }
         _ => sync_healthconnect(app, &vault, connection, audit.as_ref(), include_history).await,
     }
 }
 
+#[cfg(feature = "native-healthkit")]
 async fn sync_healthkit(
     app: &AppHandle,
     vault: &HealthVault,

@@ -93,6 +93,7 @@ import { QueueItemActionSheet } from "../queue/QueueItemActionSheet";
 import { scrollModeEntryProminentClasses } from "../queue/scrollModeEntry";
 import { getSessionStats, clearQueueSession } from "../../lib/queueSession";
 import { useI18n } from "../../lib/i18n";
+import { ReadingLibraryUpgrade } from "./ReadingLibraryUpgrade";
 import { ScheduleView } from "../schedule/ScheduleView";
 import { useIsActiveTab } from "../common/Tabs";
 import { useStartupStore } from "../../stores/startupStore";
@@ -1233,6 +1234,7 @@ export function ReviewQueueView({ onStartReview, onOpenDocument, onOpenScrollMod
 
   return (
     <div className="h-full flex flex-col bg-cream pb-20 md:pb-0">
+      {queueMode === "reading" && <ReadingLibraryUpgrade />}
       <div {...tourAnchor("queueControls")} className="border-b border-border bg-card p-3 md:p-4">
         <div className="flex flex-col md:flex-row md:flex-wrap items-start md:items-center justify-between gap-3">
           <div className="w-full md:w-auto">

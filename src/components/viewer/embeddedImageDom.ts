@@ -9,6 +9,8 @@ export interface EmbeddedImageDomOptions {
   root: Document | HTMLElement;
   genericLabel: string | (() => string);
   open: (image: EmbeddedImageOpenDetails) => void;
+  /** HTML readers bundle these rules in their nonce-authorized stylesheet. */
+  styleManagedByReader?: boolean;
   /** EPUB's pagination gestures also listen inside the content document. */
   suppressReaderGestures?: boolean;
 }
@@ -30,11 +32,7 @@ function closestImage(target: EventTarget | null, doc: Document): HTMLImageEleme
   return target.closest("[data-embedded-image-viewer-wrap]")?.querySelector("img") as HTMLImageElement | null;
 }
 
-function addFrameStyles(doc: Document): void {
-  if (doc.getElementById(STYLE_ID)) return;
-  const style = doc.createElement("style");
-  style.id = STYLE_ID;
-  style.textContent = `
+export const embeddedImageViewerCss = `
     .document-image-viewer-wrap { position:relative; display:inline-block; max-width:100%; vertical-align:middle; cursor:zoom-in; }
     .document-image-viewer-trigger { cursor:zoom-in !important; outline-offset:3px; }
     .document-image-viewer-trigger:focus-visible { outline:2px solid currentColor; border-radius:4px; }
@@ -42,7 +40,13 @@ function addFrameStyles(doc: Document): void {
     .document-image-viewer-affordance svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-linecap:round; stroke-linejoin:round; stroke-width:1.8; }
     .document-image-viewer-wrap:hover .document-image-viewer-affordance, .document-image-viewer-wrap:focus-within .document-image-viewer-affordance { opacity:1; }
     @media (hover:none) { .document-image-viewer-affordance { opacity:1; } }
-  `;
+`;
+
+function addFrameStyles(doc: Document): void {
+  if (doc.getElementById(STYLE_ID)) return;
+  const style = doc.createElement("style");
+  style.id = STYLE_ID;
+  style.textContent = embeddedImageViewerCss;
   (doc.head ?? doc.documentElement).appendChild(style);
 }
 
@@ -72,6 +76,11 @@ function decorateImage(img: HTMLImageElement, genericLabel: string): void {
     affordance.setAttribute("aria-hidden", "true");
     const icon = img.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "svg");
     icon.setAttribute("viewBox", "0 0 24 24");
+    // Bound the icon even if CSS has not yet been applied to a new frame.
+    icon.setAttribute("width", "18");
+    icon.setAttribute("height", "18");
+    icon.setAttribute("fill", "none");
+    icon.setAttribute("stroke", "currentColor");
     icon.setAttribute("aria-hidden", "true");
     icon.setAttribute("focusable", "false");
     const iconPath = img.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "path");
@@ -87,7 +96,7 @@ export function attachEmbeddedImageViewer(options: EmbeddedImageDomOptions): () 
   const { root, genericLabel, open, suppressReaderGestures = false } = options;
   const isDocumentRoot = root.nodeType === 9;
   const doc = isDocumentRoot ? root as Document : root.ownerDocument;
-  addFrameStyles(doc);
+  if (!options.styleManagedByReader) addFrameStyles(doc);
   const readGenericLabel = () => typeof genericLabel === "function" ? genericLabel() : genericLabel;
 
   const decorateWithin = (node: ParentNode) => {

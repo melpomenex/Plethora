@@ -71,6 +71,9 @@ impl AuthStore {
 
         if Self::should_use_keyring() {
             if let Err(keychain_err) = self.keyring.set(KEYRING_SERVICE, username, &json) {
+                if cfg!(any(target_os = "android", target_os = "ios")) {
+                    return Err(AppError::Internal("Mobile credential storage unavailable".into()));
+                }
                 tracing::warn!(
                     "Keychain unavailable for {}, falling back to encrypted file: {}",
                     username,

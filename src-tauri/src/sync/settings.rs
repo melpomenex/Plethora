@@ -13,6 +13,11 @@ const DEVICE_LOCAL_DENYLIST: &[&str] = &[
     "hf.token",
     "plethora.recoveryKey",
     "sync.recoveryKey",
+    "youtube.cookies",
+    "youtube.cookieFile",
+    "youtube.transcriptServerUrl",
+    "youtube.transcriptServerApiKey",
+    "youtube.transcriptOnDeviceEnabled",
     // Per-device explicit opt-in (language-learning gating): an older
     // install's synced settings object predates the field and must never
     // unset this device's choice.
@@ -40,6 +45,8 @@ mod tests {
     fn denies_api_keys_and_device_paths() {
         assert!(!is_syncable_setting_key("openrouter.apiKey"));
         assert!(!is_syncable_setting_key("backup.lastPath"));
+        assert!(!is_syncable_setting_key("youtube.cookies"));
+        assert!(!is_syncable_setting_key("youtube.transcriptServerUrl"));
         assert!(is_syncable_setting_key("theme.mode"));
         assert!(is_syncable_setting_key("tas.enabled"));
     }

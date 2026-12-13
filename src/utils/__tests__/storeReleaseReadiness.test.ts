@@ -1,26 +1,20 @@
-import { describe, it, expect } from 'vitest';
-import { evaluateStoreReadiness } from '../storeReleaseReadiness';
+import { describe, it, expect } from "vitest";
+import { evaluateStoreReadiness } from "../storeReleaseReadiness";
 
-describe('Store Release Readiness & Policy Compliance', () => {
-  it('evaluates iOS store build compliance', () => {
-    const report = evaluateStoreReadiness('ios', 'store');
-    expect(report.isStoreCompliant).toBe(true);
-    expect(report.selfUpdaterDisabled).toBe(true);
-    expect(report.inAppAccountDeletionSupported).toBe(true);
-    expect(report.dataSafetyAnswers.canUsersRequestDeletion).toBe(true);
-    expect(report.policyNotes.some((n) => n.includes('Guideline 5.1.1(v)'))).toBe(true);
+describe("store release evidence boundary", () => {
+  it.each(["ios", "android"] as const)("cannot infer %s compliance from settings", platform => {
+    const report = evaluateStoreReadiness(platform, "store");
+    expect(report.status).toBe("UNVERIFIED");
+    for (const claim of ["isStoreCompliant", "selfUpdaterDisabled", "inAppAccountDeletionSupported", "dataSafetyAnswers"]) {
+      expect(report).not.toHaveProperty(claim);
+    }
   });
-
-  it('evaluates Android Play store build compliance', () => {
-    const report = evaluateStoreReadiness('android', 'store');
-    expect(report.isStoreCompliant).toBe(true);
-    expect(report.selfUpdaterDisabled).toBe(true);
-    expect(report.dataSafetyAnswers.isEncryptedInTransit).toBe(true);
-    expect(report.policyNotes.some((n) => n.includes('REQUEST_INSTALL_PACKAGES'))).toBe(true);
+  it("rejects incompatible store requests", () => {
+    expect(evaluateStoreReadiness("web", "store").status).toBe("FAIL");
+    expect(evaluateStoreReadiness("desktop", "store").status).toBe("FAIL");
   });
-
-  it('permits self-updater on desktop sideload builds', () => {
-    const report = evaluateStoreReadiness('desktop', 'sideload');
-    expect(report.selfUpdaterDisabled).toBe(false);
+  it("excludes independent APK and desktop builds from mobile store decisions", () => {
+    expect(evaluateStoreReadiness("desktop", "sideload").status).toBe("NOT_APPLICABLE");
+    expect(evaluateStoreReadiness("android", "sideload").status).toBe("NOT_APPLICABLE");
   });
 });

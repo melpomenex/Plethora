@@ -11,7 +11,6 @@ import type { AskLibraryResult } from "../../tasks/definitions/libraryTask";
 const persist = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => undefined));
 vi.mock("../../../tauri", async (original) => ({ ...await original<typeof import("../../../tauri")>(), isTauri: () => false,
   invokeCommand: (...args: unknown[]) => persist(...args) }));
-vi.mock("../../../../utils/youtubeTranscriptBrowser", () => ({ fetchYouTubeTranscript: vi.fn(async () => ({ segments: [{ start: 7190, duration: 10, text: "Late finding" }], language: "en" })) }));
 const chat = () => vi.fn(async (_args: Parameters<NonNullable<AssistantTurnRequest["chatExecutor"]>>[0]) => ({ content: "A clear explanation." }));
 const base = { scope: "chat" as const, provider: "ollama", userQuestion: "Explain this", configuredContextTokens: 16384 };
 const rag = (): AskLibraryResult => ({ answer: { answer: "Paper B extends A [1]", evidenceLevel: "supported", sourceRefs: [{ refId: "b", quote: "Paper B extends A" }] },
@@ -86,8 +85,10 @@ describe("assistant acceptance: YouTube scenarios 11–20", () => {
       summarize: async (text) => `${text.match(/\[[^\]]+\]/)?.[0]} ${text.includes("Late finding") ? "Late finding quantum" : "Classical mechanics"}` });
     expect(plan.coverage).toBe("hierarchical-full"); expect(plan.content).toContain("Late finding"); expect(plan.content).toContain("Classical mechanics");
   });
-  it("16 persists fallback segments through the canonical save command", async () => {
-    const { resolveTranscript } = await import("../../../transcript/sourceChain"); await resolveTranscript("acceptance-id", undefined, { documentId: "video-doc" });
+  it("16 persists imported segments through the canonical save command", async () => {
+    const { importLocalCaptions } = await import("../../../transcript/sourceChain");
+    const file = { name: "lecture.srt", size: 64, text: async () => "1\n01:59:50,000 --> 02:00:00,000\nLate finding" } as File;
+    await importLocalCaptions("acceptance-id", "video-doc", file, "en", true);
     expect(persist).toHaveBeenCalledWith("save_youtube_transcript_segments", expect.objectContaining({ videoId: "acceptance-id", documentId: "video-doc", segments: [expect.objectContaining({ start: 7190 })] }));
   });
   it("17 reports missing transcripts honestly", async () => {

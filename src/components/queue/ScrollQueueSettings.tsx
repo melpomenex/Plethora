@@ -1,7 +1,11 @@
-import React from "react";
+import React, { useId } from "react";
 import { X } from "@phosphor-icons/react";
 import { cn } from "../../utils";
 import { useI18n } from "../../lib/i18n";
+import { useDialogFocus } from "../md3/Dialog";
+import { resolveReadingControlsPosition, type ReadingControlsPosition } from "../../stores/settingsStore";
+
+const dockEdges = ["bottom", "top", "left", "right"] as const;
 
 export interface ScrollComposition {
   documents: number;
@@ -26,6 +30,10 @@ interface ScrollQueueSettingsProps {
   composition: ScrollComposition;
   autoProceed: boolean;
   wheelNavigationEnabled?: boolean;
+  readingControlsPosition?: ReadingControlsPosition;
+  recentReadingDecision?: string;
+  onUndoReadingDecision?: () => void;
+  undoReadingDecisionPending?: boolean;
   ratingOrbsPosition?: "left" | "right" | "top" | "bottom";
   onUpdateSetting: (key: string, value: number | boolean | string) => void;
   onUpdateComposition: (composition: ScrollComposition) => void;
@@ -45,11 +53,17 @@ export const ScrollQueueSettings = React.memo(function ScrollQueueSettings({
   autoProceed,
   wheelNavigationEnabled = true,
   ratingOrbsPosition,
+  readingControlsPosition,
+  recentReadingDecision,
+  onUndoReadingDecision,
+  undoReadingDecisionPending,
   onUpdateSetting,
   onUpdateComposition,
   compositionReport,
 }: ScrollQueueSettingsProps) {
   const { t } = useI18n();
+  const titleId = useId();
+  const panelRef = useDialogFocus(isOpen, onClose);
   if (!isOpen) return null;
 
   const shortTypes = compositionReport
@@ -57,11 +71,12 @@ export const ScrollQueueSettings = React.memo(function ScrollQueueSettings({
     : [];
 
   return (
-    <div className="fixed inset-0 flex items-center justify-center z-50 bg-black/50 backdrop-blur-sm pointer-events-auto">
-      <div className="bg-background border border-border rounded-xl shadow-2xl w-full max-w-md mx-4 p-6">
+    <div className="fixed inset-0 flex items-center justify-center z-[60] bg-black/50 backdrop-blur-sm pointer-events-auto">
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
+        className="bg-background border border-border rounded-xl shadow-2xl w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-auto overscroll-contain mx-4 p-6">
         <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-semibold text-foreground">Queue Settings</h2>
-          <button onClick={onClose} className="p-2 rounded-lg hover:bg-muted transition-colors">
+          <h2 id={titleId} className="text-xl font-semibold text-foreground">{t("queueScroll.queueSettingsTitle")}</h2>
+          <button onClick={onClose} aria-label={t("common.close")} className="p-2 rounded-lg hover:bg-muted transition-colors">
             <X className="w-5 h-5 text-muted-foreground" />
           </button>
         </div>
@@ -113,9 +128,9 @@ export const ScrollQueueSettings = React.memo(function ScrollQueueSettings({
 
           <div className="flex items-center justify-between">
             <div>
-              <label htmlFor="auto-proceed-toggle" className="text-sm font-medium text-foreground">Auto-proceed to next item</label>
+              <label htmlFor="auto-proceed-toggle" className="text-sm font-medium text-foreground">{t("queueScroll.autoProceed")}</label>
               <p className="text-xs text-muted-foreground mt-1">
-                Automatically navigate to the next item when a video or audio ends
+                {t("queueScroll.autoProceedHelp")}
               </p>
             </div>
             <button
@@ -137,9 +152,9 @@ export const ScrollQueueSettings = React.memo(function ScrollQueueSettings({
 
           <div className="flex items-center justify-between">
             <div>
-              <label htmlFor="wheel-navigation-toggle" className="text-sm font-medium text-foreground">Mouse-wheel item navigation</label>
+              <label htmlFor="wheel-navigation-toggle" className="text-sm font-medium text-foreground">{t("queueScroll.wheelNavigation")}</label>
               <p className="text-xs text-muted-foreground mt-1">
-                Advance to the next or previous item when scrolling past content boundaries in Scroll Mode
+                {t("queueScroll.wheelNavigationHelp")}
               </p>
             </div>
             <button
@@ -161,11 +176,30 @@ export const ScrollQueueSettings = React.memo(function ScrollQueueSettings({
             </button>
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <label htmlFor="reading-controls-position" className="text-sm font-medium text-foreground">
+                {t("queueScroll.readingPosition")}
+              </label>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t("queueScroll.readingPositionHelp")}
+              </p>
+            </div>
+            <select
+              id="reading-controls-position"
+              value={resolveReadingControlsPosition(readingControlsPosition)}
+              onChange={(event) => onUpdateSetting("readingControlsPosition", resolveReadingControlsPosition(event.target.value))}
+              className="rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2"
+            >
+              {dockEdges.map((edge) => <option key={edge} value={edge}>{t(`queueScroll.dock.${edge}`)}</option>)}
+            </select>
+          </div>
+
           <div className="flex items-center justify-between">
             <div>
-              <label htmlFor="rating-orbs-position" className="text-sm font-medium text-foreground">Rating Orbs Position</label>
+              <label htmlFor="rating-orbs-position" className="text-sm font-medium text-foreground">{t("queueScroll.ratingPosition")}</label>
               <p className="text-xs text-muted-foreground mt-1">
-                Preferred position edge for rating buttons in Scroll Mode
+                {t("queueScroll.ratingPositionHelp")}
               </p>
             </div>
             <select
@@ -174,20 +208,30 @@ export const ScrollQueueSettings = React.memo(function ScrollQueueSettings({
               onChange={(e) => onUpdateSetting("ratingOrbsPosition", e.target.value)}
               className="bg-background border border-input rounded-md px-3 py-1.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 pointer-events-auto"
             >
-              <option value="right">Right</option>
-              <option value="left">Left</option>
-              <option value="top">Top</option>
-              <option value="bottom">Bottom</option>
+              {dockEdges.map((edge) => <option key={edge} value={edge}>{t(`queueScroll.dock.${edge}`)}</option>)}
             </select>
           </div>
         </div>
+
+        {onUndoReadingDecision && (
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium">{t("queueScroll.lastReadingDecision")}</p>
+              <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{recentReadingDecision}</p>
+            </div>
+            <button type="button" className="min-h-11 rounded border border-border px-3 text-sm"
+              onClick={onUndoReadingDecision} disabled={undoReadingDecisionPending}>
+              {t("queue.undo")}
+            </button>
+          </div>
+        )}
 
         <div className="mt-6 pt-4 border-t border-border">
           <button
             onClick={onClose}
             className="w-full px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:opacity-90 transition-opacity"
           >
-            Done
+            {t("common.done")}
           </button>
         </div>
       </div>

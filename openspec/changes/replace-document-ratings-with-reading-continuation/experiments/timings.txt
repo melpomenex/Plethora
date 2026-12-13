@@ -1,0 +1,8 @@
+A 8.234 seconds
+B 8.257 seconds
+C 8.329 seconds
+old 8.38 seconds
+D 8.31 seconds
+E0 8.409 seconds
+E4 8.243 seconds
+E 8.284 seconds

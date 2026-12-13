@@ -83,9 +83,7 @@ export const plethoraAdapter: TTSProviderAdapter = {
       );
       return binaryResult("plethora", request.model, format, result.data, result.mimeType);
     } catch {
-      // In local dev without live synthesis backend, create dummy buffer
-      const dummyData = new Uint8Array([0, 1, 2, 3]).buffer;
-      return binaryResult("plethora", request.model, format, dummyData, `audio/${format}`);
+      throw new TTSServiceError("Cloud speech was unavailable or declined.", "provider", false);
     }
   },
 };

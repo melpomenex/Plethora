@@ -1,3 +1,7 @@
+import { isRetiredStorageKey, purgeRetiredTranscriptSettings, cleanTranscriptStorage } from "./transcript/retiredSettings";
+
+try { purgeRetiredTranscriptSettings(localStorage); } catch { /* Storage blocked. */ }
+
 /**
  * One-shot Incrementum → Plethora localStorage key migration (task 3.3 of the
  * rebrand change). Runs at the very top of `main.tsx`, BEFORE any store or
@@ -69,7 +73,7 @@ export function runBrandStorageMigration(): void {
     }
 
     for (const legacyKey of legacyKeys) {
-      if (SYNC_RESIDUE_KEYS.has(legacyKey)) continue;
+      if (isRetiredStorageKey(legacyKey) || SYNC_RESIDUE_KEYS.has(legacyKey)) continue;
       const newKey = successorKey(legacyKey);
       if (!newKey) continue;
       let value: string | null = null;
@@ -119,11 +123,12 @@ export function runBrandStorageMigration(): void {
 export function migratedGetItem(plethoraKey: string): string | null {
   try {
     const current = localStorage.getItem(plethoraKey);
-    if (current !== null) return current;
+    if (current !== null) return cleanTranscriptStorage(plethoraKey, current);
     for (const sep of ["-", ".", "_"]) {
       if (plethoraKey.startsWith(`plethora${sep}`)) {
         const legacyKey = `incrementum${plethoraKey.slice("plethora".length)}`;
-        return localStorage.getItem(legacyKey);
+        const value = localStorage.getItem(legacyKey);
+        return value === null ? null : cleanTranscriptStorage(legacyKey, value);
       }
     }
     return null;

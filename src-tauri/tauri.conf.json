@@ -49,7 +49,6 @@
       "bin/notebooklm"
     ],
     "resources": [
-      "scripts/anna_download.py",
       "bin/notebooklm-runtime",
       "windows/sparse/out/PlethoraIdentity.msix",
       "daemon/plethora_tts_daemon.py",

@@ -5,7 +5,7 @@ import type {
   SessionTranscriptionPlanResult,
 } from "../services/transcription/types";
 import {
-  acknowledgeCloudAiDisclosure,
+  ensureCloudAiDisclosure,
   isCloudAiDisclosed,
   resolveCloudAiProviderClass,
   type CloudAiDisclosurePresenter,
@@ -774,7 +774,8 @@ export async function resolveSessionTranscriptionPlan(
 
   // Cloud AI disclosure / durable consent check
   const providerClass = resolveCloudAiProviderClass(provider);
-  let consented = options.hasDurableConsent === true || isCloudAiDisclosed(providerClass);
+  const scope = { featureClass: "transcription" as const, provider };
+  const consented = isCloudAiDisclosed(scope);
 
   if (!consented) {
     // Missing presenter blocks remote session execution
@@ -787,11 +788,7 @@ export async function resolveSessionTranscriptionPlan(
       };
     }
 
-    const accepted = await options.disclosurePresenter({
-      featureClass: "transcription",
-      providerClass,
-      provider,
-    });
+    const accepted = await ensureCloudAiDisclosure(scope, options.disclosurePresenter);
 
     if (!accepted) {
       return {
@@ -802,8 +799,6 @@ export async function resolveSessionTranscriptionPlan(
       };
     }
 
-    acknowledgeCloudAiDisclosure(providerClass);
-    consented = true;
   }
 
   const endpoint =

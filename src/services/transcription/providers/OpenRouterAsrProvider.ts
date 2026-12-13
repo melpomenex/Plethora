@@ -1,3 +1,4 @@
+import { sendAudio } from "../../../lib/privacy/aiEgress";
 import { resolveProviderKey } from "../../../api/tts/auth";
 import type { TTSProviderAdapter } from "../../../api/tts/types";
 import { ensureCloudAiDisclosure } from "../../../lib/privacy/cloudAiDisclosure";
@@ -260,7 +261,7 @@ async function postTranscription(
 
   let response: Response;
   try {
-    response = await fetch(OPENROUTER_TRANSCRIPTIONS_URL, {
+    response = await sendAudio("transcription", "openrouter", OPENROUTER_TRANSCRIPTIONS_URL, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,

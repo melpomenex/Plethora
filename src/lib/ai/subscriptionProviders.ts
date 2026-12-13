@@ -1,3 +1,4 @@
+import { ensureCloudAiDisclosure } from "../privacy/cloudAiDisclosure";
 import { invokeCommand, isTauri, isNativeMobile } from "../tauri";
 import { useSettingsStore } from "../../stores/settingsStore";
 import type { LLMRequest, LLMResponse } from "../../api/llm";
@@ -74,7 +75,7 @@ export function subscriptionFailure(provider: SubscriptionProvider, error: unkno
 }
 
 /** Never send a subscription payload to the API-key or browser transport. */
-export async function completeWithSubscription(provider: SubscriptionProvider, request: LLMRequest, signal?: AbortSignal, onDelta?: (text: string) => void): Promise<LLMResponse> {
+export async function completeWithSubscription(provider: SubscriptionProvider, request: LLMRequest, signal?: AbortSignal, onDelta?: (text: string) => void, purpose?: string): Promise<LLMResponse> {
   if (!supportsSubscriptionConnection()) throw new Error("Subscription connections require the desktop app.");
   if (useSettingsStore.getState().settings.ai.strictLocalOnly) throw new Error("Strict Local-Only AI blocks this subscription.");
   if (signal?.aborted) throw new DOMException("Stopped.", "AbortError");
@@ -86,6 +87,9 @@ export async function completeWithSubscription(provider: SubscriptionProvider, r
   });
   const model = request.model;
   if (!model) throw new Error("Choose a subscription model in AI Settings.");
+  if (!await ensureCloudAiDisclosure({ featureClass: "ai_actions", provider, model, signal, purpose })) {
+    throw new Error("Subscription AI permission required.");
+  }
   if (provider === "chatgpt-plan") {
     const { text } = await completeChatGptPlan(model, messages, { signal, onDelta }).catch(error => { throw subscriptionFailure(provider, error); });
     if (!text?.trim()) throw new Error("The subscription provider returned no text.");
@@ -119,7 +123,7 @@ export async function drawWithSubscription(provider: SubscriptionProvider, model
       { role: "system", content: "Draw a single accurate educational diagram. Return only a fenced svg block with a viewBox, readable labels, and no external resources, scripts, or tools. Use contrasting labels and strokes; if drawing light marks, include an explicit solid dark background." },
       { role: "user", content: question },
     ],
-  }, signal);
+  }, signal, undefined, "automatic diagram");
   const raw = response.content.trim();
   const svg = raw.match(/^\x60\x60\x60(?:plethora-svg|svg)\s*\n([\s\S]+)\n\s*\x60\x60\x60$/i)?.[1] ?? raw;
   const checked = sanitizeSvg(svg);

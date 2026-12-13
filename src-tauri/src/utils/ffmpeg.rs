@@ -128,15 +128,23 @@ pub(crate) fn enhanced_path() -> String {
 
 /// Get the ffmpeg command with PATH enhanced for macOS Homebrew.
 pub fn ffmpeg_command<R: tauri::Runtime>(app_handle: &AppHandle<R>) -> Result<Command> {
-    let ffmpeg_path = resolve_ffmpeg_path().ok_or_else(|| {
-        anyhow!(
-            "ffmpeg is not installed. Install it with: brew install ffmpeg (macOS) or apt install ffmpeg (Linux)"
-        )
-    })?;
+    #[cfg(plethora_store)]
+    {
+        let _ = app_handle;
+        return Err(anyhow!("ffmpeg subprocess is unavailable in store builds"));
+    }
+    #[cfg(not(plethora_store))]
+    {
+        let ffmpeg_path = resolve_ffmpeg_path().ok_or_else(|| {
+            anyhow!(
+                "ffmpeg is not installed. Install it with: brew install ffmpeg (macOS) or apt install ffmpeg (Linux)"
+            )
+        })?;
 
-    let shell = app_handle.shell();
-    let cmd = shell.command(ffmpeg_path).env("PATH", enhanced_path());
-    Ok(cmd)
+        let shell = app_handle.shell();
+        let cmd = shell.command(ffmpeg_path).env("PATH", enhanced_path());
+        Ok(cmd)
+    }
 }
 
 /// Check if ffmpeg is available on the system.
@@ -145,16 +153,23 @@ pub fn ffmpeg_command<R: tauri::Runtime>(app_handle: &AppHandle<R>) -> Result<Co
 /// macOS does not report a false negative just because launchd did not inherit
 /// the shell PATH.
 pub async fn check_ffmpeg_available(_app_handle: &AppHandle) -> Result<bool, String> {
-    let Some(path) = resolve_ffmpeg_path() else {
+    #[cfg(plethora_store)]
+    {
         return Ok(false);
-    };
-    let output = tokio::process::Command::new(path)
-        .arg("-version")
-        .env("PATH", enhanced_path())
-        .output()
-        .await
-        .map_err(|error| format!("Failed to spawn ffmpeg: {error}"))?;
-    Ok(output.status.success())
+    }
+    #[cfg(not(plethora_store))]
+    {
+        let Some(path) = resolve_ffmpeg_path() else {
+            return Ok(false);
+        };
+        let output = tokio::process::Command::new(path)
+            .arg("-version")
+            .env("PATH", enhanced_path())
+            .output()
+            .await
+            .map_err(|error| format!("Failed to spawn ffmpeg: {error}"))?;
+        Ok(output.status.success())
+    }
 }
 
 /// Run a tool's `-version` and return the first line, if available.

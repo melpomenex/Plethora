@@ -1,8 +1,8 @@
+import { isStoreProfile } from "../lib/buildProfile";
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import {
   BillingProvider,
-  MockBillingProvider,
   ProductInfo,
   SubscriptionState,
 } from '../lib/billing/types';
@@ -48,13 +48,14 @@ let activeProvider: BillingProvider | null = null;
  */
 export function getActiveProvider(): BillingProvider {
   if (!activeProvider) {
-    activeProvider = new MockBillingProvider();
+    activeProvider = selectBillingProvider();
   }
   return activeProvider;
 }
 
 /** Test/development hook: replace the active provider explicitly. */
 export function setActiveProviderForTesting(provider: BillingProvider | null): void {
+  if (isStoreProfile()) throw new Error("Provider override unavailable");
   activeProvider = provider;
 }
 
@@ -203,6 +204,7 @@ export const useBillingStore = create<BillingStoreState>()(
       },
 
       setProvider: (provider: BillingProvider) => {
+        if (isStoreProfile()) throw new Error("Provider override unavailable");
         activeProvider = provider;
         set({ usingMockProvider: provider.type === 'mock', loading: true, error: null });
         loadFromProvider(set).catch((err) => {

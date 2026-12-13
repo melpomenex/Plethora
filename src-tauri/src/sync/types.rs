@@ -13,6 +13,7 @@ pub enum EntityType {
     ImageAsset,
     Tombstone,
     LearningEvent,
+    ReadingContinuationV2,
 }
 
 impl EntityType {
@@ -28,6 +29,7 @@ impl EntityType {
             EntityType::ImageAsset => "image_asset",
             EntityType::Tombstone => "tombstone",
             EntityType::LearningEvent => "learning_event",
+            EntityType::ReadingContinuationV2 => "reading_continuation_v2",
         }
     }
 
@@ -43,6 +45,7 @@ impl EntityType {
             "image_asset" | "image_assets" => Some(EntityType::ImageAsset),
             "tombstone" | "tombstones" => Some(EntityType::Tombstone),
             "learning_event" | "learning_events" => Some(EntityType::LearningEvent),
+            "reading_continuation_v2" => Some(EntityType::ReadingContinuationV2),
             _ => None,
         }
     }
@@ -130,6 +133,7 @@ pub enum TableKind {
     ImageAssets,
     Tombstones,
     LearningEvents,
+    ReadingContinuationV2,
 }
 
 impl TableKind {
@@ -145,6 +149,7 @@ impl TableKind {
             TableKind::ImageAssets => "image_assets",
             TableKind::Tombstones => "tombstones",
             TableKind::LearningEvents => "learning_events",
+            TableKind::ReadingContinuationV2 => "reading_continuation_v2",
         }
     }
 }
@@ -162,6 +167,7 @@ impl From<EntityType> for TableKind {
             EntityType::ImageAsset => TableKind::ImageAssets,
             EntityType::Tombstone => TableKind::Tombstones,
             EntityType::LearningEvent => TableKind::LearningEvents,
+            EntityType::ReadingContinuationV2 => TableKind::ReadingContinuationV2,
         }
     }
 }

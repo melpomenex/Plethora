@@ -1,0 +1,19 @@
+{
+  "channels": {
+    "development": { "profile": "development", "os": "any", "grants": ["desktopCli", "localMcp", "remoteMcp", "updater", "apkInstall", "mockBilling", "commercial"] },
+    "linux": { "profile": "sideload", "os": "linux", "grants": ["desktopCli", "localMcp", "remoteMcp", "updater"] },
+    "windows": { "profile": "sideload", "os": "windows", "grants": ["desktopCli", "localMcp", "remoteMcp", "updater"] },
+    "macos": { "profile": "sideload", "os": "macos", "grants": ["desktopCli", "localMcp", "remoteMcp", "updater"] },
+    "android-sideload": { "profile": "sideload", "os": "android", "grants": ["apkInstall", "updater", "remoteMcp"] },
+    "android-play": { "profile": "store", "os": "android", "grants": [] },
+    "ios-app-store": { "profile": "store", "os": "ios", "grants": [] },
+    "web": { "profile": "sideload", "os": "web", "grants": [] }
+  },
+  "surfaces": {
+    "app_updater": "updater",
+    "apk_install": "apkInstall",
+    "browser_extension_server": "desktopCli",
+    "tab_notebooklm": "desktopCli",
+    "notebooklm_cli": "desktopCli"
+  }
+}

@@ -190,6 +190,15 @@ pub fn build_provider_catalog(
         },
     ];
 
+    if !ctx.healthkit_entitlement_enabled {
+        items.retain(|item| item.id != HealthProviderId::AppleHealthkit);
+        for item in &mut items {
+            item.bridged_via.retain(|id| *id != HealthProviderId::AppleHealthkit);
+            if item.category == ProviderCategory::AggregatorBridged {
+                item.readiness_reason = "Direct sync is unavailable. Import a supported export file.".into();
+            }
+        }
+    }
     // Preserve deterministic order
     items.sort_by_key(|p| p.id.default_priority_rank());
     items

@@ -231,6 +231,7 @@ export async function defaultRelationshipPreflight(input: {
         const disclosed = await disclosure.ensureCloudAiDisclosure({
           featureClass: "ai_actions",
           provider: config?.provider ?? "cloud",
+          baseUrl: config?.baseUrl, model: config?.model,
           isLocal: false,
         });
         if (!disclosed) {

@@ -827,61 +827,9 @@ export function LearningSettings() {
             </div>
           </div>
 
-          {/* Topic (document) parameters */}
-          <div>
-            <h4 className="text-sm font-semibold text-foreground mb-2">{t("postpone.topicParams")}</h4>
-            <div className="grid grid-cols-2 gap-3">
-              <NumberSetting
-                label={t("postpone.topicIncrease")}
-                value={settings.learning.postpone.topicIncrease}
-                min={0} max={200}
-                onChange={(v) =>
-                  updateSettings({
-                    learning: { ...settings.learning, postpone: { ...settings.learning.postpone, topicIncrease: v } },
-                  })
-                }
-              />
-              <NumberSetting
-                label={t("postpone.topicMinIncrease")}
-                value={settings.learning.postpone.topicMinIncrease}
-                min={0} max={365}
-                onChange={(v) =>
-                  updateSettings({
-                    learning: { ...settings.learning, postpone: { ...settings.learning.postpone, topicMinIncrease: v } },
-                  })
-                }
-              />
-              <NumberSetting
-                label={t("postpone.topicMaxIncrease")}
-                value={settings.learning.postpone.topicMaxIncrease}
-                min={0} max={365}
-                onChange={(v) =>
-                  updateSettings({
-                    learning: { ...settings.learning, postpone: { ...settings.learning.postpone, topicMaxIncrease: v } },
-                  })
-                }
-              />
-              <NumberSetting
-                label={t("postpone.topicCap")}
-                value={settings.learning.postpone.topicCap}
-                min={1} max={36500}
-                onChange={(v) =>
-                  updateSettings({
-                    learning: { ...settings.learning, postpone: { ...settings.learning.postpone, topicCap: v } },
-                  })
-                }
-              />
-              <NumberSetting
-                label={t("postpone.topicFloor")}
-                value={settings.learning.postpone.topicFloor}
-                min={0} max={365}
-                onChange={(v) =>
-                  updateSettings({
-                    learning: { ...settings.learning, postpone: { ...settings.learning.postpone, topicFloor: v } },
-                  })
-                }
-              />
-            </div>
+          {/* Document continuation note (topic postpone parameters retired) */}
+          <div className="rounded-md border border-border/60 bg-muted/30 p-3 text-xs text-muted-foreground">
+            Documents use Reading Continuation dates and Resume → Fair → Priority selection rather than automatic postpone multipliers.
           </div>
 
           {/* Eligibility thresholds */}
@@ -925,36 +873,6 @@ export function LearningSettings() {
                 onChange={(v) =>
                   updateSettings({
                     learning: { ...settings.learning, postpone: { ...settings.learning.postpone, minStability: v } },
-                  })
-                }
-              />
-              <NumberSetting
-                label={t("postpone.topicPriorityMin")}
-                value={settings.learning.postpone.topicPriorityMin}
-                min={0} max={100}
-                onChange={(v) =>
-                  updateSettings({
-                    learning: { ...settings.learning, postpone: { ...settings.learning.postpone, topicPriorityMin: v } },
-                  })
-                }
-              />
-              <NumberSetting
-                label={t("postpone.topicRepMin")}
-                value={settings.learning.postpone.topicRepMin}
-                min={0} max={365}
-                onChange={(v) =>
-                  updateSettings({
-                    learning: { ...settings.learning, postpone: { ...settings.learning.postpone, topicRepMin: v } },
-                  })
-                }
-              />
-              <NumberSetting
-                label={t("postpone.topicElapsedMin")}
-                value={settings.learning.postpone.topicElapsedMin}
-                min={0} max={365}
-                onChange={(v) =>
-                  updateSettings({
-                    learning: { ...settings.learning, postpone: { ...settings.learning.postpone, topicElapsedMin: v } },
                   })
                 }
               />

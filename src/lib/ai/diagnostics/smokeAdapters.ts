@@ -32,7 +32,6 @@ import { normalizeProviderClass } from "./featureReport";
 import {
   ensureCloudAiDisclosure,
   isCloudAiDisclosed,
-  resolveCloudAiProviderClass,
 } from "../../privacy/cloudAiDisclosure";
 import { requestPaidConsent } from "../../../utils/aiBillingConsent";
 import { isAIError } from "../errors";
@@ -91,11 +90,12 @@ async function authorizeProvider(featureId: string, provider: AIProvider): Promi
 
   if (
     destination.requiresDisclosure &&
-    !isCloudAiDisclosed(resolveCloudAiProviderClass(config.provider))
+    !isCloudAiDisclosed({featureClass: "ai_actions", provider: config.provider, baseUrl: config.baseUrl, model: config.model})
   ) {
     const disclosed = await ensureCloudAiDisclosure({
       featureClass: "ai_actions",
       provider: config.provider,
+      baseUrl: config.baseUrl, model: config.model,
       isLocal: !destination.sendsOffDevice,
     });
     if (!disclosed) return false;

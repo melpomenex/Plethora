@@ -94,7 +94,7 @@ export async function runScheduleAction(
       await callbacks.onUnsuspend?.(item.id, item.itemType);
       return true;
     case "dismiss":
-      await callbacks.onDismiss?.(item.id);
+      await callbacks.onDismiss?.(item.documentId);
       return true;
     case "delete":
       await callbacks.onDelete?.(item.id, item.itemType);

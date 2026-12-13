@@ -48,6 +48,7 @@ describe("browser backend YouTube transcript parity", () => {
     await browserInvoke("save_youtube_transcript_segments", {
       videoId: "abc12345678",
       documentId: "doc-yt",
+      authorized: true,
       segments,
     });
 

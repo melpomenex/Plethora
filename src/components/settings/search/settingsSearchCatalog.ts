@@ -1,3 +1,4 @@
+import { permitsDistribution } from "../../../lib/distributionPolicy";
 import { SESSION_FOCUS_PROFILES } from "../../../lib/daqe/orchestrator";
 /**
  * Settings search catalog (change: improve-settings-search).
@@ -37,6 +38,7 @@ export type SettingsSearchKind = "setting" | "group" | "section";
 
 export type SettingsSearchAvailabilityId =
   | "always"
+  | "account-maintenance"
   | "cloud"
   | "desktop"
   | "mobile"
@@ -95,6 +97,7 @@ export const lit = (text: string): SettingsSearchCopy => ({ text });
 /* ------------------------------------------------------------------------- */
 
 export interface SettingsSearchAvailabilitySnapshot {
+  readonly existingAccount?: boolean;
   readonly cloudAvailable: boolean;
   readonly platform: AppPlatform;
   readonly appUpdaterAvailable: boolean;
@@ -109,6 +112,7 @@ export interface SettingsSearchAvailabilitySnapshot {
 }
 
 export interface SettingsSearchFeatureState {
+  existingAccount?: boolean;
   companionEnabled?: boolean;
   fsrsEnabled?: boolean;
   daqeEnabled?: boolean;
@@ -120,6 +124,7 @@ export function createSettingsSearchAvailabilitySnapshot(
   features: SettingsSearchFeatureState = {},
 ): SettingsSearchAvailabilitySnapshot {
   return {
+    existingAccount: features.existingAccount,
     cloudAvailable: isPlethoraCloudAvailable(),
     platform: resolveCurrentAppPlatform(),
     appUpdaterAvailable: isPlatformCapabilityAvailable("app_updater"),
@@ -139,9 +144,12 @@ export function isSettingsSearchEntryAvailable(
   entry: SettingsSearchEntry,
   snapshot: SettingsSearchAvailabilitySnapshot,
 ): boolean {
+  if (entry.id === "ai.mcp" && !permitsDistribution("localMcp") && !permitsDistribution("remoteMcp")) return false;
   switch (entry.availability ?? "always") {
     case "always":
       return true;
+    case "account-maintenance":
+      return snapshot.cloudAvailable || snapshot.existingAccount === true;
     case "cloud":
       return snapshot.cloudAvailable;
     case "native":
@@ -2205,37 +2213,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     revealTargetId: "integrations.reveal.youtube",
   },
   {
-    id: "integrations.youtubeCookies",
-    kind: "group",
-    section: SettingsTab.Integrations,
-    label: k("integrations.youtubeAuthCookies"),
-    aliases: [lit("youtube login"), lit("cookies")],
-    keywords: ["youtube", "cookies", "auth"],
-    targetId: "integrations.youtubeCookies",
-    revealTargetId: "integrations.reveal.youtube-cookies",
-  },
-  {
-    id: "integrations.youtubeCookieFile",
-    kind: "setting",
-    section: SettingsTab.Integrations,
-    label: lit("YouTube Cookie File"),
-    description: lit("Path to a custom cookies.txt file for yt-dlp authentication"),
-    aliases: [lit("youtube cookies.txt"), lit("cookies file"), lit("yt-dlp cookies")],
-    keywords: ["youtube", "cookies", "cookies.txt", "file", "yt-dlp", "authentication"],
-    targetId: "setting-youtube-cookie-file",
-    revealTargetId: "integrations.reveal.youtube-cookies",
-  },
-  {
-    id: "integrations.youtubeTranscripts",
-    kind: "group",
-    section: SettingsTab.Integrations,
-    label: k("integrations.youtubeTranscripts"),
-    aliases: [lit("transcript server"), lit("youtube transcripts")],
-    keywords: ["youtube", "transcript", "server"],
-    targetId: "integrations.youtubeTranscripts",
-    revealTargetId: "integrations.reveal.youtube-transcript",
-  },
-  {
     id: "integrations.notebooklm",
     kind: "group",
     section: SettingsTab.Integrations,
@@ -2378,7 +2355,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     aliases: [lit("export cloud data"), lit("download account data")],
     keywords: ["export", "account", "cloud", "data"],
     targetId: "privacy.exportCloudData",
-    availability: "cloud",
+    availability: "account-maintenance",
   },
   {
     id: "privacy.deleteAccount",
@@ -2388,7 +2365,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     aliases: [lit("delete account"), lit("erase cloud data")],
     keywords: ["delete", "account", "erase", "cloud"],
     targetId: "privacy.deleteAccount",
-    availability: "cloud",
+    availability: "account-maintenance",
   },
 
   /* ── Diagnostics ────────────────────────────────────────────────────── */

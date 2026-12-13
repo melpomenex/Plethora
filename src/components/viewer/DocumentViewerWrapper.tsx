@@ -3,16 +3,16 @@ import type { VideoViewerContext } from "../../lib/ai/assistant/scopes";
 /**
  * Wrapper component that adds Assistant panel to DocumentViewer
  */
-import { Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref, type ComponentProps } from "react";
 import { ArrowLeft } from "@phosphor-icons/react";
 import { DocumentViewer as BaseDocumentViewer } from "./DocumentViewer";
-import { AssistantPanel, type AssistantContext, type AssistantPosition, READER_MIN_WIDTH } from "../assistant/AssistantPanel";
+import { AssistantPanel, type AssistantContext, type AssistantPosition, ASSISTANT_MIN_WIDTH, READER_MIN_WIDTH } from "../assistant/AssistantPanel";
 import { PwaAssistantButton } from "../assistant/PwaAssistantButton";
 import { useDocumentStore, useSettingsStore, useTabsStore } from "../../stores";
 import { MobileDocumentWrapper } from "../mobile/MobileDocumentWrapper";
 import * as documentsApi from "../../api/documents";
 import { trimToTokenWindow } from "../../utils/tokenizer";
-import { useFormFactor } from "../../hooks/useFormFactor";
+import { usePresentation } from "../../contexts/PresentationContext";
 import { useReadingSessionTracker } from "../../hooks/useReadingSessionTracker";
 import { isPWA } from "../../lib/pwa";
 import { useIsActiveTab } from "../common/Tabs";
@@ -70,6 +70,11 @@ interface DocumentViewerWithAssistantProps {
   initialViewMode?: "document" | "extracts" | "cards";
   highlightQuery?: string;
   initialJump?: DocumentInitialJump;
+  readingStopSession?: ComponentProps<typeof BaseDocumentViewer>["readingStopSession"];
+  onReadingControlsDock?: ComponentProps<typeof BaseDocumentViewer>["onReadingControlsDock"];
+  onReadableHtml?: ComponentProps<typeof BaseDocumentViewer>["onReadableHtml"];
+  onReadableSource?: ComponentProps<typeof BaseDocumentViewer>["onReadableSource"];
+  onLoadFailure?: ComponentProps<typeof BaseDocumentViewer>["onLoadFailure"];
   autoPlay?: boolean;
   focusedExtractId?: string;
   focusedVideoExtractId?: string;
@@ -132,6 +137,11 @@ export function DocumentViewer({
   initialViewMode,
   highlightQuery,
   initialJump,
+  readingStopSession,
+  onReadingControlsDock,
+  onReadableHtml,
+  onReadableSource,
+  onLoadFailure,
   autoPlay,
   focusedExtractId,
   focusedVideoExtractId,
@@ -215,9 +225,10 @@ export function DocumentViewer({
     return saved === "left" ? "left" : "right";
   });
   const mobileAssistant = useMobileAssistantController();
-  const formFactor = useFormFactor();
-  // Only hide assistant on phones, not on tablets or small screens.
-  const isMobile = Boolean(mobileAssistant) || formFactor === "phone";
+  const { mode, viewportWidth } = usePresentation();
+  // A narrow desktop window also needs the unsplit reader, even without touch.
+  const isMobile = Boolean(mobileAssistant) || mode === "phone" ||
+    viewportWidth < READER_MIN_WIDTH + ASSISTANT_MIN_WIDTH;
   const documents = useDocumentStore((state) => state.documents);
   const currentDoc = documents.find((doc) => doc.id === documentId) ?? currentDocument ?? null;
   const rememberModePerSource = Boolean(settings.studyMode?.rememberModePerSource);
@@ -846,7 +857,7 @@ export function DocumentViewer({
   const readerContent = (
     <div
       className="relative flex-1 h-full min-h-0 overflow-hidden"
-      style={{ minWidth: READER_MIN_WIDTH }}
+      style={{ minWidth: `min(100%, ${READER_MIN_WIDTH}px)` }}
     >
       {effectiveLanguageModeEnabled && languageSuggestionsEnabled && detectionEvidence && (
         <div className="pointer-events-none absolute left-3 right-3 top-3 z-20">
@@ -878,6 +889,11 @@ export function DocumentViewer({
         initialViewMode={initialViewMode}
         highlightQuery={highlightQuery}
         initialJump={initialJump}
+        readingStopSession={readingStopSession}
+        onReadingControlsDock={onReadingControlsDock}
+        onReadableHtml={onReadableHtml}
+        onReadableSource={onReadableSource}
+        onLoadFailure={onLoadFailure}
         autoPlay={autoPlay}
         listenToEdition={listenToEdition}
         focusedExtractId={focusedExtractId}

@@ -1,3 +1,4 @@
+import { sendAudio } from "../../../lib/privacy/aiEgress";
 import { ensureCloudAiDisclosure } from "../../../lib/privacy/cloudAiDisclosure";
 import { useSettingsStore } from "../../../stores/settingsStore";
 import { generateId } from "../../../utils/id";
@@ -367,7 +368,7 @@ async function postDeepgramTranscription(
 
   let response: Response;
   try {
-    response = await fetch(buildDeepgramListenUrl(language), {
+    response = await sendAudio("transcription", "deepgram", buildDeepgramListenUrl(language), {
       method: "POST",
       headers: {
         Authorization: `Token ${apiKey}`,

@@ -94,6 +94,9 @@ pub trait CloudHealthConnector: Send + Sync {
 }
 
 pub(crate) fn healthkit_enabled() -> bool {
+    if !cfg!(all(target_os = "ios", feature = "native-healthkit", not(plethora_store))) {
+        return false;
+    }
     serde_json::from_str::<serde_json::Value>(include_str!(
         "../../../scripts/ios-overrides/healthkit.entitlements.json"
     ))

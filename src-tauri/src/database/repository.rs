@@ -952,8 +952,8 @@ impl Repository {
                 total_pages, current_page, current_scroll_percent, current_cfi, current_view_state, category, tags,
                 date_added, date_modified, content_updated_at, date_last_reviewed,
                 extract_count, learning_item_count, priority_rating, priority_slider, priority_score,
-                is_archived, is_favorite, is_dismissed, metadata, cover_image_url, cover_image_source, is_local_only, is_ai_excluded, privacy_version
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32)
+                is_archived, is_favorite, is_dismissed, metadata, cover_image_url, cover_image_source, is_local_only, is_ai_excluded, privacy_version, next_reading_date
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33)
             "#,
         )
         .bind(&document.id)
@@ -988,6 +988,7 @@ impl Repository {
         .bind(document.effective_local_only())
         .bind(document.effective_ai_excluded())
         .bind(document.privacy_version)
+        .bind(document.next_reading_date)
         .execute(&mut **tx)
         .await?;
 
@@ -1691,6 +1692,17 @@ impl Repository {
         before: &chrono::DateTime<chrono::Utc>,
         collection_id: Option<&str>,
     ) -> Result<Vec<Document>> {
+        self.list_due_documents_for_queue_at(before, before, collection_id).await
+    }
+
+    /// Legacy callers may include all of Today; migrated documents use an
+    /// exact eligibility instant even when the legacy preview rounds its day.
+    pub async fn list_due_documents_for_queue_at(
+        &self,
+        before: &chrono::DateTime<chrono::Utc>,
+        now: &chrono::DateTime<chrono::Utc>,
+        collection_id: Option<&str>,
+    ) -> Result<Vec<Document>> {
         let columns = "id, title, file_path, file_type, total_pages, current_page, \
              current_scroll_percent, current_cfi, current_view_state, position_json, \
              progress_percent, category, tags, date_added, date_modified, content_updated_at, date_last_reviewed, \
@@ -1699,55 +1711,55 @@ impl Repository {
              next_reading_date, reading_count, stability, difficulty, reps, total_time_spent, consecutive_count, \
              collection_id";
 
-        let rows = if let Some(cid) = collection_id {
-            // Default-collection scope includes legacy NULL/empty rows and the
-            // real UUID sentinel, mirroring get_due_learning_items exactly.
-            if cid == DEFAULT_COLLECTION_ID || cid == "default" || cid.is_empty() {
-                sqlx::query(&format!(
-                    "SELECT {} FROM documents \
-                     WHERE is_archived = 0 \
-                       AND COALESCE(is_dismissed, 0) = 0 \
-                       AND (collection_id = ? OR collection_id IS NULL OR collection_id = '' OR collection_id = ?) \
-                       AND (next_reading_date IS NULL OR next_reading_date <= ?) \
-                     ORDER BY next_reading_date IS NULL, next_reading_date, date_added DESC",
-                    columns
-                ))
-                .bind(cid)
-                .bind(DEFAULT_COLLECTION_ID)
-                .bind(before)
-                .fetch_all(&self.pool)
-                .await?
-            } else {
-                sqlx::query(&format!(
-                    "SELECT {} FROM documents \
-                     WHERE is_archived = 0 \
-                       AND COALESCE(is_dismissed, 0) = 0 \
-                       AND collection_id = ? \
-                       AND (next_reading_date IS NULL OR next_reading_date <= ?) \
-                     ORDER BY next_reading_date IS NULL, next_reading_date, date_added DESC",
-                    columns
-                ))
-                .bind(cid)
-                .bind(before)
-                .fetch_all(&self.pool)
-                .await?
-            }
-        } else {
-            sqlx::query(&format!(
-                "SELECT {} FROM documents \
-                 WHERE is_archived = 0 \
-                   AND COALESCE(is_dismissed, 0) = 0 \
-                   AND (next_reading_date IS NULL OR next_reading_date <= ?) \
-                 ORDER BY next_reading_date IS NULL, next_reading_date, date_added DESC",
-                columns
-            ))
+        let default_scope = collection_id.is_some_and(|cid| {
+            cid.is_empty() || cid == "default" || cid == DEFAULT_COLLECTION_ID
+        });
+        // One SQLite snapshot supplies both legacy and migrated eligibility.
+        // Only metadata joins the projection; a paused/conflicting owner must
+        // not fall through to the stale legacy date.
+        let query = format!(
+            r#"WITH projected AS (
+               SELECT p.document, COUNT(*) AS copies, MAX(o.writable) AS writable,
+                      MAX(p.state) AS state, MAX(p.release_ms) AS release
+               FROM reading_projection p JOIN reading_owners o ON o.owner = p.owner
+               WHERE o.epoch = 2 AND p.deleted = 0 GROUP BY p.document
+            )
+            SELECT {columns}, projected.copies AS continuation_copies,
+                   projected.release AS continuation_release
+            FROM documents d LEFT JOIN projected ON projected.document = d.id
+            WHERE (?1 IS NULL OR collection_id = ?1 OR
+                   (?2 AND (collection_id IS NULL OR collection_id IN ('', 'default', ?3))))
+              AND CASE WHEN projected.copies IS NULL THEN
+                    is_archived = 0 AND COALESCE(is_dismissed, 0) = 0
+                    AND (next_reading_date IS NULL OR next_reading_date <= ?4)
+                  WHEN projected.copies = 1 AND projected.writable = 1 AND json_valid(projected.state) THEN
+                    json_extract(projected.state, '$.version') = 2
+                    AND json_extract(projected.state, '$.done') = 0
+                    AND json_extract(projected.state, '$.archived') = 0
+                    AND json_extract(projected.state, '$.dismissed') = 0
+                    AND json_extract(projected.state, '$.suspended') = 0
+                    AND json_extract(projected.state, '$.removed') = 0
+                    AND (projected.release IS NULL OR projected.release <= ?5)
+                    AND (json_extract(projected.state, '$.intent.gate.at') IS NULL
+                         OR json_extract(projected.state, '$.intent.gate.at') <= ?5)
+                    AND (json_extract(projected.state, '$.intent.skip') IS NULL
+                         OR json_extract(projected.state, '$.intent.skip') <= ?5)
+                  ELSE 0 END
+            ORDER BY next_reading_date IS NULL, next_reading_date, date_added DESC"#
+        );
+        let rows = sqlx::query(&query)
+            .bind(collection_id)
+            .bind(default_scope)
+            .bind(DEFAULT_COLLECTION_ID)
             .bind(before)
+            .bind(now.timestamp_millis())
             .fetch_all(&self.pool)
-            .await?
-        };
+            .await?;
 
         let mut docs = Vec::new();
         for row in rows {
+            let migrated = row.try_get::<Option<i64>, _>("continuation_copies")?.is_some();
+            let continuation_release = row.try_get::<Option<i64>, _>("continuation_release")?;
             let file_type: String = row.get("file_type");
             let tags_json: String = row.get("tags");
             let tags: Vec<String> = serde_json::from_str(&tags_json).unwrap_or_default();
@@ -1786,16 +1798,20 @@ impl Repository {
                     .flatten()
                     .map(|v| v != 0)
                     .unwrap_or(false),
-                is_archived: row.get("is_archived"),
+                is_archived: !migrated && row.get("is_archived"),
                 is_favorite: row.get("is_favorite"),
-                is_dismissed: row.try_get("is_dismissed").unwrap_or(false),
+                is_dismissed: !migrated && row.try_get("is_dismissed").unwrap_or(false),
                 is_local_only: row.try_get("is_local_only")?,
                 is_ai_excluded: row.try_get("is_ai_excluded")?,
                 privacy_version: row.try_get("privacy_version")?,
                 metadata: None,
                 cover_image_url: None,
                 cover_image_source: None,
-                next_reading_date: row.try_get("next_reading_date").ok(),
+                next_reading_date: if migrated {
+                    continuation_release.and_then(chrono::DateTime::<chrono::Utc>::from_timestamp_millis)
+                } else {
+                    row.try_get("next_reading_date").ok()
+                },
                 reading_count: row.try_get("reading_count").unwrap_or(0),
                 stability: row.try_get("stability").ok(),
                 difficulty: row.try_get("difficulty").ok(),
@@ -9983,6 +9999,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn reading_queue_projection_replaces_stale_legacy_due_date() {
+        let repo = setup_repo().await;
+        let now = chrono::DateTime::<Utc>::from_timestamp_millis(1797076800000).unwrap();
+        let release = now + chrono::Duration::milliseconds(1);
+        let document = repo.create_document(&Document::new(
+            "Migrated fixture".to_string(), "/tmp/reading-fixture.pdf".to_string(), FileType::Pdf,
+        )).await.unwrap();
+        let mut state = crate::algorithms::reading_continuation::State::default();
+        state.intent.gate = Some(crate::algorithms::reading_continuation::calendar::Gate {
+            at: release.timestamp_millis(), day: "2026-12-12".into(), zone: "UTC".into(),
+        });
+        sqlx::query("INSERT INTO reading_owners(owner,actor,epoch,writable) VALUES ('test-user','device',2,1)")
+            .execute(repo.pool()).await.unwrap();
+        sqlx::query(r#"INSERT INTO reading_projection(owner,document,generation,state,heads,ticket,release_ms) VALUES ('test-user',?,'g',?,'{}','["0","seed","1"]',?)"#)
+            .bind(&document.id).bind(serde_json::to_string(&state).unwrap()).bind(release.timestamp_millis())
+            .execute(repo.pool()).await.unwrap();
+        let tomorrow = now + chrono::Duration::days(1);
+        assert!(repo.list_due_documents_for_queue_at(&tomorrow, &now, None).await.unwrap().is_empty());
+        let ready = repo.list_due_documents_for_queue_at(&tomorrow, &release, None).await.unwrap();
+        assert_eq!(ready.len(), 1);
+        assert_eq!(ready[0].id, document.id);
+        assert_eq!(ready[0].next_reading_date, Some(release));
+        sqlx::query("UPDATE reading_owners SET writable = 0").execute(repo.pool()).await.unwrap();
+        assert!(repo.list_due_documents_for_queue_at(&tomorrow, &release, None).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
     async fn default_collection_scope_includes_legacy_null_and_empty_rows() {
         let repo = setup_repo().await;
         let now = Utc::now();
@@ -10773,6 +10816,7 @@ mod tests {
         doc.tags = vec!["tag1".to_string(), "tag2".to_string()];
         doc.category = Some("science".to_string());
         doc.priority_rating = 3;
+        doc.next_reading_date = Some("2031-04-08T09:00:00Z".parse().unwrap());
         let created = repo.create_document(&doc).await.expect("create");
         let read = repo
             .get_document(&created.id)
@@ -10786,6 +10830,7 @@ mod tests {
         assert_eq!(read.tags, vec!["tag1".to_string(), "tag2".to_string()]);
         assert_eq!(read.category.as_deref(), Some("science"));
         assert_eq!(read.priority_rating, 3);
+        assert_eq!(read.next_reading_date, doc.next_reading_date);
         // create_document goes through the default (priority_explicitly_set = 0);
         // only update_document_priority flips it to true.
         assert!(!read.priority_explicitly_set);

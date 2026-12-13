@@ -3,7 +3,8 @@ use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
 
 use super::api_error::map_http_error;
 use super::wire::{
-    PullResponseBody, PushRequestBody, PushResponseBody, WireSyncRecord, SYNC_PROTOCOL_VERSION,
+    CapabilitiesResponseBody, PullResponseBody, PushRequestBody, PushResponseBody, WireSyncRecord,
+    SYNC_PROTOCOL_VERSION,
 };
 
 fn stale_key_epoch_from_body(body: &str) -> Option<u32> {
@@ -28,6 +29,10 @@ pub fn api_base_url() -> String {
 }
 
 fn auth_headers(access_token: &str) -> Result<HeaderMap> {
+    auth_headers_with_epoch(access_token, None)
+}
+
+pub fn auth_headers_with_epoch(access_token: &str, reading_epoch: Option<u32>) -> Result<HeaderMap> {
     let mut headers = HeaderMap::new();
     headers.insert(
         AUTHORIZATION,
@@ -39,7 +44,75 @@ fn auth_headers(access_token: &str) -> Result<HeaderMap> {
         "x-plethora-sync-protocol-version",
         HeaderValue::from_static(SYNC_PROTOCOL_VERSION),
     );
+    if let Some(epoch) = reading_epoch {
+        headers.insert(
+            "x-plethora-reading-epoch",
+            HeaderValue::from_str(&epoch.to_string())
+                .map_err(|e| PlethoraError::Internal(format!("Invalid reading epoch: {e}")))?,
+        );
+    }
     Ok(headers)
+}
+
+pub fn admit_reading_envelope(
+    owner_epoch: u32,
+    protocol: Option<&str>,
+    capability: Option<&str>,
+    records: &[WireSyncRecord],
+) -> Result<()> {
+    if owner_epoch != 1 && owner_epoch != 2 {
+        return Err(PlethoraError::InvalidInput(
+            "Cannot establish reading compatibility".into(),
+        ));
+    }
+    if owner_epoch == 2 && (protocol != Some(SYNC_PROTOCOL_VERSION) || capability != Some("2")) {
+        return Err(PlethoraError::InvalidInput(
+            "Upgrade before syncing this library".into(),
+        ));
+    }
+    if owner_epoch == 1 && matches!(capability, Some(c) if c != "1") {
+        return Err(PlethoraError::InvalidInput(
+            "Reconcile the library before syncing".into(),
+        ));
+    }
+    for record in records {
+        if record.table_kind == "reading_continuation_v2" {
+            if owner_epoch != 2
+                || record.operation.as_deref() != Some("append_event")
+                || record.change_id.as_deref().is_none_or(str::is_empty)
+            {
+                return Err(PlethoraError::InvalidInput(
+                    "Expected a versioned reading operation".into(),
+                ));
+            }
+        } else if owner_epoch == 2 && matches!(record.table_kind.as_str(), "document" | "documents")
+        {
+            return Err(PlethoraError::InvalidInput(
+                "Reconcile legacy document changes before sync".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub async fn fetch_capabilities(access_token: String) -> Result<CapabilitiesResponseBody> {
+    let client = reqwest::Client::new();
+    let response = client
+        .get(format!("{}/v1/sync/capabilities", api_base_url()))
+        .headers(auth_headers(&access_token)?)
+        .send()
+        .await
+        .map_err(|e| PlethoraError::Internal(format!("Sync capabilities request failed: {e}")))?;
+    let status = response.status();
+    let body = response
+        .text()
+        .await
+        .map_err(|e| PlethoraError::Internal(format!("Sync capabilities read failed: {e}")))?;
+    if !status.is_success() {
+        return Err(map_http_error(status, &body, "Sync capabilities failed"));
+    }
+    serde_json::from_str(&body)
+        .map_err(|e| PlethoraError::Internal(format!("Sync capabilities parse failed: {e}")))
 }
 
 pub async fn push_records(
@@ -219,7 +292,8 @@ pub async fn revoke_sync_device(access_token: String, sync_device_id: &str) -> R
 
 #[cfg(test)]
 mod tests {
-    use super::stale_key_epoch_from_body;
+    use super::super::wire::WireSyncRecord;
+    use super::{admit_reading_envelope, stale_key_epoch_from_body};
 
     #[test]
     fn parses_account_epoch_from_stale_key_response() {
@@ -236,5 +310,42 @@ mod tests {
             None
         );
         assert_eq!(stale_key_epoch_from_body("not json"), None);
+    }
+
+    #[test]
+    fn admit_reading_envelope_fences_legacy_and_missing_versions() {
+        let v2_op = WireSyncRecord {
+            table_kind: "reading_continuation_v2".into(),
+            record_id: "doc-1".into(),
+            hlc: "1:0".into(),
+            device_id: "00000000-0000-0000-0000-000000000001".into(),
+            payload_ciphertext: "ct".into(),
+            aad: "aad".into(),
+            key_version: 1,
+            change_id: Some("chg-1".into()),
+            operation: Some("append_event".into()),
+            base_revision: None,
+            entity_revision: None,
+        };
+        let legacy_doc = WireSyncRecord {
+            table_kind: "documents".into(),
+            operation: Some("update".into()),
+            ..v2_op.clone()
+        };
+
+        assert!(admit_reading_envelope(1, None, None, &[]).is_ok());
+        assert!(admit_reading_envelope(1, Some("1"), Some("2"), &[]).is_err());
+        assert!(admit_reading_envelope(1, Some("1"), None, &[v2_op.clone()]).is_err());
+
+        for protocol in [None, Some("1"), Some("2")] {
+            for cap in [None, Some("1"), Some("2")] {
+                if protocol == Some("1") && cap == Some("2") {
+                    continue;
+                }
+                assert!(admit_reading_envelope(2, protocol, cap, &[]).is_err());
+            }
+        }
+        assert!(admit_reading_envelope(2, Some("1"), Some("2"), &[legacy_doc]).is_err());
+        assert!(admit_reading_envelope(2, Some("1"), Some("2"), &[v2_op]).is_ok());
     }
 }

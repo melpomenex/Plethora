@@ -18,6 +18,11 @@ const COMMANDS: &[&str] = &[
 ];
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=PLETHORA_BUILD_PROFILE");
+    println!("cargo:rustc-check-cfg=cfg(plethora_store)");
+    if std::env::var("PLETHORA_BUILD_PROFILE").as_deref() == Ok("store") {
+        println!("cargo:rustc-cfg=plethora_store");
+    }
     tauri_plugin::Builder::new(COMMANDS)
         .android_path("android")
         .ios_path("ios")

@@ -4,6 +4,9 @@ import { useResolvedThemeAppearance } from '../../themes/appearanceContext';
 import { paperReaderCss } from '../../themes/paperMaterialCss';
 import { createRetryableLazy } from "../../utils/retryableLazy";
 import { RatingOrb } from "../review/RatingOrb";
+import { useReaderStopSession } from "../../lib/readingContinuation/useReaderStopSession";
+import { videoReadingCheckpoint } from "../../lib/readingContinuation/videoCheckpoint";
+import { ReadingStopActions, type ReadingStopActionsProps } from "./ReadingStopActions";
 import type { VideoViewerContext } from "../../lib/ai/assistant/scopes";
 import { lazy as lazyTranslation, Suspense as TranslationSuspense } from "react";
 import { usePaletteSelection, getPaletteSelection, type PaletteSelection } from "../../commandPalette/selectionTranslation";
@@ -66,7 +69,7 @@ import { convertFileSrc, isNativeMobile, isTauri, openExternal } from "../../lib
 import { markBusy } from "../../lib/memoryScenario/activity";
 import { shouldUseNativePdfRangeSource } from "./pdfFeatureFlags";
 import { useMobileShell } from "../../hooks/useMobileShell";
-import { useSettingsStore } from "../../stores/settingsStore";
+import { resolveReadingControlsPosition, useSettingsStore } from "../../stores/settingsStore";
 import { handleVolumeRockerNavigation } from "../../utils/volumeRockerNavigation";
 import { hasActiveMediaPlayback } from "../../utils/mediaPlayback";
 import { attachIframePointerActivityForwarder } from "../../utils/iframePointerActivity";
@@ -96,7 +99,7 @@ import {
 } from "../../utils/visibleText";
 import { ImageViewer } from "./ImageViewer";
 import { EmbeddedImageViewer, type EmbeddedImageRequest } from "./EmbeddedImageViewer";
-import { attachEmbeddedImageViewer, type EmbeddedImageOpenDetails } from "./embeddedImageDom";
+import { attachEmbeddedImageViewer, embeddedImageViewerCss, type EmbeddedImageOpenDetails } from "./embeddedImageDom";
 import { XThreadViewer, isXThreadDocument } from "./XThreadViewer";
 import { StructuredDocumentViewer } from "../notebooklm/artifacts/StructuredDocumentViewer";
 import { EPUBViewer } from "./EPUBViewer";
@@ -559,6 +562,23 @@ interface DocumentViewerProps {
   initialViewMode?: ViewMode;
   highlightQuery?: string;
   initialJump?: DocumentInitialJump;
+  /** Exact loaded HTML source, not a loading or metadata-only signal. */
+  onReadableHtml?: (source: { id: string; revision: string }) => void;
+  /** Exact loaded foreground source across HTML, PDF, EPUB, and media formats. */
+  onReadableSource?: (source: {
+    id: string;
+    revision: string;
+    format: "html" | "pdf" | "epub" | "audio" | "video" | "other";
+  }) => void;
+  /** Called when the active document fails to load usable content. */
+  onLoadFailure?: (id: string, reason: string) => void;
+  onReadingControlsDock?: (element: HTMLDivElement | null) => void;
+  /** Provided only by a host that owns an activated reader session. */
+  readingStopSession?: null | (Omit<ReadingStopActionsProps, "commit"> & {
+    priorPosition?: DocumentPosition | null;
+    commit: (requestId: string, action: import("../../lib/readingContinuation/model").Action,
+      capture: () => import("../../types/position").DocumentPosition | null) => Promise<import("./ReadingStopActions").ReadingStopReceipt>;
+  });
   autoPlay?: boolean;
   onPdfContextTextChange?: (text: string, window?: PdfTextWindow) => void;
   onPdfOcrContextTextChange?: (text: string | null) => void;
@@ -662,7 +682,12 @@ export function DocumentViewer({
   onScrollPositionChange,
   initialViewMode,
   highlightQuery,
-  initialJump,
+  initialJump: requestedJump,
+  readingStopSession: suppliedReadingSession,
+  onReadingControlsDock,
+  onReadableHtml,
+  onReadableSource,
+  onLoadFailure,
   autoPlay,
   onPdfContextTextChange,
   onPdfOcrContextTextChange,
@@ -705,7 +730,15 @@ export function DocumentViewer({
   // Rating orbs are a queue-review affordance: hide them when the caller opts
   // out (Scroll Mode renders its own overlay) or when the document was opened
   // outside the queue (library browsing, search, recents, restored tabs, etc.).
-  const shouldHideRatingOrbs = hideRatingOrbs || openedFrom !== "queue";
+  const stopHost = useReaderStopSession(
+    suppliedReadingSession === undefined && !focusedExtractId && !focusedVideoExtractId
+      ? documentId : undefined
+  );
+  const readingStopSession = suppliedReadingSession === undefined ? stopHost.session : suppliedReadingSession;
+  const initialJump = requestedJump ?? stopHost.session?.initialJump;
+  const shouldHideRatingOrbs = Boolean(readingStopSession) ||
+    (suppliedReadingSession === undefined && !stopHost.legacyAllowed) ||
+    hideRatingOrbs || openedFrom !== "queue";
   const [focusedVideoExtract, setFocusedVideoExtract] = useState<VideoExtract | null>(null);
   const [focusedVideoExtractError, setFocusedVideoExtractError] = useState<string | null>(null);
   const [dismissedVideoFocusId, setDismissedVideoFocusId] = useState<string | null>(null);
@@ -789,6 +822,7 @@ export function DocumentViewer({
   const queueItems = useQueueStore(s => s.items);
   const reloadForCurrentMode = useQueueStore(s => s.reloadForCurrentMode);
   const { settings, updateSettings } = useSettingsStore();
+  const readingControlsPosition = resolveReadingControlsPosition(settings.scrollQueue.readingControlsPosition);
 
   const paneId = usePaneId();
   const tabId = useTabId();
@@ -835,7 +869,7 @@ export function DocumentViewer({
   const mediaSourceRequestRef = useRef(0);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [, setPagesRendered] = useState(false);
+  const [pagesRendered, setPagesRendered] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>(focusedExtractId ? "extracts" : initialViewMode ?? "document");
   const studyModeOpen = presentationMode === "study";
   const [displayedDocumentId, setDisplayedDocumentId] = useState<string | null>(null);
@@ -846,6 +880,7 @@ export function DocumentViewer({
   const [isPaletteMode, setIsPaletteMode] = useState(false);
   const [isExtractMode, setIsExtractMode] = useState(false);
   const [videoContext, setVideoContext] = useState<VideoViewerContext | null>(null);
+  const videoStopSampleRef = useRef<{ documentId: string; seconds: number } | null>(null);
   const readingSessionStartRef = useRef(Date.now());
   const containerRef = useRef<HTMLDivElement>(null);
   const getDocumentScrollContainer = useCallback(
@@ -1117,11 +1152,56 @@ export function DocumentViewer({
     return "other";
   };
 
+  const [isEpubLoaded, setIsEpubLoaded] = useState(false);
+  useEffect(() => {
+    setIsEpubLoaded(false);
+    setPagesRendered(false);
+  }, [documentId]);
+
   const docType = inferFileType(currentDocument);
+  const readingMediaPosition = readingStopSession?.priorPosition;
+  const readingResumeSeconds = readingMediaPosition?.type === "time" ? readingMediaPosition.seconds : undefined;
+  useEffect(() => {
+    if (!isDocumentView || isLoading || currentDocument?.id !== documentId) return;
+    const revision = currentDocument.contentHash || currentDocument.contentUpdatedAt;
+    if (!revision) return;
+    if (docType === "html") {
+      if (!isHtmlFrameReady || !iframeElement?.contentDocument?.body?.textContent?.trim()) return;
+      onReadableHtml?.({ id: documentId, revision });
+      onReadableSource?.({ id: documentId, revision, format: "html" });
+      return;
+    }
+    if (docType === "pdf") {
+      if (!pagesRendered) return;
+      onReadableSource?.({ id: documentId, revision, format: "pdf" });
+      return;
+    }
+    if (docType === "epub") {
+      if (!isEpubLoaded) return;
+      onReadableSource?.({ id: documentId, revision, format: "epub" });
+      return;
+    }
+    if (docType === "audio" || docType === "video") {
+      if (!mediaSource) return;
+      onReadableSource?.({ id: documentId, revision, format: docType });
+      return;
+    }
+    if (currentDocument.content?.trim()) {
+      onReadableSource?.({ id: documentId, revision, format: "other" });
+    }
+  }, [onReadableHtml, onReadableSource, docType, isDocumentView, isLoading, isHtmlFrameReady,
+    pagesRendered, isEpubLoaded, mediaSource, currentDocument, documentId, iframeElement]);
+  useEffect(() => {
+    if (!onLoadFailure || isLoading || !documentId) return;
+    if (!currentDocument) {
+      onLoadFailure(documentId, "Document unavailable");
+    }
+  }, [onLoadFailure, isLoading, currentDocument, documentId]);
   useEffect(() => {
     if (docType !== "html" || !iframeElement?.contentDocument) return;
     return attachEmbeddedImageViewer({
       root: iframeElement.contentDocument,
+      styleManagedByReader: true,
       genericLabel: genericImageDescription,
       open: openEmbeddedImage,
     });
@@ -6969,6 +7049,10 @@ export function DocumentViewer({
           ? buildArticleReaderStyles(tokens, htmlSettings)
           : buildCompatibilityReaderStyles(readerKind, tokens, htmlSettings);
 
+      // HTML theme refreshes remove other stylesheets. Keep the expand-image
+      // rules in the reader stylesheet so refreshes and native CSP cannot
+      // leave the affordance SVG unstyled in the article flow.
+      if (docType === "html") style.textContent += embeddedImageViewerCss;
       style.textContent += paperReaderCss(appearance);
 
       if (readerKind === 'canonical-article') {
@@ -6983,6 +7067,7 @@ export function DocumentViewer({
   }, [
     appliedReaderTheme,
     appearance,
+    docType,
     htmlReaderClassification.kind,
     htmlSettings,
     isOcrHtml,
@@ -8386,8 +8471,49 @@ export function DocumentViewer({
         )
       )}
 
+      <div className={cn("flex min-h-0 min-w-0 flex-1", {
+        "flex-col": readingControlsPosition === "top",
+        "flex-col-reverse": readingControlsPosition === "bottom",
+        "flex-row": readingControlsPosition === "left",
+        "flex-row-reverse": readingControlsPosition === "right",
+      })}>
+      {readingStopSession && isDocumentView && (
+        <div
+          ref={onReadingControlsDock}
+          data-reading-controls-dock
+          data-edge={readingControlsPosition}
+          className={cn(
+            // Keep the dock above the floating passage-scoring status (z-30),
+            // but below modals and actionable selection menus.
+            "relative z-[35] min-w-0 shrink-0 overflow-auto overscroll-contain border-border bg-background px-2 py-1 text-sm",
+            readingControlsPosition === "top" && "max-h-[45%] border-b",
+            readingControlsPosition === "bottom" && "max-h-[45%] border-t pb-[max(0.25rem,env(safe-area-inset-bottom))]",
+            readingControlsPosition === "left" && "w-[min(10rem,36%)] border-r pl-[max(0.5rem,env(safe-area-inset-left))]",
+            readingControlsPosition === "right" && "w-[min(10rem,36%)] border-l pr-[max(0.5rem,env(safe-area-inset-right))]",
+          )}
+        >
+          <ReadingStopActions key={documentId} {...readingStopSession}
+            vertical={readingControlsPosition === "left" || readingControlsPosition === "right"}
+            commit={(requestId, action) => readingStopSession.commit(requestId, action, () => {
+              if (!isReaderActive || currentDocument?.id !== documentId) return null;
+              if (docType === "youtube" || docType === "video" || renderEditionPlayer) {
+                const legacyPosition = currentDocument as { positionJson?: unknown; position_json?: unknown };
+                return videoReadingCheckpoint(
+                  documentId,
+                  videoStopSampleRef.current,
+                  initialJump?.kind === "youtube" || initialJump?.kind === "audio" || initialJump?.kind === "video"
+                    ? initialJump.timeSeconds
+                    : readingResumeSeconds,
+                  legacyPosition.positionJson ?? legacyPosition.position_json,
+                );
+              }
+              const snapshot = captureScrollState() ?? lastScrollStateRef.current;
+              return snapshot ? getUnifiedPositionForDocument(docType, snapshot) ?? null : null;
+            })} />
+        </div>
+      )}
       {/* Content Area */}
-      <div className="flex-1 min-h-0 flex relative">
+      <div className="flex-1 min-h-0 min-w-0 flex relative">
       <div className="relative flex min-w-0 flex-1">
       {/* Keep the reader laid out so PDF offsets and EPUB pagination survive the switch. */}
       <div
@@ -8554,7 +8680,7 @@ export function DocumentViewer({
                   title={`${currentDocument.title} HTML`}
                   ref={setIframeRef}
                   className="h-full w-full border-0"
-                  sandbox="allow-same-origin allow-scripts"
+                  sandbox="allow-same-origin"
                   srcDoc={ocrHtmlForDisplay}
                   onMouseUp={handleIframeMouseUp}
                   onLoad={() => {
@@ -8704,7 +8830,10 @@ export function DocumentViewer({
             autoFocusContent={isReaderActive && !studyRequest}
             isReaderActive={isReaderActive}
             embedded={embedded}
-            onLoad={(toc) => handleDocumentLoad(0, toc)}
+            onLoad={(toc) => {
+              setIsEpubLoaded(true);
+              handleDocumentLoad(0, toc);
+            }}
             onSelectionChange={updateSelection}
             onContextMenu={handleReaderContextMenu}
             onContextTextChange={handlePdfContextTextChange}
@@ -8825,7 +8954,8 @@ export function DocumentViewer({
                 ? currentDocument.metadata.source.slice("podcast:".length)
                 : undefined}
               episodeTitle={currentDocument.title}
-              initialSeekTime={initialJump?.kind === "audio" ? initialJump.timeSeconds : undefined}
+              initialSeekTime={initialJump?.kind === "audio" ? initialJump.timeSeconds : readingResumeSeconds}
+              onTimeUpdate={(seconds) => { videoStopSampleRef.current = { documentId, seconds }; }}
               initialTranscriptSegmentId={initialJump?.kind === "audio" ? initialJump.segmentId : undefined}
               autoPlayOnOpen={Boolean(autoPlay && (!initialJump || initialJump.kind === "audio"))}
               onEpisodeEnded={onEnded}
@@ -8851,7 +8981,7 @@ export function DocumentViewer({
                     focusedVideoExtract?.start_time ??
                     (initialJump?.kind === "video" || initialJump?.kind === "audio"
                       ? initialJump.timeSeconds
-                      : undefined)
+                      : readingResumeSeconds)
                   }
                   initialEndTime={focusedVideoExtract?.end_time}
                   armedExtract={focusedVideoExtract}
@@ -8865,7 +8995,10 @@ export function DocumentViewer({
                     Boolean(focusedVideoExtract) ||
                     (!!autoPlay && (initialJump?.kind === "video" || initialJump?.kind === "audio"))
                   }
-                  onVideoContextChange={setVideoContext}
+                  onVideoContextChange={(context) => {
+                    if (context) videoStopSampleRef.current = { documentId, seconds: context.currentTime };
+                    setVideoContext(context);
+                  }}
                 />
               </div>
             </div>
@@ -9179,11 +9312,7 @@ export function DocumentViewer({
               title={currentDocument.title}
               ref={setIframeRef}
               className="h-full w-full border-0"
-              sandbox={
-                htmlReaderClassification.kind === 'canonical-article'
-                  ? 'allow-same-origin'
-                  : 'allow-same-origin allow-scripts'
-              }
+              sandbox="allow-same-origin"
               srcDoc={htmlForDisplay}
               onMouseUp={handleIframeMouseUp}
               onLoad={() => {
@@ -9261,7 +9390,7 @@ export function DocumentViewer({
               armedExtract={focusedVideoExtract}
               initialEndTime={focusedVideoExtract?.end_time}
               onLoad={handleYouTubeLoad}
-              initialSeekTime={focusedVideoExtract?.start_time ?? (initialJump?.kind === "youtube" ? initialJump.timeSeconds : undefined)}
+              initialSeekTime={focusedVideoExtract?.start_time ?? (initialJump?.kind === "youtube" ? initialJump.timeSeconds : readingResumeSeconds)}
               transcriptSearchQuery={normalizedViewerSearchQuery}
               activeTranscriptMatchIndex={viewerSearchState.activeMatchIndex}
               onTranscriptSearchStateChange={(state) => {
@@ -9303,6 +9432,7 @@ export function DocumentViewer({
                 }));
               }}
               onTimeUpdate={(time) => {
+                videoStopSampleRef.current = { documentId, seconds: time };
                 setVideoContext(prev => prev ? { ...prev, currentTime: time } : null);
               }}
               onSelectionChange={(text) => {
@@ -9510,6 +9640,8 @@ export function DocumentViewer({
           onOpenNotes={() => setViewMode("extracts")}
         />
       )}
+      </div>
+
       </div>
 
       {/* Floating Action Button for Extract Creation. On mobile the actions

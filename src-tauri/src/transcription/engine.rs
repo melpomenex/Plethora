@@ -700,6 +700,15 @@ impl<R: tauri::Runtime> TranscriptionEngine<R> {
         }
         let json_path = audio_path.with_extension("wav.json");
         let _ = std::fs::remove_file(&json_path);
+        #[cfg(plethora_store)]
+        {
+            let _ = (args, require_vulkan);
+            return Err(anyhow!(
+                "Whisper sidecar subprocess is unavailable in store builds"
+            ));
+        }
+        #[cfg(not(plethora_store))]
+        {
         let mut cmd = if require_vulkan {
             let vulkan_sidecar = self
                 .sidecar_bin_dir()
@@ -862,6 +871,7 @@ impl<R: tauri::Runtime> TranscriptionEngine<R> {
         }
         let _ = std::fs::remove_file(json_path);
         Ok(segments)
+        }
     }
 
     /// Transcribe audio using a Parakeet model via the sherpa-onnx sidecar.

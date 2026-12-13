@@ -129,7 +129,7 @@ pub async fn get_next_queue_item(
     ordering_mode: Option<QueueOrderingMode>,
     repo: State<'_, Repository>,
 ) -> Result<Option<QueueItem>> {
-    let mut queue = get_queue_with_collection(repo, collection_id.as_deref()).await?;
+    let mut queue = get_queue_with_collection(repo.clone(), collection_id.as_deref()).await?;
     if ordering_mode == Some(QueueOrderingMode::StrictManual) {
         sort_strict_manual(&mut queue);
         return Ok(queue.into_iter().next());
@@ -139,7 +139,67 @@ pub async fn get_next_queue_item(
     }
 
     let selector = QueueSelector::new(randomness.unwrap_or(0.3));
-    Ok(selector.get_next_item(&queue).cloned())
+    let selected = selector.get_next_item(&queue).cloned();
+    if let Some(ref picked) = selected {
+        if picked.item_type == "document" {
+            if let Some(owner) =
+                crate::database::reading_offer_preview::active_writable_owner(repo.pool()).await?
+            {
+                let members: HashSet<String> = queue
+                    .iter()
+                    .filter(|item| item.item_type == "document")
+                    .map(|item| item.document_id.clone())
+                    .collect();
+                let scope = serde_json::to_string(&(
+                    "reading-scope-v1",
+                    collection_id
+                        .as_deref()
+                        .map(|id| vec![if id.is_empty() || id == "default" { "default" } else { id }]),
+                    Option::<&str>::None,
+                    "",
+                    Vec::<&str>::new(),
+                    Vec::<&str>::new(),
+                    Vec::<&str>::new(),
+                    Vec::<&str>::new(),
+                    Option::<i64>::None,
+                    Option::<i64>::None,
+                    "all",
+                ))?;
+                let empty = HashSet::new();
+                let empty_keys = HashSet::new();
+                let snapshot = crate::database::reading_offer_preview::ScopeSnapshot {
+                    owner: &owner,
+                    scope: &scope,
+                    run: None,
+                    members: &members,
+                    seen: &empty,
+                    failed: &empty,
+                    consumed_tokens: &empty_keys,
+                    repairs: &empty,
+                };
+                let now_ms = Utc::now().timestamp_millis();
+                if let Some(preview) =
+                    crate::database::reading_offer_preview::read_offer_preview_details(
+                        repo.pool(),
+                        &snapshot,
+                        now_ms,
+                        1,
+                    )
+                    .await?
+                {
+                    if let Some(winner_id) = preview.ids.first() {
+                        if let Some(winner_item) = queue
+                            .into_iter()
+                            .find(|item| item.item_type == "document" && &item.document_id == winner_id)
+                        {
+                            return Ok(Some(winner_item));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(selected)
 }
 
 /// Get multiple queue items
@@ -151,7 +211,7 @@ pub async fn get_queue_items(
     ordering_mode: Option<QueueOrderingMode>,
     repo: State<'_, Repository>,
 ) -> Result<Vec<QueueItem>> {
-    let mut queue = get_queue_with_collection(repo, collection_id.as_deref()).await?;
+    let mut queue = get_queue_with_collection(repo.clone(), collection_id.as_deref()).await?;
     let count = count.unwrap_or(10).min(queue.len());
 
     if ordering_mode == Some(QueueOrderingMode::StrictManual) {
@@ -711,7 +771,7 @@ async fn get_due_queue_items_from_repo_at(
         .collect();
     let video_extracts = repo.get_video_extract_queue_candidates(&due_before).await?;
     let documents = repo
-        .list_due_documents_for_queue(&due_before, collection_id)
+        .list_due_documents_for_queue_at(&due_before, &now, collection_id)
         .await?;
 
     let mut all_doc_ids: HashSet<String> = HashSet::new();
@@ -925,6 +985,9 @@ async fn get_due_queue_items_from_repo_at(
     }
 
     for document in documents {
+        if document.is_archived || document.is_dismissed {
+            continue;
+        }
         let progress = match (document.current_page, document.total_pages) {
             (Some(current), Some(total)) if total > 0 => {
                 ((current as f64 / total as f64) * 100.0).round() as i32

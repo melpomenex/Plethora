@@ -86,12 +86,6 @@ export const RECENT_FEATURE_SOURCE_EXCEPTIONS = [
   {
     file: "src/components/settings/IntegrationSettings.tsx",
     property: "placeholder",
-    value: "/path/to/cookies.txt",
-    reason: "A filesystem path example; the path syntax is intentionally locale-neutral.",
-  },
-  {
-    file: "src/components/settings/IntegrationSettings.tsx",
-    property: "placeholder",
     value: "/home/user/Documents/ObsidianVault",
     reason: "A filesystem path example; the path syntax is intentionally locale-neutral.",
   },
@@ -122,38 +116,8 @@ export const RECENT_FEATURE_SOURCE_EXCEPTIONS = [
   {
     file: "src/components/settings/IntegrationSettings.tsx",
     property: "placeholder",
-    value: "[{\"name\": \"VISITOR_INFO1_LIVE\", \"value\": \"...\", \"domain\": \".youtube.com\"}, ...]",
-    reason: "A JSON cookie example containing third-party cookie names.",
-  },
-  {
-    file: "src/components/settings/IntegrationSettings.tsx",
-    property: "placeholder",
-    value: "https://transcripts.yourdomain.com",
-    reason: "A URL example; the URL syntax is intentionally locale-neutral.",
-  },
-  {
-    file: "src/components/settings/IntegrationSettings.tsx",
-    property: "placeholder",
     value: "https://your-server.com/api/plethora-webhook",
     reason: "A URL example; the URL syntax is intentionally locale-neutral.",
-  },
-  {
-    file: "src/components/settings/IntegrationSettings.tsx",
-    property: "jsx-expression",
-    value: "{Server URL}/api/youtube/transcript",
-    reason: "A server URL template shown as a code example.",
-  },
-  {
-    file: "src/components/settings/IntegrationSettings.tsx",
-    property: "jsx-text",
-    value: "TRANSCRIPT_API_KEY",
-    reason: "An environment variable name shown as code.",
-  },
-  {
-    file: "src/components/settings/IntegrationSettings.tsx",
-    property: "jsx-text",
-    value: "ms",
-    reason: "The standard unit abbreviation for milliseconds is locale-neutral.",
   },
   {
     file: "src/components/learning/LearningCardsList.tsx",
@@ -210,7 +174,4 @@ export const RECENT_FEATURE_TRANSLATION_PREFIXES = [
   "review.imageLoadFailed",
   "review.clozeRepairRequired",
   "settingsDocs.extractPriorityInheritance",
-  "integrations.youtubeCookieFile",
-  "integrations.selectCookieFile",
-  "integrations.cookieFileFilter",
 ] as const;

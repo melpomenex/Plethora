@@ -1,3 +1,4 @@
+import { authorizeChat } from "./privacy/aiEgress";
 import { providerRequiresApiKey } from "../utils/llmProviderUtils";
 import {
   normalizeLLMResponse,
@@ -132,16 +133,17 @@ function makeBrowserRequest(request: BrowserLLMArgs, streaming: boolean): Browse
 
 export async function browserChatCompletion(request: BrowserLLMArgs): Promise<LLMResponse> {
   const built = makeBrowserRequest(request, false);
+  await authorizeChat({ ...request, baseUrl: built.url });
   const response = await fetch(built.url, {
     method: "POST",
     headers: built.headers,
     body: JSON.stringify(built.body),
-    ...(request.pinEndpoint ? { redirect: "error", referrerPolicy: "no-referrer", credentials: "omit" } : {}),
+    redirect: "error", referrerPolicy: "no-referrer", credentials: "omit",
   });
   if (!response.ok) {
     if (request.pinEndpoint) throw new Error("Pinned model request failed.");
-    const errorText = await response.text();
-    throw new Error(`${built.provider} API error (${response.status}): ${errorText}`);
+
+    throw new Error(`${built.provider} API error (${response.status}).`);
   }
   const data: unknown = await response.json();
   if (built.provider === "ollama") {
@@ -316,15 +318,17 @@ export async function streamBrowserLLM(request: LLMRequest, options: StreamOptio
   options.signal?.addEventListener("abort", abort, { once: true });
 
   try {
+    await authorizeChat({ ...request, baseUrl: built.url }, controller.signal);
     const response = await fetch(built.url, {
+      redirect: "error", credentials: "omit", referrerPolicy: "no-referrer",
       method: "POST",
       headers: built.headers,
       body: JSON.stringify(built.body),
       signal: controller.signal,
     });
     if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`${built.provider} API error (${response.status}): ${errorText}`);
+
+      throw new Error(`${built.provider} API error (${response.status}).`);
     }
 
     const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";

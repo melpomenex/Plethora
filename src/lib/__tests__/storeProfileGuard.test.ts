@@ -30,4 +30,23 @@ describe("scanForForbiddenStoreArtifacts", () => {
     const violations = scanForForbiddenStoreArtifacts("a\nb\nfetch('http://localhost')", "chunk-abc.js");
     expect(violations[0]).toMatch(/^chunk-abc\.js:3: .+ \(http:\/\/localhost\)$/);
   });
+
+  it("rejects reviewedLoopback bypasses outside exact Rollup chunk names or inside fetch()", () => {
+    // Non-matching filename (not assets/<name>-<8chars>.js) must NOT be exempted
+    expect(
+      scanForForbiddenStoreArtifacts('const u="http://127.0.0.1:11434";', "AIProviderSettings.js").length
+    ).toBe(1);
+    // Direct fetch("http://127.0.0.1:...") must NOT be exempted even in a matching chunk name
+    expect(
+      scanForForbiddenStoreArtifacts('fetch("http://127.0.0.1:11434/api")', "assets/AIProviderSettings-AbCd1234.js").length
+    ).toBe(1);
+    // Unexpected port in a matching chunk name must NOT be exempted
+    expect(
+      scanForForbiddenStoreArtifacts('const u="http://127.0.0.1:9999";', "assets/AIProviderSettings-AbCd1234.js").length
+    ).toBe(1);
+    // Same-name chunk with unexpected path must NOT be exempted
+    expect(
+      scanForForbiddenStoreArtifacts('const u="http://127.0.0.1:11434/evil";', "assets/AIProviderSettings-AbCd1234.js").length
+    ).toBe(1);
+  });
 });

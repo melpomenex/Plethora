@@ -42,7 +42,6 @@ const EXCEPTION_SURFACES: { file: string; reason: string }[] = [
   { file: "src/components/import/ImportPreview.tsx", reason: "pre-persistence import preview" },
   { file: "src/components/import/ImportDialog.tsx", reason: "pre-persistence import preview" },
   { file: "src/components/import/WebArticleImportDialog.tsx", reason: "pre-persistence import preview" },
-  { file: "src/components/media/YouTubeImport.tsx", reason: "import source metadata" },
   { file: "src/components/import/AudiobookImportDialog.tsx", reason: "import source metadata (internal tags)" },
   { file: "src/components/import/TagSuggestions.tsx", reason: "AI-suggested derived tags" },
   { file: "src/components/extracts/DeleteConfirmDialog.tsx", reason: "destructive confirmation summary" },

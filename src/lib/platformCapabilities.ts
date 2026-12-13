@@ -1,3 +1,4 @@
+import { permitsSurface } from "./distributionPolicy";
 /**
  * Platform capability registry (Change D — ios-feature-availability).
  *
@@ -339,7 +340,7 @@ export function getPlatformCapability(
     string,
     PlatformCapabilityDefinition | undefined
   >)[id];
-  if (!def) {
+  if (!Object.hasOwn(PLATFORM_CAPABILITY_REGISTRY, id) || !def) {
     // Dev warning — surfaced in development/simulator builds only.
     if (import.meta.env?.DEV) {
       console.error(
@@ -354,7 +355,7 @@ export function getPlatformCapability(
   // Store-profile invariant: APK-install-class surfaces are unavailable on
   // EVERY platform in store builds (no self-update / sideload in store apps).
   const profile = options.buildProfile ?? BUILD_PROFILE;
-  if (def.apkInstallClass && profile === "store") {
+  if (!permitsSurface(id) || (def.apkInstallClass && profile === "store")) {
     return unavailable(
       "unsupported_platform",
       "platform.unavailable.storeBuild"

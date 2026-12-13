@@ -1,3 +1,4 @@
+import { sendAudio } from "../../../lib/privacy/aiEgress";
 import type { Settings } from "../../../stores/settingsStore";
 import { getProviderSettings, type TTSSettings } from "../../../utils/ttsSettings";
 import { resolveProviderKey } from "../auth";
@@ -21,7 +22,7 @@ export async function invokeFalModel(
   return runWithRetry("Fal", async () => {
     let response: Response;
     try {
-      response = await fetch(`${baseUrl}/${modelId}`, {
+      response = await sendAudio("tts", "fal", `${baseUrl}/${modelId}`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
