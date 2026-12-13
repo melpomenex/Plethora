@@ -294,6 +294,24 @@ function parseViewBox(raw: string | undefined): {
 function hasUnsafeUrlOrCss(value: string, attrName: string): string | null {
   const lower = value.toLowerCase();
 
+  // The browser decodes character references and CSS escapes after this parser.
+  // Restrict presentation syntax before handing attributes to the DOM.
+  if (value.includes("\\") || value.includes("/*") || /&#(?:x[0-9a-f]+|[0-9]+);?/i.test(value)) {
+    return "Encoded or escaped attribute syntax is forbidden";
+  }
+  if (/\b(?:image-set|image|cross-fade|var|attr)\s*\(/i.test(value)) {
+    return "Dynamic CSS resources are forbidden";
+  }
+  if (attrName === "style") {
+    for (const declaration of value.split(";")) {
+      if (!declaration.trim()) continue;
+      const property = declaration.split(":")[0].trim().toLowerCase();
+      if (!/^(?:fill|stroke|font|text|stop|opacity|color|dominant-baseline|letter-spacing|word-spacing|alignment-baseline|visibility|display)(?:-[a-z-]+)?$/.test(property)) {
+        return "Only SVG presentation styles are allowed";
+      }
+    }
+  }
+
   if (/javascript\s*:/i.test(lower)) {
     return "javascript: URI is forbidden";
   }
