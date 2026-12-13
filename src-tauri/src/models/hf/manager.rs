@@ -718,15 +718,47 @@ pub async fn registry_remove(pool: &Pool<sqlx::Sqlite>, id: &str) -> Result<bool
     Ok(removed)
 }
 
-/// Verify that every artifact file exists and is non-empty.
+/// Verify that every artifact file exists, is a regular non-symlink file, and
+/// is non-empty. Used for restart re-detection (preserving legacy DB rows).
 pub fn verify_on_disk(install_dir: &str, files: &[InstalledModelFile]) -> bool {
+    verify_on_disk_inner(install_dir, files, false)
+}
+
+/// Strict on-disk verification: also requires exact recorded byte lengths.
+pub fn verify_on_disk_strict(install_dir: &str, files: &[InstalledModelFile]) -> bool {
+    verify_on_disk_inner(install_dir, files, true)
+}
+
+fn verify_on_disk_inner(
+    install_dir: &str,
+    files: &[InstalledModelFile],
+    require_exact_size: bool,
+) -> bool {
     if files.is_empty() {
         return false;
     }
     let root = Path::new(install_dir);
+    let Ok(root_meta) = std::fs::symlink_metadata(root) else {
+        return false;
+    };
+    if root_meta.file_type().is_symlink() || !root_meta.is_dir() {
+        return false;
+    }
     files.iter().all(|f| {
+        if sanitize_install_rel(&f.path).is_none() {
+            return false;
+        }
         let p = root.join(&f.path);
-        std::fs::metadata(&p).map(|m| m.len() > 0).unwrap_or(false)
+        match std::fs::symlink_metadata(&p) {
+            Ok(m) if !m.file_type().is_symlink() && m.is_file() => {
+                if require_exact_size && f.size > 0 {
+                    m.len() == f.size
+                } else {
+                    m.len() > 0
+                }
+            }
+            _ => false,
+        }
     })
 }
 
@@ -1109,11 +1141,11 @@ pub struct DownloadSpec {
     pub expected_size: Option<u64>,
 }
 
-/// Download a set of files into `install_dir`, verifying each one's integrity.
+/// Download a set of files into an isolated staging directory, verify every
+/// file's integrity, and atomically promote into `install_dir`.
 ///
-/// If any file fails after earlier files were already placed (renamed into
-/// place), the whole per-repo install dir is removed so no orphan files survive
-/// without a corresponding registry row.
+/// Any existing working `install_dir` is preserved if download or verification
+/// fails; partial staging files are always cleaned up.
 async fn download_artifact_files(
     client: &Client,
     install_dir: &Path,
@@ -1122,15 +1154,28 @@ async fn download_artifact_files(
     install_id: &str,
     cancel: &CancellationToken,
 ) -> Result<Vec<InstalledModelFile>> {
+    let parent = install_dir
+        .parent()
+        .ok_or_else(|| anyhow!("Invalid install directory: {}", install_dir.display()))?;
+    std::fs::create_dir_all(parent)
+        .map_err(|e| anyhow!("Failed to create {}: {}", parent.display(), e))?;
+
+    let staging_dir = parent.join(format!(".staging-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&staging_dir)
+        .map_err(|e| anyhow!("Failed to create staging dir {}: {}", staging_dir.display(), e))?;
+
     let mut artifact_files: Vec<InstalledModelFile> = Vec::new();
     for spec in files {
-        let rel = sanitize_install_rel(&spec.rel)
-            .ok_or_else(|| anyhow!("Unsafe file path '{}' in artifact", spec.rel))?;
-        let dest = install_dir.join(&rel);
-        // Defense in depth: the joined path must stay under the install dir.
-        if !dest.starts_with(install_dir) {
+        let Some(rel) = sanitize_install_rel(&spec.rel) else {
+            let _ = super::downloader::remove_dir_if_exists(&staging_dir);
+            return Err(anyhow!("Unsafe file path '{}' in artifact", spec.rel));
+        };
+        let dest = staging_dir.join(&rel);
+        // Defense in depth: the joined path must stay under the staging dir.
+        if !dest.starts_with(&staging_dir) {
+            let _ = super::downloader::remove_dir_if_exists(&staging_dir);
             return Err(anyhow!(
-                "Refusing to install '{}': path escapes the install directory.",
+                "Refusing to install '{}': path escapes the staging directory.",
                 spec.rel
             ));
         }
@@ -1147,18 +1192,44 @@ async fn download_artifact_files(
         )
         .await;
         if let Err(e) = result {
-            // Partial install: remove the whole per-repo dir so no orphan files
-            // linger without a registry row.
-            let _ = super::downloader::remove_dir_if_exists(install_dir);
+            let _ = super::downloader::remove_dir_if_exists(&staging_dir);
             return Err(e);
         }
-        let size = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+        let size = std::fs::symlink_metadata(&dest)
+            .ok()
+            .filter(|m| !m.file_type().is_symlink() && m.is_file())
+            .map(|m| m.len())
+            .unwrap_or(0);
         artifact_files.push(InstalledModelFile {
             path: rel,
             size,
             sha256: spec.expected_sha.clone(),
         });
     }
+
+    if !verify_on_disk_strict(staging_dir.to_string_lossy().as_ref(), &artifact_files) {
+        let _ = super::downloader::remove_dir_if_exists(&staging_dir);
+        return Err(anyhow!("Staged model artifacts failed whole-model verification."));
+    }
+
+    // Atomic promotion: preserve any existing working install_dir until promotion succeeds.
+    if install_dir.exists() {
+        let backup_dir = parent.join(format!(".backup-{}", uuid::Uuid::new_v4()));
+        std::fs::rename(install_dir, &backup_dir).map_err(|e| {
+            let _ = super::downloader::remove_dir_if_exists(&staging_dir);
+            anyhow!("Failed to stage backup of existing model: {}", e)
+        })?;
+        if let Err(e) = std::fs::rename(&staging_dir, install_dir) {
+            let _ = std::fs::rename(&backup_dir, install_dir);
+            let _ = super::downloader::remove_dir_if_exists(&staging_dir);
+            return Err(anyhow!("Failed to promote staged model: {}", e));
+        }
+        let _ = super::downloader::remove_dir_if_exists(&backup_dir);
+    } else if let Err(e) = std::fs::rename(&staging_dir, install_dir) {
+        let _ = super::downloader::remove_dir_if_exists(&staging_dir);
+        return Err(anyhow!("Failed to promote staged model: {}", e));
+    }
+
     Ok(artifact_files)
 }
 
@@ -1306,6 +1377,14 @@ pub async fn install(
     if let Err(e) = registry_insert(repo.pool(), &model).await {
         emit_install_finished(app, &install_failure_event(&progress_id, &e));
         return Err(e);
+    }
+
+    #[cfg(target_os = "ios")]
+    {
+        let _ = plethora_backup_exclusion::exclude_health_dir_from_backup_via_app(
+            app,
+            target.install_dir.to_string_lossy().to_string(),
+        );
     }
 
     // Terminal event keyed by the same id the progress events used, so both
@@ -1753,6 +1832,86 @@ mod tests {
             !install_dir.exists(),
             "no orphan files after failed multi-file install"
         );
+    }
+
+    #[tokio::test]
+    async fn failed_reinstall_preserves_existing_working_model() {
+        use crate::models::hf::test_support::TestServerBuilder;
+        use sha2::{Digest, Sha256};
+
+        let good_body = b"working model bytes".to_vec();
+        let good_sha = format!("{:x}", Sha256::digest(&good_body));
+        let good_len = good_body.len() as u64;
+        let server = TestServerBuilder::new(move |_| (200, good_body.clone()))
+            .spawn()
+            .await;
+
+        let dir = tempfile::tempdir().unwrap();
+        let install_dir = dir.path().join("models/whisper/owner_model");
+        std::fs::create_dir_all(&install_dir).unwrap();
+        std::fs::write(install_dir.join("model.bin"), b"existing-working").unwrap();
+
+        let cancel = CancellationToken::new();
+        let specs = vec![
+            DownloadSpec {
+                rel: "model.bin".to_string(),
+                url: server.url.clone(),
+                expected_sha: Some(good_sha),
+                expected_size: Some(good_len),
+            },
+            DownloadSpec {
+                rel: "tokens.txt".to_string(),
+                url: server.url.clone(),
+                expected_sha: Some("deadbeef".repeat(8)),
+                expected_size: Some(good_len),
+            },
+        ];
+
+        let err = download_artifact_files(
+            &reqwest::Client::new(),
+            &install_dir,
+            &specs,
+            None,
+            "test-reinstall",
+            &cancel,
+        )
+        .await
+        .expect_err("second file integrity fails");
+        server.stop();
+        assert!(err.to_string().contains("Integrity"), "{}", err);
+        assert_eq!(
+            std::fs::read(install_dir.join("model.bin")).unwrap(),
+            b"existing-working"
+        );
+    }
+
+    #[test]
+    fn verify_on_disk_rejects_symlinks_and_size_mismatch() {
+        let dir = tempfile::tempdir().unwrap();
+        let model_path = dir.path().join("model.bin");
+        std::fs::write(&model_path, b"12345").unwrap();
+        let files = vec![InstalledModelFile {
+            path: "model.bin".to_string(),
+            size: 5,
+            sha256: None,
+        }];
+        assert!(verify_on_disk_strict(dir.path().to_str().unwrap(), &files));
+
+        let wrong_size = vec![InstalledModelFile {
+            path: "model.bin".to_string(),
+            size: 6,
+            sha256: None,
+        }];
+        assert!(!verify_on_disk_strict(dir.path().to_str().unwrap(), &wrong_size));
+
+        #[cfg(unix)]
+        {
+            let link_dir = tempfile::tempdir().unwrap();
+            let link_path = link_dir.path().join("model.bin");
+            std::os::unix::fs::symlink(&model_path, &link_path).unwrap();
+            assert!(!verify_on_disk(link_dir.path().to_str().unwrap(), &files));
+            assert!(!verify_on_disk_strict(link_dir.path().to_str().unwrap(), &files));
+        }
     }
 
     // ── 5.10: duplicate install prevention ─────────────────────────────────

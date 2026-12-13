@@ -54,6 +54,8 @@ pub const PROGRESS_EVENT: &str = "hf://install-progress";
 pub const FINISHED_EVENT: &str = "hf://install-finished";
 
 pub const MAX_RETRIES: u32 = 3;
+/// Hard per-file download cap (16 GiB) so an unbounded stream cannot exhaust disk.
+pub const MAX_MODEL_FILE_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 
 /// Minimum interval (or ≥1% jump) between two progress events, so fast
 /// connections do not flood the webview with per-chunk IPC.
@@ -210,8 +212,21 @@ pub async fn download_file_with_sink<'a>(
             .map_err(|e| anyhow!("Failed to create {}: {}", parent.display(), e))?;
     }
     let part_path = dest.with_extension("part");
+    for candidate in [dest, &part_path] {
+        if let Ok(meta) = std::fs::symlink_metadata(candidate) {
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                return Err(anyhow!(
+                    "Refusing to write model artifact to non-regular path: {}",
+                    candidate.display()
+                ));
+            }
+        }
+    }
 
     let total_hint = expected_size;
+    let max_bytes = expected_size
+        .map(|s| s.min(MAX_MODEL_FILE_BYTES))
+        .unwrap_or(MAX_MODEL_FILE_BYTES);
     let mut last_error: Option<anyhow::Error> = None;
     let mut tracker = ProgressTracker::new(sink, install_id, file_label);
 
@@ -272,6 +287,17 @@ pub async fn download_file_with_sink<'a>(
             Some(len) => Some(len),
             None => total_hint,
         };
+        if let Some(t) = total {
+            if t > max_bytes {
+                let _ = std::fs::remove_file(&part_path);
+                return Err(anyhow!(
+                    "Download aborted: {} declared size {} exceeds limit {} bytes",
+                    file_label,
+                    t,
+                    max_bytes
+                ));
+            }
+        }
         tracker.set_total(total);
 
         let mut received: u64 = resume_from;
@@ -304,6 +330,17 @@ pub async fn download_file_with_sink<'a>(
             };
             match chunk {
                 Some(Ok(bytes)) => {
+                    let next_received = received.saturating_add(bytes.len() as u64);
+                    if next_received > max_bytes {
+                        drop(file);
+                        let _ = std::fs::remove_file(&part_path);
+                        return Err(anyhow!(
+                            "Download aborted: {} exceeded size limit ({} > {} bytes)",
+                            file_label,
+                            next_received,
+                            max_bytes
+                        ));
+                    }
                     if let Err(e) = file.write_all(&bytes).await {
                         drop(file);
                         let _ = std::fs::remove_file(&part_path);
@@ -313,7 +350,7 @@ pub async fn download_file_with_sink<'a>(
                             e
                         ));
                     }
-                    received += bytes.len() as u64;
+                    received = next_received;
                     tracker.record(received);
                 }
                 Some(Err(e)) => {
@@ -338,6 +375,18 @@ pub async fn download_file_with_sink<'a>(
 
         file.flush().await?;
         drop(file);
+
+        if let Some(expected) = expected_size {
+            if received != expected {
+                let _ = std::fs::remove_file(&part_path);
+                return Err(anyhow!(
+                    "Size check failed for {}: expected {} bytes, got {}",
+                    file_label,
+                    expected,
+                    received
+                ));
+            }
+        }
 
         // Integrity verification — fail closed. Hash the assembled file (not a
         // per-attempt stream hasher) so downloads completed across resumed
@@ -458,7 +507,7 @@ mod tests {
             &server.url,
             &dest,
             Some(&expected_sha),
-            Some(18),
+            Some(17),
             sink,
             "test-install",
             "model.bin",
@@ -936,5 +985,60 @@ mod tests {
         server.stop();
 
         assert_eq!(std::fs::read(&dest).unwrap(), b"small-body");
+    }
+
+    #[tokio::test]
+    async fn size_overflow_aborts_and_cleans_part() {
+        let body = vec![b'x'; 256];
+        let server = TestServerBuilder::new(move |_| (200, body.clone()))
+            .spawn()
+            .await;
+        let dir = tempdir().unwrap();
+        let dest = dir.path().join("model.bin");
+        let (sink, _events) = recording_sink();
+        let err = download_file_with_sink(
+            &Client::new(),
+            &server.url,
+            &dest,
+            None,
+            Some(64),
+            sink,
+            "test-overflow",
+            "model.bin",
+            None,
+        )
+        .await
+        .expect_err("oversized stream must abort");
+        server.stop();
+        assert!(err.to_string().contains("exceed"), "{}", err);
+        assert!(!dest.exists());
+        assert!(!part_path(&dest).exists());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn symlink_destination_is_rejected() {
+        let dir = tempdir().unwrap();
+        let target = dir.path().join("outside.txt");
+        std::fs::write(&target, b"keep").unwrap();
+        let dest = dir.path().join("model.bin");
+        std::os::unix::fs::symlink(&target, &dest).unwrap();
+
+        let (sink, _events) = recording_sink();
+        let err = download_file_with_sink(
+            &Client::new(),
+            "http://127.0.0.1:9/never",
+            &dest,
+            None,
+            Some(4),
+            sink,
+            "test-symlink",
+            "model.bin",
+            None,
+        )
+        .await
+        .expect_err("symlink dest must be rejected");
+        assert!(err.to_string().contains("non-regular"), "{}", err);
+        assert_eq!(std::fs::read(&target).unwrap(), b"keep");
     }
 }
