@@ -106,3 +106,65 @@ for (const { name, paint } of [
     await expect(inline).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   });
 }
+
+for (const touch of [false, true]) {
+  test.describe(touch ? 'touch diagram preview' : 'desktop diagram preview', () => {
+    test.use({ hasTouch: touch });
+    test('centers, zooms, and dismisses only outside the preview', async ({ page, context }) => {
+      const viewport = touch ? { width: 360, height: 520 } : { width: 1366, height: 768 };
+      await page.setViewportSize(viewport);
+      await page.goto('/src/visual/fixtures/document-qa.html');
+      await expect.poll(() => page.evaluate(() => Boolean(window.qaHarness))).toBe(true);
+      await page.evaluate((svg) => window.qaHarness.replayDiagramAnswer({
+        question: 'Explain the diagram',
+        answer: 'Here is the diagram.\n\n```plethora-svg\n' + svg + '\n```',
+      }), simpleSvg);
+      const expand = page.getByRole('button', { name: 'Expand', exact: true });
+      const dialog = page.getByRole('dialog');
+      await expand.click();
+      await expect(dialog).toBeVisible();
+      const bounds = (await dialog.boundingBox())!;
+      expect(Math.abs(bounds.x + bounds.width / 2 - viewport.width / 2)).toBeLessThan(2);
+      expect(Math.abs(bounds.y + bounds.height / 2 - viewport.height / 2)).toBeLessThan(2);
+      expect(bounds.y).toBeGreaterThan(0);
+
+      const canvas = dialog.locator('.uv-dialog-canvas');
+      const box = (await canvas.boundingBox())!;
+      const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      const scale = () => canvas.locator('.uv-dialog-figure').evaluate((figure) => {
+        return new DOMMatrix(getComputedStyle(figure).transform).a;
+      });
+
+      if (touch) {
+        const client = await context.newCDPSession(page);
+        const fingers = (spread: number) => [
+          { id: 1, x: center.x - spread, y: center.y },
+          { id: 2, x: center.x + spread, y: center.y },
+        ];
+        await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: fingers(36) });
+        await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: fingers(65) });
+        await expect.poll(scale).toBeGreaterThan(1.4);
+        await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: fingers(30) });
+        await expect.poll(scale).toBeLessThan(1);
+        await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      } else {
+        await page.mouse.move(center.x, center.y);
+        await page.mouse.wheel(0, -120);
+        await expect.poll(scale).toBeGreaterThan(1.2);
+        await page.mouse.wheel(0, 240);
+        await expect.poll(scale).toBeLessThan(1.2);
+      }
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole('button', { name: 'Reset' }).click();
+      await expect.poll(scale).toBe(1);
+      await page.mouse.click(center.x, center.y);
+      await expect(dialog).toBeVisible();
+      if (touch) await page.touchscreen.tap(3, 3);
+      else await page.mouse.click(3, 3);
+      await expect(dialog).toBeHidden();
+      await expand.click();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+    });
+  });
+}
