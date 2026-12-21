@@ -206,16 +206,15 @@ async fn load_document_source_for_trail(
             });
         }
         "pdf" => {
-            let disk_pages = if !file_path.trim().is_empty()
-                && std::path::Path::new(&file_path).exists()
-            {
-                crate::processor::pdf::extract_pdf_pages_text(&file_path)
-                    .await
-                    .ok()
-                    .filter(|p| !p.is_empty())
-            } else {
-                None
-            };
+            let disk_pages =
+                if !file_path.trim().is_empty() && std::path::Path::new(&file_path).exists() {
+                    crate::processor::pdf::extract_pdf_pages_text(&file_path)
+                        .await
+                        .ok()
+                        .filter(|p| !p.is_empty())
+                } else {
+                    None
+                };
 
             if let Some(pages) = disk_pages {
                 total_len = pages.iter().map(|p| p.len()).sum();
@@ -252,16 +251,15 @@ async fn load_document_source_for_trail(
             }
         }
         "epub" => {
-            let disk_spines = if !file_path.trim().is_empty()
-                && std::path::Path::new(&file_path).exists()
-            {
-                crate::processor::epub::extract_epub_spines(&file_path)
-                    .await
-                    .ok()
-                    .filter(|s| !s.is_empty())
-            } else {
-                None
-            };
+            let disk_spines =
+                if !file_path.trim().is_empty() && std::path::Path::new(&file_path).exists() {
+                    crate::processor::epub::extract_epub_spines(&file_path)
+                        .await
+                        .ok()
+                        .filter(|s| !s.is_empty())
+                } else {
+                    None
+                };
 
             if let Some(spines) = disk_spines {
                 let titled_spines: Vec<(u32, Option<String>, String)> = spines
@@ -589,14 +587,20 @@ pub async fn generate_study_trail_segments_core(
     // Collect scoped document IDs from source_scope or existing source_refs
     let mut doc_ids: HashSet<String> = HashSet::new();
     if let Some(scope) = &detail.version.source_scope {
-        if let Some(arr) = scope.pointer("/selected/documentIds").and_then(|v| v.as_array()) {
+        if let Some(arr) = scope
+            .pointer("/selected/documentIds")
+            .and_then(|v| v.as_array())
+        {
             for item in arr {
                 if let Some(id) = item.as_str() {
                     doc_ids.insert(id.to_string());
                 }
             }
         }
-        if let Some(arr) = scope.pointer("/selected/extractIds").and_then(|v| v.as_array()) {
+        if let Some(arr) = scope
+            .pointer("/selected/extractIds")
+            .and_then(|v| v.as_array())
+        {
             for item in arr {
                 if let Some(extract_id) = item.as_str() {
                     if let Ok(Some(doc_id)) = sqlx::query_scalar::<_, String>(
@@ -626,7 +630,9 @@ pub async fn generate_study_trail_segments_core(
     let mut sources = Vec::new();
     let mut any_local_only = false;
     for doc_id in doc_ids {
-        if let Some((src, local_only)) = load_document_source_for_trail(repo.pool(), &doc_id).await? {
+        if let Some((src, local_only)) =
+            load_document_source_for_trail(repo.pool(), &doc_id).await?
+        {
             if local_only {
                 any_local_only = true;
             }
@@ -634,15 +640,14 @@ pub async fn generate_study_trail_segments_core(
         }
     }
 
-    let safe_backend = if any_local_only
-        && matches!(embedding_backend.kind(), EmbeddingBackendKind::Cloud)
-    {
-        EmbeddingBackend::OnDevice {
-            model: ON_DEVICE_MODEL,
-        }
-    } else {
-        embedding_backend.clone()
-    };
+    let safe_backend =
+        if any_local_only && matches!(embedding_backend.kind(), EmbeddingBackendKind::Cloud) {
+            EmbeddingBackend::OnDevice {
+                model: ON_DEVICE_MODEL,
+            }
+        } else {
+            embedding_backend.clone()
+        };
 
     let eligible_doc_ids: Vec<String> = sources
         .iter()
@@ -704,26 +709,26 @@ pub async fn generate_study_trail_segments_core(
         }
     }
 
-    let retrieval_responses: Vec<Option<RetrievalResponse>> =
-        if eligible_doc_ids.is_empty() || tasks.is_empty() {
-            vec![None; tasks.len()]
-        } else {
-            let filters = RetrievalFilters {
-                document_ids: Some(eligible_doc_ids.clone()),
-                source_types: Some(vec![
-                    "document".to_string(),
-                    "transcript".to_string(),
-                    "session".to_string(),
-                ]),
-            };
-            let queries: Vec<String> = tasks.iter().map(|t| t.search_query.clone()).collect();
-            match semantic_retrieval::retrieve_batch(repo, &safe_backend, &queries, 24, &filters)
-                .await
-            {
-                Ok(resps) if resps.len() == tasks.len() => resps.into_iter().map(Some).collect(),
-                _ => vec![None; tasks.len()],
-            }
+    let retrieval_responses: Vec<Option<RetrievalResponse>> = if eligible_doc_ids.is_empty()
+        || tasks.is_empty()
+    {
+        vec![None; tasks.len()]
+    } else {
+        let filters = RetrievalFilters {
+            document_ids: Some(eligible_doc_ids.clone()),
+            source_types: Some(vec![
+                "document".to_string(),
+                "transcript".to_string(),
+                "session".to_string(),
+            ]),
         };
+        let queries: Vec<String> = tasks.iter().map(|t| t.search_query.clone()).collect();
+        match semantic_retrieval::retrieve_batch(repo, &safe_backend, &queries, 24, &filters).await
+        {
+            Ok(resps) if resps.len() == tasks.len() => resps.into_iter().map(Some).collect(),
+            _ => vec![None; tasks.len()],
+        }
+    };
 
     let has_any_retrieval_hits = retrieval_responses
         .iter()
@@ -881,7 +886,11 @@ pub async fn submit_formative_check(
     let now_iso = Utc::now().to_rfc3339();
     let trail_repo = StudyTrailRepository::new(repo.pool().clone());
     let overview = trail_repo
-        .get_overview(&input.plan_id, &input.version_id, AssessmentEligibilityPolicy::default())
+        .get_overview(
+            &input.plan_id,
+            &input.version_id,
+            AssessmentEligibilityPolicy::default(),
+        )
         .await?;
 
     let item = overview
@@ -898,24 +907,31 @@ pub async fn submit_formative_check(
             .clone()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| format!("fcr:{}:{}", input.trail_item_id, qid));
-        let graded = crate::database::study_mode_repository::StudyModeRepository::submit_formative_answer(
-            repo.pool(),
-            crate::models::study_mode::SubmitStudyFormativeAnswerInput {
-                submission_key: sub_key,
-                question_id: qid.clone(),
-                session_id: None,
-                selected_index: input.selected_index,
-                learner_response: Some(input.learner_response.clone()),
-                ai_rubric_score: None,
-                ai_feedback: None,
-                ai_misconception: None,
-                confidence: None,
-                used_hint: None,
-                record_evidence: Some(false),
-            },
-        )
-        .await
-        .map_err(|e| StudyCommandError::new(crate::models::study_source::StudyErrorCode::StorageFailed, e.to_string(), false))?;
+        let graded =
+            crate::database::study_mode_repository::StudyModeRepository::submit_formative_answer(
+                repo.pool(),
+                crate::models::study_mode::SubmitStudyFormativeAnswerInput {
+                    submission_key: sub_key,
+                    question_id: qid.clone(),
+                    session_id: None,
+                    selected_index: input.selected_index,
+                    learner_response: Some(input.learner_response.clone()),
+                    ai_rubric_score: None,
+                    ai_feedback: None,
+                    ai_misconception: None,
+                    confidence: None,
+                    used_hint: None,
+                    record_evidence: Some(false),
+                },
+            )
+            .await
+            .map_err(|e| {
+                StudyCommandError::new(
+                    crate::models::study_source::StudyErrorCode::StorageFailed,
+                    e.to_string(),
+                    false,
+                )
+            })?;
         let out = match graded.outcome.as_str() {
             "understood" => FormativeCheckOutcome::Understood,
             "partial" => FormativeCheckOutcome::Partial,
@@ -1035,7 +1051,10 @@ fn parse_formative_mc_json(raw: &str) -> Option<FormativeMultipleChoiceQuestion>
     if options.len() != 4 || options.iter().any(|o| o.is_empty()) {
         return None;
     }
-    let correct_index = v.get("correctIndex").or_else(|| v.get("correct_index"))?.as_u64()? as usize;
+    let correct_index = v
+        .get("correctIndex")
+        .or_else(|| v.get("correct_index"))?
+        .as_u64()? as usize;
     if correct_index >= 4 {
         return None;
     }
@@ -1097,8 +1116,11 @@ fn build_deterministic_formative_mc(
         FormativePromptFormat::IdentifyMisconception => {
             format!("Which statement avoids a common misconception about {node_title}?")
         }
-        FormativePromptFormat::ExplainOwnWords | FormativePromptFormat::SourceGroundedShortAnswer => {
-            format!("Based on \"{section_label}\", which statement best captures: {objective_text}?")
+        FormativePromptFormat::ExplainOwnWords
+        | FormativePromptFormat::SourceGroundedShortAnswer => {
+            format!(
+                "Based on \"{section_label}\", which statement best captures: {objective_text}?"
+            )
         }
     };
 
@@ -1120,7 +1142,9 @@ fn build_deterministic_formative_mc(
         ),
     ];
 
-    let hash: usize = seed_key.bytes().fold(0usize, |acc, b| acc.wrapping_mul(31).wrapping_add(b as usize));
+    let hash: usize = seed_key.bytes().fold(0usize, |acc, b| {
+        acc.wrapping_mul(31).wrapping_add(b as usize)
+    });
     let correct_index = hash % 4;
     let mut options = Vec::with_capacity(4);
     let mut d_idx = 0;
@@ -1153,7 +1177,11 @@ pub async fn generate_formative_multiple_choice(
 ) -> Result<FormativeMultipleChoiceQuestion, StudyCommandError> {
     let trail_repo = StudyTrailRepository::new(repo.pool().clone());
     let overview = trail_repo
-        .get_overview(&input.plan_id, &input.version_id, AssessmentEligibilityPolicy::default())
+        .get_overview(
+            &input.plan_id,
+            &input.version_id,
+            AssessmentEligibilityPolicy::default(),
+        )
         .await?;
     let plan_detail = StudyPlanRepository::new(repo.pool().clone())
         .get_study_plan(&input.plan_id, Some(&input.version_id))
@@ -1164,11 +1192,12 @@ pub async fn generate_formative_multiple_choice(
         .nodes
         .iter()
         .find(|n| n.node_id == input.node_id);
-    let node_title = node
-        .map(|n| n.title.as_str())
-        .unwrap_or("Current Concept");
+    let node_title = node.map(|n| n.title.as_str()).unwrap_or("Current Concept");
     let objective_text = node
-        .and_then(|n| n.learning_objectives.get(input.objective_index.max(0) as usize))
+        .and_then(|n| {
+            n.learning_objectives
+                .get(input.objective_index.max(0) as usize)
+        })
         .map(String::as_str)
         .unwrap_or(node_title);
 
@@ -1230,15 +1259,29 @@ pub async fn generate_formative_multiple_choice(
                 ) {
                     if provider.is_available() {
                         let passage_context = segment
-                            .map(|s| format!("Section: {}\nExcerpt: {}", s.title, s.excerpt_preview))
+                            .map(|s| {
+                                format!("Section: {}\nExcerpt: {}", s.title, s.excerpt_preview)
+                            })
                             .unwrap_or_else(|| format!("Topic: {}", node_title));
                         let focus_hint = match input.prompt_format {
-                            FormativePromptFormat::ExplainOwnWords => "core definition and main idea",
-                            FormativePromptFormat::ApplyExample => "applying the concept to a concrete example",
-                            FormativePromptFormat::DistinguishConcepts => "distinguishing this concept from a related idea",
-                            FormativePromptFormat::ArgumentFromPremises => "how the conclusion follows from the passage's reasoning",
-                            FormativePromptFormat::IdentifyMisconception => "spotting a common misconception",
-                            FormativePromptFormat::SourceGroundedShortAnswer => "key reasoning from the passage",
+                            FormativePromptFormat::ExplainOwnWords => {
+                                "core definition and main idea"
+                            }
+                            FormativePromptFormat::ApplyExample => {
+                                "applying the concept to a concrete example"
+                            }
+                            FormativePromptFormat::DistinguishConcepts => {
+                                "distinguishing this concept from a related idea"
+                            }
+                            FormativePromptFormat::ArgumentFromPremises => {
+                                "how the conclusion follows from the passage's reasoning"
+                            }
+                            FormativePromptFormat::IdentifyMisconception => {
+                                "spotting a common misconception"
+                            }
+                            FormativePromptFormat::SourceGroundedShortAnswer => {
+                                "key reasoning from the passage"
+                            }
                         };
 
                         let system_prompt = "You create concise, fair, single-question multiple-choice comprehension checks grounded in a reading passage. Respond ONLY with valid JSON: {\"question\": string, \"options\": [string, string, string, string], \"correctIndex\": number (0-3), \"explanation\": string (1 concise sentence)}.";
@@ -1267,31 +1310,32 @@ pub async fn generate_formative_multiple_choice(
         }
     }
 
-    if let Ok(persisted) = crate::database::study_mode_repository::StudyModeRepository::create_formative_question(
-        repo.pool(),
-        crate::models::study_mode::CreateStudyFormativeQuestionInput {
-            id: None,
-            scope_key: format!("trail:{}", input.trail_item_id),
-            session_id: None,
-            segment_id: segment.map(|s| s.id.clone()),
-            concept_ids: vec![input.node_id.clone()],
-            objective_ids: vec![format!("{}:{}", input.node_id, input.objective_index)],
-            question_kind: "multiple_choice".to_string(),
-            prompt: selected_question.question.clone(),
-            options: Some(selected_question.options.clone()),
-            answer_key: serde_json::json!({
-                "correctIndex": selected_question.correct_index,
-                "explanation": selected_question.explanation,
-            }),
-            rubric: None,
-            difficulty: Some(2),
-            question_fingerprint: format!("trail:{}:{}", input.trail_item_id, seed_key),
-            source_refs: vec![],
-            knowledge_authority: "source-only".to_string(),
-            provenance: serde_json::json!({ "sourceMode": selected_question.source_mode }),
-        },
-    )
-    .await
+    if let Ok(persisted) =
+        crate::database::study_mode_repository::StudyModeRepository::create_formative_question(
+            repo.pool(),
+            crate::models::study_mode::CreateStudyFormativeQuestionInput {
+                id: None,
+                scope_key: format!("trail:{}", input.trail_item_id),
+                session_id: None,
+                segment_id: segment.map(|s| s.id.clone()),
+                concept_ids: vec![input.node_id.clone()],
+                objective_ids: vec![format!("{}:{}", input.node_id, input.objective_index)],
+                question_kind: "multiple_choice".to_string(),
+                prompt: selected_question.question.clone(),
+                options: Some(selected_question.options.clone()),
+                answer_key: serde_json::json!({
+                    "correctIndex": selected_question.correct_index,
+                    "explanation": selected_question.explanation,
+                }),
+                rubric: None,
+                difficulty: Some(2),
+                question_fingerprint: format!("trail:{}:{}", input.trail_item_id, seed_key),
+                source_refs: vec![],
+                knowledge_authority: "source-only".to_string(),
+                provenance: serde_json::json!({ "sourceMode": selected_question.source_mode }),
+            },
+        )
+        .await
     {
         selected_question.question_id = Some(persisted.id);
     }
@@ -1344,7 +1388,11 @@ pub async fn get_remediation_trail_items(
         .await?;
     let trail_repo = StudyTrailRepository::new(repo.pool().clone());
     let overview = trail_repo
-        .get_overview(&plan_id, &version_id, AssessmentEligibilityPolicy::default())
+        .get_overview(
+            &plan_id,
+            &version_id,
+            AssessmentEligibilityPolicy::default(),
+        )
         .await?;
     let plan_detail = StudyPlanRepository::new(repo.pool().clone())
         .get_study_plan(&plan_id, Some(&version_id))
@@ -1379,7 +1427,12 @@ pub async fn get_remediation_trail_items(
             .objective_links
             .iter()
             .find(|l| l.node_id == target_node && l.is_primary)
-            .or_else(|| overview.objective_links.iter().find(|l| l.node_id == target_node));
+            .or_else(|| {
+                overview
+                    .objective_links
+                    .iter()
+                    .find(|l| l.node_id == target_node)
+            });
 
         let Some(link) = target_link else {
             continue;

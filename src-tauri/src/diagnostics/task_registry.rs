@@ -88,7 +88,13 @@ impl BackgroundTaskRegistry {
         task_id
     }
 
-    pub fn set_state(&self, task_id: &str, state: TaskState, progress: Option<f32>, failure: Option<String>) {
+    pub fn set_state(
+        &self,
+        task_id: &str,
+        state: TaskState,
+        progress: Option<f32>,
+        failure: Option<String>,
+    ) {
         let mut finished: Option<BackgroundTaskRecord> = None;
         if let Ok(mut guard) = self.active.lock() {
             if let Some(entry) = guard.get_mut(task_id) {
@@ -169,7 +175,11 @@ pub struct TaskGuard {
 }
 
 impl TaskGuard {
-    pub fn new(registry: Arc<BackgroundTaskRegistry>, task_type: &str, correlation_id: Option<String>) -> Self {
+    pub fn new(
+        registry: Arc<BackgroundTaskRegistry>,
+        task_type: &str,
+        correlation_id: Option<String>,
+    ) -> Self {
         let task_id = registry.register_queued(task_type, correlation_id);
         registry.set_state(&task_id, TaskState::Running, None, None);
         Self {
@@ -185,7 +195,8 @@ impl TaskGuard {
 
     pub fn finish(mut self, state: TaskState, failure: Option<String>) {
         self.completed = true;
-        self.registry.set_state(&self.task_id, state, Some(1.0), failure);
+        self.registry
+            .set_state(&self.task_id, state, Some(1.0), failure);
     }
 }
 

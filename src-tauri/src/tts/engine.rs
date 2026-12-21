@@ -15,7 +15,10 @@
 //! previous one by cancelling its flag first.
 
 use super::sherpa_ffi;
-use super::sherpa_ffi::{build_supertonic_config, SherpaCApi, SherpaOnnxGenerationConfig, EMPTY_C};
+use super::sherpa_ffi::{
+    build_kokoro_config, build_supertonic_config, ConfigStrings, SherpaCApi,
+    SherpaOnnxGenerationConfig, EMPTY_C,
+};
 use crate::models::hf::adapters::{RunContract, SherpaTtsFamily};
 use std::ffi::{c_char, c_float, c_void, CString};
 use std::os::raw::c_int as c_int32_t;
@@ -68,7 +71,7 @@ struct WorkerState {
     tts: *mut c_void,
     loaded: Option<LoadedModelInfo>,
     /// The config's owned C strings must outlive the engine handle.
-    _config_strings: Option<sherpa_ffi::SupertonicConfigStrings>,
+    _config_strings: Option<ConfigStrings>,
 }
 
 impl WorkerState {
@@ -312,7 +315,25 @@ fn load_model(
     })?;
     let api = SherpaCApi::load(&lib_path)?;
 
-    let (strings, config) = build_supertonic_config(model_dir, contract)?;
+    let family = contract
+        .effective_tts_family()
+        .ok_or_else(|| format!("contract for {model_id} is not a sherpa-onnx TTS contract"))?;
+    let (strings, config) = match family {
+        SherpaTtsFamily::Supertonic => {
+            let (s, c) = build_supertonic_config(model_dir, contract)?;
+            (ConfigStrings::Supertonic(s), c)
+        }
+        SherpaTtsFamily::Kokoro => {
+            let (s, c) = build_kokoro_config(model_dir, contract)?;
+            (ConfigStrings::Kokoro(s), c)
+        }
+        other => {
+            return Err(format!(
+                "sherpa-onnx TTS family '{}' is not yet runnable by the desktop engine",
+                other.label()
+            ));
+        }
+    };
 
     // Destroy any previously loaded engine before creating a new one.
     state.destroy_engine();
@@ -321,8 +342,8 @@ fn load_model(
     let tts = unsafe { (api.create)(&config) };
     if tts.is_null() {
         return Err(format!(
-            "sherpa-onnx rejected the Supertonic configuration for {model_id} (see logs; \
-             verify all seven pipeline files are present)"
+            "sherpa-onnx rejected the {} configuration for {model_id} (see logs; verify required model files are present)",
+            family.label()
         ));
     }
     let sr = unsafe { (api.sample_rate)(tts) };
@@ -337,9 +358,7 @@ fn load_model(
     state._config_strings = Some(strings);
     let info = LoadedModelInfo {
         model_id: model_id.to_string(),
-        family: contract
-            .effective_tts_family()
-            .unwrap_or(SherpaTtsFamily::Supertonic),
+        family,
         sample_rate: sr as u32,
         num_speakers: speakers.max(0) as u32,
     };

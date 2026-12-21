@@ -1,5 +1,5 @@
-import { stepMemoryState } from "./schedule";
-import type { Fsrs7MemoryState, Fsrs7Parameters, Fsrs7ReviewLogEntry } from "./types";
+import { stepMemoryState } from "./schedule.js";
+import type { Fsrs7MemoryState, Fsrs7Parameters, Fsrs7ReviewLogEntry } from "./types.js";
 
 export function replayHistory(
   w: Fsrs7Parameters,

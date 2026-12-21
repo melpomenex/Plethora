@@ -54,7 +54,11 @@ pub struct ReadingLibraryUpgradeRange {
 pub async fn reading_library_upgrade_available(
     repo: State<'_, Repository>,
 ) -> Result<Option<ReadingLibraryUpgradeRange>> {
-    if !cfg!(any(target_os = "linux", target_os = "macos")) {
+    if !local_upgrade_supported() {
+        return Ok(None);
+    }
+    let mut conn = repo.pool().acquire().await?;
+    if !reading_legacy_source::local_reading_upgrade_eligible(&mut conn).await? {
         return Ok(None);
     }
     let bounds: Option<(Option<i64>, Option<i64>)> = sqlx::query_as(
@@ -62,19 +66,23 @@ pub async fn reading_library_upgrade_available(
          FROM documents
          HAVING count(*) > 0 AND NOT EXISTS(SELECT 1 FROM reading_owners)",
     )
-    .fetch_optional(repo.pool())
+    .fetch_optional(&mut *conn)
     .await?;
     Ok(bounds.map(|(earliest, latest)| ReadingLibraryUpgradeRange { earliest, latest }))
 }
 
-/// Explicit desktop action only; startup and queue reads never migrate a library.
+fn local_upgrade_supported() -> bool {
+    cfg!(any(target_os = "linux", target_os = "macos", target_os = "android"))
+}
+
+/// Explicit local action only; startup and queue reads never migrate a library.
 #[tauri::command]
 pub async fn upgrade_reading_library_on_device(
     now: i64,
     zone: Zone,
     repo: State<'_, Repository>,
 ) -> Result<usize> {
-    if !cfg!(any(target_os = "linux", target_os = "macos")) {
+    if !local_upgrade_supported() {
         return Err(PlethoraError::InvalidInput(
             "Reading upgrade is not available on this platform".into(),
         ));

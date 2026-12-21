@@ -331,6 +331,14 @@ describe("the second ranking pass", () => {
     expect(args.knobs.srsDecayWeight).toBe(0.4);
   });
 
+  it("sends the separate document-context grant only when explicitly enabled", async () => {
+    invokeCommand.mockResolvedValue(snapshotFor(["a"], defaultDaqeKnobs()));
+    await rankQueueWithDecision(defaultDaqeKnobs(), decision);
+    await rankQueueWithDecision(defaultDaqeKnobs(), decision, null, null, undefined, "adaptive", true);
+    expect(invokeCommand.mock.calls[0][1]).not.toHaveProperty("allowDocumentContext");
+    expect(invokeCommand.mock.calls[1][1]).toHaveProperty("allowDocumentContext", true);
+  });
+
   it("never carries a credential, because settings hold only that one exists", async () => {
     invokeCommand.mockResolvedValue(snapshotFor(["a"], defaultDaqeKnobs()));
     await rankQueueWithDecision(defaultDaqeKnobs(), decision);

@@ -259,7 +259,7 @@ export function FocusTimerWidget() {
             {timer.state === "running" ? (
               <>
                 <Pause className="h-3.5 w-3.5" weight="fill" aria-hidden="true" />
-                Pause
+                Pause timer
               </>
             ) : (
               <>

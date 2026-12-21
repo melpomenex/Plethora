@@ -61,6 +61,11 @@ export function actionAppliesTo(
   return def.appliesTo.includes(itemType);
 }
 
+/** The reader owns schedule mutations for documents upgraded to continuation. */
+export function actionAppliesToItem(action: ScheduleActionType, item: ScheduleDayItem): boolean {
+  return (!item.readingContinuation || action === "open") && actionAppliesTo(action, item.itemType);
+}
+
 /** Whether an action is disabled under the current context. */
 export function actionDisabled(
   action: ScheduleActionType,
@@ -79,7 +84,7 @@ export async function runScheduleAction(
   item: ScheduleDayItem,
   callbacks: ScheduleActionCallbacks,
 ): Promise<boolean> {
-  if (!actionAppliesTo(action, item.itemType)) return false;
+  if (!actionAppliesToItem(action, item)) return false;
   switch (action) {
     case "open":
       callbacks.onOpen?.(item);
@@ -110,7 +115,7 @@ export function runPostpone(
   days: PostponeDays,
   callbacks: ScheduleActionCallbacks,
 ): Promise<boolean> {
-  if (!actionAppliesTo("postpone", item.itemType)) return Promise.resolve(false);
+  if (!actionAppliesToItem("postpone", item)) return Promise.resolve(false);
   callbacks.onPostpone?.(item.id, days, item.itemType);
   return Promise.resolve(true);
 }

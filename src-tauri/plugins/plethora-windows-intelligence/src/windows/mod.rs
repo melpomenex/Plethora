@@ -1,13 +1,15 @@
 //! Windows desktop probes and command dispatch.
 
-use crate::{Error, FeatureState, WindowsIntelligenceSnapshot, PACKAGE_IDENTITY_MISSING, UNSUPPORTED_OS};
 use crate::winrt;
+use crate::{
+    Error, FeatureState, WindowsIntelligenceSnapshot, PACKAGE_IDENTITY_MISSING, UNSUPPORTED_OS,
+};
 
-mod sparse_package;
 mod ocr;
+mod sparse_package;
 
-pub use sparse_package::{current_package_identity, try_register_sparse_package};
 pub use ocr::{recognize, MAX_IMAGE_BYTES};
+pub use sparse_package::{current_package_identity, try_register_sparse_package};
 
 /// Windows 11 24H2 (build 26100) minimum for stable Windows AI APIs.
 pub const MIN_WIN11_AI_BUILD: u32 = 26100;

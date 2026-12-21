@@ -688,7 +688,7 @@ export const SessionOverview: React.FC<SessionOverviewProps> = ({
                         className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline"
                       >
                         <Play className="w-3 h-3" />
-                        Play
+                        Play excerpt
                       </button>
                     )}
                     <button

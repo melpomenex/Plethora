@@ -86,7 +86,8 @@ impl IncidentStore {
                 }
             }
             let _ = write_atomic_json(
-                &self.incidents_dir
+                &self
+                    .incidents_dir
                     .join(format!("{}.json", incident.incident_id)),
                 &incident,
             );

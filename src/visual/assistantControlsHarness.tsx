@@ -1,3 +1,7 @@
+import { Modal } from "../components/common/Modal";
+import { ReadingStopActions } from "../components/viewer/ReadingStopActions";
+import { readerCalendar } from "../lib/readingContinuation/hostCalendar";
+import { decide, initial } from "../lib/readingContinuation/model";
 /** Composed fixture: the real AssistantPanel, theme, and sheet focus owner. */
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -48,6 +52,9 @@ const context = {
   metadata: { title: "What this musician’s identity crisis teaches us about navigating change" },
 };
 const Reader = readerFixture ? (await import("../components/viewer/DocumentViewer")).DocumentViewer : null;
+const EmbeddedQueueReader = readerFixture && params.has("queue-epub")
+  ? (await import("../components/viewer/DocumentViewerWrapper")).DocumentViewer : null;
+if (EmbeddedQueueReader) Object.defineProperty(window, "__TAURI_OS_PLUGIN_INTERNALS__", { value: { platform: "linux" } });
 if (readerFixture) {
   const { useDocumentStore } = await import("../stores/documentStore");
   const readerDocument: Document = {
@@ -86,8 +93,23 @@ if (readerFixture) {
         if (entry.event === event) callbacks.get(entry.handler)?.({ event, id, payload });
       }
     };
+    const selectionVisualFixture = params.has("selection-visual-review");
+    const selectionPlan = params.has("selection-plan");
+    const visualRequests: Array<{ messages: unknown; model?: unknown; provider?: string; image?: unknown }> = [];
+    Reflect.set(window, "readerVisualRequests", visualRequests);
+    if (params.has("pdf-figure") && !params.has("figure-chatgpt-plan")) {
+      // Legacy keyed fixtures start with their cloud permission already granted.
+      // The plan fixture deliberately tests the real inline confirmation UI.
+      const { setCloudAiDisclosurePresenter } = await import("../lib/privacy/cloudAiDisclosure");
+      setCloudAiDisclosurePresenter(async () => true);
+    }
+    if (selectionVisualFixture) {
+      const { setCloudAiDisclosurePresenter } = await import("../lib/privacy/cloudAiDisclosure");
+      const { defaultCloudAiDisclosurePresenter } = await import("../lib/privacy/cloudAiDisclosureUi");
+      setCloudAiDisclosurePresenter(defaultCloudAiDisclosurePresenter);
+    }
     let localRequest: { id: string; complete: () => void } | null = null;
-    if (params.has("figure-local-stream")) {
+    if (params.has("figure-local-stream") || selectionVisualFixture) {
       Object.defineProperty(window, "__TAURI_EVENT_PLUGIN_INTERNALS__", {
         value: { unregisterListener: (_event: string, id: number) => figureEvents.delete(id) },
       });
@@ -111,7 +133,7 @@ if (readerFixture) {
           return callbackId;
         },
         invoke: async (command: string, input?: Record<string, unknown>) => {
-          if (params.has("figure-local-stream")) {
+          if (params.has("figure-local-stream") || selectionVisualFixture) {
             if (command === "plugin:event|listen") {
               figureEvents.set(++listenerId, { event: String(input?.event), handler: Number(input?.handler) });
               return listenerId;
@@ -131,6 +153,57 @@ if (readerFixture) {
               localRequest = null;
               return true;
             }
+          }
+          if ((selectionVisualFixture || params.has("pdf-figure")) && command === "llm_authorize_dispatch") return "fixture-dispatch-ticket";
+          if (params.has("figure-chatgpt-plan") && command === "chatgpt_plan_complete") {
+            window.dispatchEvent(new CustomEvent("fixture-figure-model", { detail: {
+              ...input, provider: "chatgpt-plan",
+            } }));
+            if (params.has("figure-plan-quota")) throw {
+              code: "plan_limit", status: 429, provider_code: "usage_limit_reached",
+              message: "A raw upstream message should not be displayed.",
+            };
+            return { text: JSON.stringify({ summary: "ChatGPT explained the selected crop.", callouts: [] }) };
+          }
+          if (selectionVisualFixture && selectionPlan && command === "chatgpt_plan_complete") {
+            const messages = input?.messages;
+            const review = !!input?.reviewImage;
+            visualRequests.push({ messages, model: input?.model, provider: "chatgpt-plan", image: input?.reviewImage });
+            const text = review
+              ? JSON.stringify({ verdict: "pass", answerAccurate: true, issues: [] })
+              : JSON.stringify(messages).includes("Highlighted text:")
+                ? 'The marker provides a schematic representation.\n\n```plethora-3d\n{"scene":{"title":"Marker","objects":[{"id":"ball","kind":"sphere"}]}}\n```'
+                : "Quorum explained by the selected plan.";
+            const emit = () => {
+              const events = input?.events as { onmessage: (text: string) => void };
+              if (input?.streamDeltas) events.onmessage(text);
+              return { text };
+            };
+            if (review) return new Promise(resolve => {
+              window.addEventListener("fixture-approve-diagram", () => resolve(emit()), { once: true });
+            });
+            return emit();
+          }
+          if (selectionVisualFixture && command === "llm_stream_chat") {
+            const messages = input?.messages;
+            visualRequests.push({ messages, provider: "api-key" });
+            const requestId = String(input?.requestId);
+            const review = JSON.stringify(messages).includes("independent scientific accuracy reviewer");
+            const out = review
+              ? JSON.stringify({ verdict: "pass", answerAccurate: true, issues: [] })
+              : 'The marker provides a schematic representation.\n\n```plethora-3d\n{"scene":{"title":"Marker","objects":[{"id":"ball","kind":"sphere"}]}}\n```';
+            const complete = () => {
+              sendFigureEvent("llm:stream:chunk", { requestId, content: out });
+              sendFigureEvent("llm:stream:done", { requestId, finishReason: "stop" });
+            };
+            if (review) return new Promise<void>(resolve => {
+              window.addEventListener("fixture-approve-diagram", () => {
+                complete();
+                resolve();
+              }, { once: true });
+            });
+            complete();
+            return;
           }
           if (command === "llm_chat" && params.has("pdf-figure") && JSON.stringify(input?.messages ?? []).includes("Explain this original PDF figure")) {
             window.dispatchEvent(new CustomEvent("fixture-figure-model", { detail: input }));
@@ -185,6 +258,10 @@ if (readerFixture) {
           if (pdf && command === "read_pdf_document_range") {
             return pdf.slice(Number(input?.offset), Number(input?.offset) + Number(input?.length)).buffer;
           }
+          if (command === "set_epub_menu_region") {
+            document.body.dataset.epubMenuRegion = JSON.stringify(input?.rect ?? null);
+            return;
+          }
           if (command === "get_epub_stream_url") return bookUrl;
           if (command === "get_document") {
             if (params.has("figure-freshly-excluded") && document.querySelector("dialog[open]")?.textContent?.includes("Explain PDF figure")) {
@@ -192,7 +269,7 @@ if (readerFixture) {
             }
             return readerDocument;
           }
-          if (command === "find_session_by_document_id" || command === "get_document_position") return null;
+          if (command === "find_session_by_document_id" || command === "get_document_position" || command === "get_reading_stop_context") return null;
           return [];
         },
       },
@@ -215,11 +292,40 @@ useSettingsStore.setState(({ settings }) => ({ settings: {
   ...settings,
   general: { ...settings.general, language: locale },
   features: { ...settings.features, aiAgent: true },
+  ...(params.has("selection-visual-review") ? { ai: {
+    ...settings.ai, strictLocalOnly: false, spatial: {
+      ...settings.ai.spatial, localOnly: false, enabled: true, hostedReview: true,
+      reviewMode: "strict", critic: JSON.stringify(["fixture", "gpt-4o"]),
+    },
+  } } : {}),
 } }));
 useLLMProvidersStore.setState({ providers: [{
   id: "fixture", provider: "openai", name: "OpenAI", model: "gpt-4o",
   apiKey: "fixture-never-submitted", enabled: true, temperature: 0.7, maxTokens: 1024,
 }] });
+if (params.has("selection-plan")) {
+  useLLMProvidersStore.setState(state => ({
+    defaultProviderId: "reader-plan",
+    defaultSubscription: "chatgpt-plan",
+    diagramSubscription: "chatgpt-plan",
+    diagramSubscriptionModel: "fixture-luna",
+    providers: [
+      ...state.providers.map(row => ({ ...row, enabled: false })),
+      { id: "reader-plan", provider: "chatgpt-plan", name: "ChatGPT", model: "fixture-luna",
+        diagramReviewModel: "fixture-luna", apiKey: "", enabled: true, temperature: 0.1, maxTokens: 4096 },
+    ],
+  }));
+}
+if (params.has("figure-chatgpt-plan")) {
+  useLLMProvidersStore.setState({
+    providers: [{
+      id: "figure-chatgpt", provider: "chatgpt-plan", name: "ChatGPT plan", model: "fixture-vision",
+      apiKey: "", enabled: true, temperature: 0.2, maxTokens: 3000,
+    }],
+    defaultProviderId: "figure-chatgpt",
+    defaultSubscription: "chatgpt-plan",
+  });
+}
 const openRouterFigureModel = params.get("figure-openrouter-model");
 if (openRouterFigureModel) {
   useLLMProvidersStore.setState({ providers: [{
@@ -254,6 +360,22 @@ declare global {
 }
 window.assistantControlsFixture = { openAgent: () => { requestLearningAgentMode(); }, back: () => requestOverlayBack() };
 
+function QueueReadingDock() {
+  const [state, setState] = useState(initial);
+  const calendar = readerCalendar();
+  const committed = useRef<unknown[]>([]);
+  return <div data-reading-controls-dock className="absolute inset-x-0 bottom-0 z-20 border-t bg-background">
+    <ReadingStopActions calendar={calendar} state={state} standardRevisitDays={7}
+      commit={async (requestId, action) => {
+        committed.current.push(action);
+        document.body.dataset.queueReadingCommits = JSON.stringify(committed.current);
+        const next = decide(state, action, calendar, [String(committed.current.length), "fixture", requestId]);
+        setState(next);
+        return { state: next, requestId };
+      }} undo={async requestId => ({ state, requestId })} onCommitted={() => {}} />
+  </div>;
+}
+
 function Harness() {
   const [open, setOpen] = useState(true);
   const [otherDocument, setOtherDocument] = useState(false);
@@ -273,6 +395,14 @@ function Harness() {
   const viewportHeight = "var(--harness-viewport-height, 100dvh)";
   const available = keyboard ? `calc(${viewportHeight} - 280px)` : viewportHeight;
   if (!open) return <p>Assistant closed</p>;
+  if (EmbeddedQueueReader) return <main className="fixed inset-0 flex">
+    <div className="relative min-w-0 flex-1">
+      <EmbeddedQueueReader documentId={context.documentId} openedFrom="queue" embedded
+        hideRatingOrbs readingStopSession={null} extractPostCreateBehavior="stay-in-reader" />
+      <QueueReadingDock />
+    </div>
+    <aside className="w-[300px] border-l"><AssistantPanel context={context} /></aside>
+  </main>;
   if (practiceFixture && Reader) return <div className="fixed inset-0">
     <Reader documentId={context.documentId} embedded />
   </div>;
@@ -311,4 +441,4 @@ function Harness() {
   </div>;
 }
 
-createRoot(document.getElementById("root")!).render(<ThemeProvider defaultTheme={theme}><Harness /></ThemeProvider>);
+createRoot(document.getElementById("root")!).render(<ThemeProvider defaultTheme={theme}><Harness /><Modal /></ThemeProvider>);

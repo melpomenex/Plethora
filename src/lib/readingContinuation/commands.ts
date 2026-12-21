@@ -1,9 +1,11 @@
-import { invokeCommand } from "../tauri";
+import { invokeCommand, isTauri } from "../tauri";
 import type { Calendar } from "./calendar";
 import type { LegacyMigrationReport } from "./legacySource";
 import type { Action, Key, Phase, State } from "./model";
 import type { OfferPreviewDetails } from "./offerPreview";
 import type { Command, ReaderContext, UndoableReadingReceipt } from "./storage";
+
+import { READING_LIBRARY_CHANGED } from "./events";
 
 export interface CommittedReadingResult {
   key: Key;
@@ -40,7 +42,13 @@ export async function getReadingStopContext(documentId: string): Promise<ReaderC
 export async function submitReadingStopCommand(
   input: Command
 ): Promise<CommittedReadingResult> {
-  return invokeCommand<CommittedReadingResult>("submit_reading_stop", { input });
+  const receipt = await invokeCommand<CommittedReadingResult>("submit_reading_stop", { input });
+  // The browser backend already broadcasts via its local storage transaction.
+  // Native reader tabs share a window with Schedule, even while it is hidden.
+  if (isTauri() && typeof window !== "undefined") {
+    window.dispatchEvent(new Event(READING_LIBRARY_CHANGED));
+  }
+  return receipt;
 }
 
 export async function previewReadingOffers(params: {

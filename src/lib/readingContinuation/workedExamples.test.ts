@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Calendar } from "./calendar";
 import { decide, initial, preview, type Offer } from "./model";
+import { Projection } from "./projection";
 import { PlaybackEvidenceReconciler } from "./playbackReconciler";
 
 const cal = new Calendar(Date.parse("2026-01-01T12:00:00Z"), {
@@ -72,6 +73,31 @@ describe("Design Section 6 worked decisions", () => {
     // Skip fallback: if all candidates are demoted, Fair/Priority fallback still offers one.
     const demotedOnly: Offer = { ...rowB, intent: skippedB.intent };
     expect(preview([demotedOnly], "P", cal.now + 86_400_000)).toEqual(["B"]);
+  });
+
+  it("reproduces the Handbook R, F, P, then R-fallback example", () => {
+    const make = (id: string, priority: number, clock: number): Offer => ({
+      ...initial(), id, priority, ticket: [String(clock), "same-device", String(clock)],
+      consumed: false, live: true, allowed: true, matches: true, repair: false,
+    });
+    const a = make("A", 20, 40);
+    a.intent.gate = { day: "2026-01-05", zone: "UTC", at: Date.parse("2026-01-05T00:00:00Z") };
+    a.intent.resume = ["12", "same-device", "12"];
+    const b = make("B", 10, 5);
+    b.intent.skip = Date.parse("2026-01-06T00:00:00Z");
+    b.intent.demoted = Date.parse("2026-01-12T00:00:00Z");
+    const e = make("E", 100, 1);
+    e.intent.gate = { day: "2026-01-08", zone: "UTC", at: Date.parse("2026-01-08T00:00:00Z") };
+    const rows = [a, b, make("C", 85, 30), make("D", 85, 20), e];
+    const now = Date.parse("2026-01-06T09:00:00Z");
+
+    expect(preview(rows, "R", now)).toEqual(["A", "B", "D", "C"]);
+    expect(new Projection(rows, now).previewWithLanes("R")).toEqual([
+      { id: "A", lane: "resume" },
+      { id: "B", lane: "fair" },
+      { id: "D", lane: "priority" },
+      { id: "C", lane: "priority" },
+    ]);
   });
 
   it("20 minutes at 1.5x covers at most 30 source minutes and replay does not double-count", () => {

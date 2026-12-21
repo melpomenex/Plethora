@@ -68,19 +68,116 @@ fn stable_id(parts: &[&str]) -> String {
 
 fn stop_words() -> HashSet<&'static str> {
     [
-        "the", "and", "for", "with", "that", "this", "from", "into", "about", "what", "how",
-        "why", "when", "where", "which", "their", "there", "these", "those", "understand",
-        "explain", "describe", "identify", "analyze", "compare", "contrast", "define", "learn",
-        "recognize", "evaluate", "apply", "between", "through", "using", "concept", "concepts",
-        "distinguish", "differentiate", "summarize", "connect", "characterize", "relate",
-        "defining", "features", "claim", "claims", "account", "role", "importance", "limits",
-        "framework", "according", "described", "presented", "source", "excerpt", "usage",
-        "meaning", "means", "rather", "instead", "common", "distinct", "primary", "major",
-        "examine", "illustrate", "demonstrate", "argue", "argues", "argument", "section",
-        "chapter", "author", "book", "text", "reader", "readers", "being", "having", "could",
-        "would", "should", "within", "without", "other", "more", "most", "some", "many",
-        "such", "both", "each", "only", "also", "than", "then", "them", "they", "have",
-        "were", "been", "does", "make", "makes", "made", "take", "takes", "shows", "show",
+        "the",
+        "and",
+        "for",
+        "with",
+        "that",
+        "this",
+        "from",
+        "into",
+        "about",
+        "what",
+        "how",
+        "why",
+        "when",
+        "where",
+        "which",
+        "their",
+        "there",
+        "these",
+        "those",
+        "understand",
+        "explain",
+        "describe",
+        "identify",
+        "analyze",
+        "compare",
+        "contrast",
+        "define",
+        "learn",
+        "recognize",
+        "evaluate",
+        "apply",
+        "between",
+        "through",
+        "using",
+        "concept",
+        "concepts",
+        "distinguish",
+        "differentiate",
+        "summarize",
+        "connect",
+        "characterize",
+        "relate",
+        "defining",
+        "features",
+        "claim",
+        "claims",
+        "account",
+        "role",
+        "importance",
+        "limits",
+        "framework",
+        "according",
+        "described",
+        "presented",
+        "source",
+        "excerpt",
+        "usage",
+        "meaning",
+        "means",
+        "rather",
+        "instead",
+        "common",
+        "distinct",
+        "primary",
+        "major",
+        "examine",
+        "illustrate",
+        "demonstrate",
+        "argue",
+        "argues",
+        "argument",
+        "section",
+        "chapter",
+        "author",
+        "book",
+        "text",
+        "reader",
+        "readers",
+        "being",
+        "having",
+        "could",
+        "would",
+        "should",
+        "within",
+        "without",
+        "other",
+        "more",
+        "most",
+        "some",
+        "many",
+        "such",
+        "both",
+        "each",
+        "only",
+        "also",
+        "than",
+        "then",
+        "them",
+        "they",
+        "have",
+        "were",
+        "been",
+        "does",
+        "make",
+        "makes",
+        "made",
+        "take",
+        "takes",
+        "shows",
+        "show",
     ]
     .into_iter()
     .collect()
@@ -98,11 +195,47 @@ pub fn stem_token(word: &str) -> String {
     }
     let mut s = clean.as_str();
     let suffixes = [
-        "izations", "isations", "ational", "fulness", "lessness", "iveness", "ically", "ization",
-        "isation", "ification", "ability", "ibility", "ements", "ments", "ances", "ences",
-        "ation", "ition", "istic", "ities", "ness", "ment", "ance", "ence", "able", "ible",
-        "ings", "ally", "ists", "isms", "ate", "ity", "ism", "ist", "ive", "ing", "ied", "ies",
-        "ed", "es", "ly",
+        "izations",
+        "isations",
+        "ational",
+        "fulness",
+        "lessness",
+        "iveness",
+        "ically",
+        "ization",
+        "isation",
+        "ification",
+        "ability",
+        "ibility",
+        "ements",
+        "ments",
+        "ances",
+        "ences",
+        "ation",
+        "ition",
+        "istic",
+        "ities",
+        "ness",
+        "ment",
+        "ance",
+        "ence",
+        "able",
+        "ible",
+        "ings",
+        "ally",
+        "ists",
+        "isms",
+        "ate",
+        "ity",
+        "ism",
+        "ist",
+        "ive",
+        "ing",
+        "ied",
+        "ies",
+        "ed",
+        "es",
+        "ly",
     ];
     for suf in suffixes {
         if let Some(stem) = s.strip_suffix(suf) {
@@ -112,7 +245,12 @@ pub fn stem_token(word: &str) -> String {
             }
         }
     }
-    if s.len() >= 5 && s.ends_with('s') && !s.ends_with("ss") && !s.ends_with("is") && !s.ends_with("us") {
+    if s.len() >= 5
+        && s.ends_with('s')
+        && !s.ends_with("ss")
+        && !s.ends_with("is")
+        && !s.ends_with("us")
+    {
         s = &s[..s.len() - 1];
     }
     if s.len() >= 5 && s.ends_with("at") {
@@ -224,7 +362,11 @@ fn extract_boundary_quote(text: &str, is_end: bool, target_chars: usize) -> Stri
 fn build_locator(unit: &StructuralUnit, is_end: bool, total_len: usize) -> serde_json::Value {
     let quote_clean = extract_boundary_quote(&unit.text, is_end, 140);
     let pct = if total_len > 0 {
-        let pos = if is_end { unit.end_offset } else { unit.start_offset };
+        let pos = if is_end {
+            unit.end_offset
+        } else {
+            unit.start_offset
+        };
         ((pos as f64 / total_len as f64) * 100.0).clamp(0.0, 100.0)
     } else {
         0.0
@@ -246,7 +388,7 @@ fn build_locator(unit: &StructuralUnit, is_end: bool, total_len: usize) -> serde
                 obj["spineIndex"] = serde_json::json!(spine);
             }
             obj
-        },
+        }
         "html" => serde_json::json!({
             "kind": "html",
             "scrollPercent": pct,
@@ -285,10 +427,7 @@ fn word_shingles(text: &str) -> HashSet<String> {
         .map(|w| w.to_ascii_lowercase())
         .filter(|w| w.len() >= 3)
         .collect();
-    words
-        .windows(4)
-        .map(|w| w.join(" "))
-        .collect()
+    words.windows(4).map(|w| w.join(" ")).collect()
 }
 
 fn excerpt_overlap_score(unit_text: &str, cited_shingles: &[HashSet<String>]) -> f64 {
@@ -327,7 +466,8 @@ fn score_unit_with_idf(
     }
 
     let heading_text = unit.heading_path.join(" ");
-    let heading_stems: HashSet<String> = extract_stemmed_tokens(&heading_text).into_iter().collect();
+    let heading_stems: HashSet<String> =
+        extract_stemmed_tokens(&heading_text).into_iter().collect();
 
     let mut matched_primary = 0usize;
     let mut heading_hits = 0usize;
@@ -360,7 +500,10 @@ fn score_unit_with_idf(
         && retrieval_score < 0.45
         && cited_overlap < 0.35
     {
-        return (0.15, "Single keyword mention without heading or semantic alignment".to_string());
+        return (
+            0.15,
+            "Single keyword mention without heading or semantic alignment".to_string(),
+        );
     }
 
     let idf_coverage = if total_idf_weight > 0.0 {
@@ -405,7 +548,9 @@ fn score_unit_with_idf(
 
     // Pedagogical explanation quality
     let role_bonus: f64 = match class {
-        StructuralClass::Argument | StructuralClass::Definition | StructuralClass::WorkedExample => 0.06,
+        StructuralClass::Argument
+        | StructuralClass::Definition
+        | StructuralClass::WorkedExample => 0.06,
         StructuralClass::InstructionalProse => 0.04,
         _ => 0.0,
     };
@@ -445,7 +590,11 @@ fn score_unit_with_idf(
         },
         class.as_str(),
         unit.word_count,
-        if heading_hits > 0 { ", aligned with section heading" } else { "" }
+        if heading_hits > 0 {
+            ", aligned with section heading"
+        } else {
+            ""
+        }
     );
     (score, rationale)
 }
@@ -509,8 +658,10 @@ impl<'a> PreparedTrailCorpus<'a> {
                     return false;
                 }
                 if s.readiness == SegmentReadinessStatus::Unavailable {
-                    base_diagnostics
-                        .push(format!("Source '{}' is currently unavailable", s.document_title));
+                    base_diagnostics.push(format!(
+                        "Source '{}' is currently unavailable",
+                        s.document_title
+                    ));
                     return false;
                 }
                 true
@@ -631,7 +782,8 @@ impl<'a> PreparedTrailCorpus<'a> {
             .into_iter()
             .collect();
 
-        let bigrams = extract_stem_bigrams(&format!("{} {}", query.node_title, query.objective_text));
+        let bigrams =
+            extract_stem_bigrams(&format!("{} {}", query.node_title, query.objective_text));
         let cited_shingles: Vec<HashSet<String>> = query
             .cited_excerpts
             .iter()
@@ -707,220 +859,225 @@ impl<'a> PreparedTrailCorpus<'a> {
             per_unit_scores.push(scores_for_source);
         }
 
-    if excluded_count > 0 {
-        diagnostics.push(format!(
+        if excluded_count > 0 {
+            diagnostics.push(format!(
             "Filtered {} non-instructional units (TOC/bibliography/index/front-matter/incidental)",
             excluded_count
         ));
-    }
-
-    if scored.is_empty() {
-        return ObjectiveRetrievalResult {
-            coverage_status: ObjectiveCoverageStatus::NoMatch,
-            segments: vec![],
-            links: vec![],
-            diagnostics,
-        };
-    }
-
-    scored.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
-
-    // Bounded, relevance-guarded section expansion (deduplicated by document/unit range)
-    let mut used_ranges: HashMap<&str, Vec<(usize, usize)>> = HashMap::new();
-    let mut segments = Vec::new();
-    let mut links = Vec::new();
-
-    for cand in scored.into_iter().take(6) {
-        let doc_id = cand.source.document_id.as_str();
-        if used_ranges
-            .get(doc_id)
-            .is_some_and(|ranges| ranges.iter().any(|&(s, e)| cand.unit_idx >= s && cand.unit_idx <= e))
-        {
-            continue;
         }
 
-        let units = &cand.source.units;
-        let anchor_unit = &units[cand.unit_idx];
-        let src_scores = &per_unit_scores[cand.source_idx];
-        let mut start_idx = cand.unit_idx;
-        let mut end_idx = cand.unit_idx;
-        let mut total_words = anchor_unit.word_count;
-
-        let same_section = |a: &StructuralUnit, b: &StructuralUnit| -> bool {
-            a.heading_path == b.heading_path
-                && a.spine_index == b.spine_index
-                && match (a.page_number, b.page_number) {
-                    (Some(pa), Some(pb)) => pa.abs_diff(pb) <= 2,
-                    _ => true,
-                }
-        };
-
-        // Expand backward at most 1 unit, only if relevant or anchor is short
-        if start_idx > 0 {
-            let prev = &units[start_idx - 1];
-            let prev_pre = &self.units[cand.source_idx][start_idx - 1];
-            let prev_score = src_scores[start_idx - 1];
-            if query.context.is_permitted(prev_pre.class)
-                && same_section(prev, anchor_unit)
-                && total_words + prev.word_count <= TARGET_IDEAL_WORDS
-                && ((prev_score >= cand.score * 0.65 && prev_score >= MIN_QUALITY_THRESHOLD)
-                    || anchor_unit.word_count < 90)
-            {
-                start_idx -= 1;
-                total_words += prev.word_count;
-            }
-        }
-
-        // Expand forward at most 2 units within the same section/spine
-        let mut forward_steps = 0usize;
-        while end_idx + 1 < units.len() && forward_steps < 2 {
-            let next = &units[end_idx + 1];
-            let next_pre = &self.units[cand.source_idx][end_idx + 1];
-            let next_score = src_scores[end_idx + 1];
-            let within_budget = if total_words < 180 {
-                total_words + next.word_count <= TARGET_MAX_WORDS
-            } else {
-                total_words + next.word_count <= TARGET_IDEAL_WORDS
+        if scored.is_empty() {
+            return ObjectiveRetrievalResult {
+                coverage_status: ObjectiveCoverageStatus::NoMatch,
+                segments: vec![],
+                links: vec![],
+                diagnostics,
             };
-            let relevant_continuation =
-                total_words < 200 || next_score >= MIN_QUALITY_THRESHOLD * 0.70;
-            if query.context.is_permitted(next_pre.class)
-                && same_section(next, anchor_unit)
-                && within_budget
-                && relevant_continuation
-            {
-                end_idx += 1;
-                total_words += next.word_count;
-                forward_steps += 1;
+        }
+
+        scored.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+
+        // Bounded, relevance-guarded section expansion (deduplicated by document/unit range)
+        let mut used_ranges: HashMap<&str, Vec<(usize, usize)>> = HashMap::new();
+        let mut segments = Vec::new();
+        let mut links = Vec::new();
+
+        for cand in scored.into_iter().take(6) {
+            let doc_id = cand.source.document_id.as_str();
+            if used_ranges.get(doc_id).is_some_and(|ranges| {
+                ranges
+                    .iter()
+                    .any(|&(s, e)| cand.unit_idx >= s && cand.unit_idx <= e)
+            }) {
+                continue;
+            }
+
+            let units = &cand.source.units;
+            let anchor_unit = &units[cand.unit_idx];
+            let src_scores = &per_unit_scores[cand.source_idx];
+            let mut start_idx = cand.unit_idx;
+            let mut end_idx = cand.unit_idx;
+            let mut total_words = anchor_unit.word_count;
+
+            let same_section = |a: &StructuralUnit, b: &StructuralUnit| -> bool {
+                a.heading_path == b.heading_path
+                    && a.spine_index == b.spine_index
+                    && match (a.page_number, b.page_number) {
+                        (Some(pa), Some(pb)) => pa.abs_diff(pb) <= 2,
+                        _ => true,
+                    }
+            };
+
+            // Expand backward at most 1 unit, only if relevant or anchor is short
+            if start_idx > 0 {
+                let prev = &units[start_idx - 1];
+                let prev_pre = &self.units[cand.source_idx][start_idx - 1];
+                let prev_score = src_scores[start_idx - 1];
+                if query.context.is_permitted(prev_pre.class)
+                    && same_section(prev, anchor_unit)
+                    && total_words + prev.word_count <= TARGET_IDEAL_WORDS
+                    && ((prev_score >= cand.score * 0.65 && prev_score >= MIN_QUALITY_THRESHOLD)
+                        || anchor_unit.word_count < 90)
+                {
+                    start_idx -= 1;
+                    total_words += prev.word_count;
+                }
+            }
+
+            // Expand forward at most 2 units within the same section/spine
+            let mut forward_steps = 0usize;
+            while end_idx + 1 < units.len() && forward_steps < 2 {
+                let next = &units[end_idx + 1];
+                let next_pre = &self.units[cand.source_idx][end_idx + 1];
+                let next_score = src_scores[end_idx + 1];
+                let within_budget = if total_words < 180 {
+                    total_words + next.word_count <= TARGET_MAX_WORDS
+                } else {
+                    total_words + next.word_count <= TARGET_IDEAL_WORDS
+                };
+                let relevant_continuation =
+                    total_words < 200 || next_score >= MIN_QUALITY_THRESHOLD * 0.70;
+                if query.context.is_permitted(next_pre.class)
+                    && same_section(next, anchor_unit)
+                    && within_budget
+                    && relevant_continuation
+                {
+                    end_idx += 1;
+                    total_words += next.word_count;
+                    forward_steps += 1;
+                } else {
+                    break;
+                }
+            }
+
+            used_ranges
+                .entry(doc_id)
+                .or_default()
+                .push((start_idx, end_idx));
+
+            let first_unit = &units[start_idx];
+            let last_unit = &units[end_idx];
+            let merged_text = units[start_idx..=end_idx]
+                .iter()
+                .map(|u| u.text.as_str())
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            let wc = count_words(&merged_text);
+            let duration = estimate_duration_seconds(wc, first_unit);
+            let preview = extract_boundary_quote(&merged_text, false, 320);
+
+            let seg_id = format!(
+                "seg_{}",
+                stable_id(&[
+                    &cand.source.document_id,
+                    &cand.source.document_revision,
+                    &first_unit.start_offset.to_string(),
+                    &last_unit.end_offset.to_string(),
+                ])
+            );
+
+            let parent_section = if anchor_unit.heading_path.is_empty() {
+                None
             } else {
+                Some(anchor_unit.heading_path.join(" › "))
+            };
+
+            let segment = LearningSegment {
+                id: seg_id.clone(),
+                document_id: cand.source.document_id.clone(),
+                document_revision: cand.source.document_revision.clone(),
+                format: cand.source.format.clone(),
+                title: anchor_unit.title.clone(),
+                parent_section_label: parent_section,
+                start_locator: build_locator(first_unit, false, cand.source.total_length_hint),
+                end_locator: build_locator(last_unit, true, cand.source.total_length_hint),
+                start_offset: Some(first_unit.start_offset as i64),
+                end_offset: Some(last_unit.end_offset as i64),
+                excerpt_preview: preview,
+                word_count: wc as i64,
+                estimated_duration_seconds: duration,
+                structural_class: cand.class,
+                instructional_role: instructional_role_for(cand.class),
+                quality_score: Some(cand.score),
+                quality_rationale: Some(cand.rationale.clone()),
+                validation_status: SegmentValidationStatus::Verified,
+                readiness_status: cand.source.readiness,
+                generator_version: GENERATOR_VERSION.to_string(),
+                schema_version: 1,
+                provenance: serde_json::json!({
+                    "unitIds": units[start_idx..=end_idx].iter().map(|u| &u.unit_id).collect::<Vec<_>>(),
+                    "keywords": keywords,
+                }),
+                created_at: now_iso.to_string(),
+                updated_at: now_iso.to_string(),
+            };
+
+            let is_primary = segments.is_empty();
+            let link_id = format!(
+                "lso_{}",
+                stable_id(&[
+                    &query.version_id,
+                    &query.node_id,
+                    &query.objective_index.to_string(),
+                    &seg_id,
+                ])
+            );
+            let coverage_for_link = if cand.score >= ADEQUATE_QUALITY_THRESHOLD {
+                ObjectiveCoverageStatus::AdequatelyCovered
+            } else {
+                ObjectiveCoverageStatus::PartiallyCovered
+            };
+
+            links.push(LearningSegmentObjectiveLink {
+                id: link_id,
+                plan_id: query.plan_id.clone(),
+                version_id: query.version_id.clone(),
+                node_id: query.node_id.clone(),
+                objective_index: query.objective_index,
+                segment_id: seg_id,
+                coverage_status: coverage_for_link,
+                alignment_score: Some(cand.score),
+                selection_rationale: cand.rationale,
+                is_primary,
+                is_required: is_primary,
+                authored_override: false,
+                created_at: now_iso.to_string(),
+                updated_at: now_iso.to_string(),
+            });
+            segments.push(segment);
+
+            if segments.len() >= 3 {
                 break;
             }
         }
 
-        used_ranges.entry(doc_id).or_default().push((start_idx, end_idx));
-
-        let first_unit = &units[start_idx];
-        let last_unit = &units[end_idx];
-        let merged_text = units[start_idx..=end_idx]
-            .iter()
-            .map(|u| u.text.as_str())
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        let wc = count_words(&merged_text);
-        let duration = estimate_duration_seconds(wc, first_unit);
-        let preview = extract_boundary_quote(&merged_text, false, 320);
-
-        let seg_id = format!(
-            "seg_{}",
-            stable_id(&[
-                &cand.source.document_id,
-                &cand.source.document_revision,
-                &first_unit.start_offset.to_string(),
-                &last_unit.end_offset.to_string(),
-            ])
-        );
-
-        let parent_section = if anchor_unit.heading_path.is_empty() {
-            None
-        } else {
-            Some(anchor_unit.heading_path.join(" › "))
-        };
-
-        let segment = LearningSegment {
-            id: seg_id.clone(),
-            document_id: cand.source.document_id.clone(),
-            document_revision: cand.source.document_revision.clone(),
-            format: cand.source.format.clone(),
-            title: anchor_unit.title.clone(),
-            parent_section_label: parent_section,
-            start_locator: build_locator(first_unit, false, cand.source.total_length_hint),
-            end_locator: build_locator(last_unit, true, cand.source.total_length_hint),
-            start_offset: Some(first_unit.start_offset as i64),
-            end_offset: Some(last_unit.end_offset as i64),
-            excerpt_preview: preview,
-            word_count: wc as i64,
-            estimated_duration_seconds: duration,
-            structural_class: cand.class,
-            instructional_role: instructional_role_for(cand.class),
-            quality_score: Some(cand.score),
-            quality_rationale: Some(cand.rationale.clone()),
-            validation_status: SegmentValidationStatus::Verified,
-            readiness_status: cand.source.readiness,
-            generator_version: GENERATOR_VERSION.to_string(),
-            schema_version: 1,
-            provenance: serde_json::json!({
-                "unitIds": units[start_idx..=end_idx].iter().map(|u| &u.unit_id).collect::<Vec<_>>(),
-                "keywords": keywords,
-            }),
-            created_at: now_iso.to_string(),
-            updated_at: now_iso.to_string(),
-        };
-
-        let is_primary = segments.is_empty();
-        let link_id = format!(
-            "lso_{}",
-            stable_id(&[
-                &query.version_id,
-                &query.node_id,
-                &query.objective_index.to_string(),
-                &seg_id,
-            ])
-        );
-        let coverage_for_link = if cand.score >= ADEQUATE_QUALITY_THRESHOLD {
-            ObjectiveCoverageStatus::AdequatelyCovered
+        let best_score = links.first().and_then(|l| l.alignment_score).unwrap_or(0.0);
+        let coverage_status = if segments.is_empty() {
+            ObjectiveCoverageStatus::NoMatch
+        } else if best_score >= ADEQUATE_QUALITY_THRESHOLD {
+            if segments.len() > 1 && best_score < 0.72 {
+                ObjectiveCoverageStatus::MultiSegment
+            } else {
+                ObjectiveCoverageStatus::AdequatelyCovered
+            }
         } else {
             ObjectiveCoverageStatus::PartiallyCovered
         };
 
-        links.push(LearningSegmentObjectiveLink {
-            id: link_id,
-            plan_id: query.plan_id.clone(),
-            version_id: query.version_id.clone(),
-            node_id: query.node_id.clone(),
-            objective_index: query.objective_index,
-            segment_id: seg_id,
-            coverage_status: coverage_for_link,
-            alignment_score: Some(cand.score),
-            selection_rationale: cand.rationale,
-            is_primary,
-            is_required: is_primary,
-            authored_override: false,
-            created_at: now_iso.to_string(),
-            updated_at: now_iso.to_string(),
-        });
-        segments.push(segment);
-
-        if segments.len() >= 3 {
-            break;
+        for link in &mut links {
+            link.coverage_status = coverage_status;
         }
-    }
 
-    let best_score = links
-        .first()
-        .and_then(|l| l.alignment_score)
-        .unwrap_or(0.0);
-    let coverage_status = if segments.is_empty() {
-        ObjectiveCoverageStatus::NoMatch
-    } else if best_score >= ADEQUATE_QUALITY_THRESHOLD {
-        if segments.len() > 1 && best_score < 0.72 {
-            ObjectiveCoverageStatus::MultiSegment
-        } else {
-            ObjectiveCoverageStatus::AdequatelyCovered
+        ObjectiveRetrievalResult {
+            coverage_status,
+            segments,
+            links,
+            diagnostics,
         }
-    } else {
-        ObjectiveCoverageStatus::PartiallyCovered
-    };
-
-    for link in &mut links {
-        link.coverage_status = coverage_status;
-    }
-
-    ObjectiveRetrievalResult {
-        coverage_status,
-        segments,
-        links,
-        diagnostics,
-    }
     }
 }
 

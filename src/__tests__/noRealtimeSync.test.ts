@@ -1,7 +1,6 @@
 /**
  * Guards the local-data-plane contract after the real-time sync removal:
- * no Yjs/WebSocket sync subsystem may be reintroduced silently. Plethora Pro
- * v2 delta sync (journal + push/pull) is explicitly allowed.
+ * no Yjs/WebSocket sync subsystem may be reintroduced silently.
  */
 import { describe, expect, it } from "vitest";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -41,7 +40,7 @@ describe("real-time sync removal", () => {
     }
   });
 
-  it("allows v2 delta sync store but forbids Yjs relay transport", () => {
+  it("forbids Yjs relay transport", () => {
     const forbidden = [
       "sync.readsync.org",
       "lib/sync/entities",
@@ -60,9 +59,4 @@ describe("real-time sync removal", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("documents v2 delta sync as the supported cloud sync path", () => {
-    const syncStore = readFileSync(join(SRC_ROOT, "stores", "syncStore.ts"), "utf8");
-    expect(syncStore).toContain("sync_run");
-    expect(syncStore).not.toContain("yjsSync");
-  });
 });

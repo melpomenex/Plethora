@@ -28,24 +28,36 @@ export const KITTEN_NANO: AndroidTtsModelDescriptor = {
 };
 
 /**
- * Kokoro-82M — the optional higher-quality model. Larger, more speakers.
+ * Kokoro-82M v1.0 (INT8 multilingual) — the optional higher-quality model.
+ * 54 verified voices across 9 language/accent groups, ~132 MB compressed.
  */
+export const KOKORO_MULTI_LANG_V1_0: AndroidTtsModelDescriptor = {
+  id: "kokoro-int8-multi-lang-v1_0",
+  name: "Kokoro-82M (54 voices)",
+  kind: "kokoro",
+  description: "High-quality multilingual TTS with 54 verified voices across 9 languages.",
+  isDefault: false,
+  approxBytes: 132_353_410,
+};
+
+/** @deprecated Legacy English-only model id kept for backward compatibility. */
 export const KOKORO_EN_V0_19: AndroidTtsModelDescriptor = {
   id: "kokoro-en-v0_19",
-  name: "Kokoro-82M",
+  name: "Kokoro-82M (Legacy English)",
   kind: "kokoro",
-  description: "Higher-quality English voice with more speakers. Larger download.",
+  description: "Legacy English-only model with 11 speakers.",
   isDefault: false,
-  approxBytes: 320 * 1024 * 1024,
+  approxBytes: 319_625_534,
 };
 
 export const ANDROID_TTS_MODELS: readonly AndroidTtsModelDescriptor[] = [
   KITTEN_NANO,
-  KOKORO_EN_V0_19,
+  KOKORO_MULTI_LANG_V1_0,
 ];
 
 export const ANDROID_TTS_DEFAULT_MODEL_ID = KITTEN_NANO.id;
 
 export function describeAndroidModel(id: string): AndroidTtsModelDescriptor | undefined {
+  if (id === KOKORO_EN_V0_19.id) return KOKORO_EN_V0_19;
   return ANDROID_TTS_MODELS.find((m) => m.id === id);
 }

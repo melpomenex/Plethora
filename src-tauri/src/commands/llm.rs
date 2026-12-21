@@ -668,10 +668,17 @@ fn consume_dispatch(
 }
 
 fn llm_client() -> Result<Client, String> {
-    Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|_| "Could not initialize model connection".into())
+    static SHARED_CLIENT: std::sync::OnceLock<Result<Client, String>> = std::sync::OnceLock::new();
+    SHARED_CLIENT
+        .get_or_init(|| {
+            Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(std::time::Duration::from_secs(20))
+                .tcp_nodelay(true)
+                .build()
+                .map_err(|_| "Could not initialize model connection".to_string())
+        })
+        .clone()
 }
 
 #[cfg(test)]
@@ -1213,6 +1220,11 @@ async fn stream_openai(
     let mut has_tool = false;
     let mut has_reasoning = false;
     let mut has_refusal = false;
+    let mut stream_error = None;
+    // Some OpenAI-compatible gateways finish the answer but leave the SSE
+    // connection open. Allow a short trailer for usage or a provider error,
+    // then finish locally rather than waiting until the caller cancels.
+    let trailer_deadline = std::sync::Mutex::new(None::<tokio::time::Instant>);
 
     let mut consume_line = |line: &str| -> bool {
         let Some(data) = line.trim().strip_prefix("data:").map(str::trim) else {
@@ -1220,6 +1232,28 @@ async fn stream_openai(
         };
         if data == "[DONE]" {
             return true;
+        }
+        // OpenRouter may report a provider error after sending HTTP 200.
+        // Preserve only the numeric status and a recognized rate-limit class.
+        if data.contains("\"error\"") {
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(data) {
+                if let Some(error) = value.get("error").filter(|v| v.is_object()) {
+                    let code = error.get("code").and_then(|v| {
+                        v.as_u64().or_else(|| v.as_str()?.parse().ok())
+                    }).filter(|code| (400..=599).contains(code));
+                    let upstream = error.pointer("/metadata/limit_source").and_then(|v| v.as_str())
+                        == Some("upstream_provider_shared_pool");
+                    stream_error = Some(match code {
+                        Some(code) if upstream => format!(
+                            "OpenAI API error ({}): {}", code,
+                            r#"{"error":{"metadata":{"limit_source":"upstream_provider_shared_pool"}}}"#
+                        ),
+                        Some(code) => format!("OpenAI API error ({}):", code),
+                        None => "OpenAI-compatible provider interrupted the model stream.".into(),
+                    });
+                    return true;
+                }
+            }
         }
         let Ok(chunk_data) = serde_json::from_str::<OpenAIStreamChunk>(data) else {
             return false;
@@ -1230,6 +1264,14 @@ async fn stream_openai(
         if let Some(choice) = chunk_data.choices.first() {
             if let Some(reason) = &choice.finish_reason {
                 finish_reason = Some(reason.clone());
+                let mut trailer = trailer_deadline.lock().unwrap();
+                if trailer.is_none() && matches!(reason.as_str(),
+                    "stop" | "end_turn" | "stop_sequence" | "completed" | "length" |
+                    "max_tokens" | "max_output_tokens" | "content_filter" | "refusal" |
+                    "tool_calls" | "function_call")
+                {
+                    *trailer = Some(tokio::time::Instant::now() + std::time::Duration::from_secs(2));
+                }
             }
             if let Some(content) = &choice.delta.content {
                 if !content.is_empty() {
@@ -1268,7 +1310,16 @@ async fn stream_openai(
         false
     };
 
-    'stream: while let Some(item) = stream.next().await {
+    'stream: loop {
+        let deadline = *trailer_deadline.lock().unwrap();
+        let next = match deadline {
+            Some(deadline) => match tokio::time::timeout_at(deadline, stream.next()).await {
+                Ok(next) => next,
+                Err(_) => break,
+            },
+            None => stream.next().await,
+        };
+        let Some(item) = next else { break; };
         let chunk = item.map_err(|e| {
             emit_stream_event(
                 app,
@@ -1290,6 +1341,10 @@ async fn stream_openai(
         consume_line(&final_line);
     }
     drop(consume_line);
+    if let Some(error) = stream_error {
+        emit_stream_event(app, LLM_STREAM_ERROR, serde_json::json!({ "error": &error }), request_id);
+        return Err(error);
+    }
 
     flush_stream_chunk(app, &mut chunk_buf, &mut last_flush, false, request_id);
     let response_kind = if has_refusal

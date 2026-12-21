@@ -82,6 +82,10 @@ vi.mock("../../common/Toast", () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn() }),
 }));
 
+vi.mock("../../review/ReadingLibraryUpgrade", () => ({
+  ReadingLibraryUpgrade: () => <button>Upgrade document scheduling</button>,
+}));
+
 vi.mock("../../schedule/MobileScheduleView", () => ({
   MobileScheduleView: () => React.createElement("div"),
 }));
@@ -198,6 +202,15 @@ describe("MobileQueueView session activation feedback", () => {
     ensureStartup.mockReset().mockResolvedValue(null);
     emitUserInteraction.mockClear();
     storeItems = [readingItem];
+  });
+
+  it("exposes the scheduling upgrade for documents but not card review", () => {
+    render(<MobileQueueView />);
+
+    expect(screen.getByRole("button", { name: "Upgrade document scheduling" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "mobileQueue.review" }));
+    expect(screen.queryByRole("button", { name: "Upgrade document scheduling" })).not.toBeInTheDocument();
   });
 
   it("emits one activation when Start Reading opens the optimal scroll session", () => {

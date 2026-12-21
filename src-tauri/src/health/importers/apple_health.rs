@@ -54,7 +54,8 @@ impl WearableImportAdapter for AppleHealthAdapter {
                 ],
                 known_limitations: vec![
                     "Apple Health HRV is SDNN rather than RMSSD".to_string(),
-                    "Apple Health does not export proprietary sleep or readiness scores".to_string(),
+                    "Apple Health does not export proprietary sleep or readiness scores"
+                        .to_string(),
                 ],
             },
         }
@@ -64,7 +65,9 @@ impl WearableImportAdapter for AppleHealthAdapter {
         if inspection.is_zip {
             let has_export_xml = inspection.zip_paths.iter().any(|p| {
                 let l = p.to_ascii_lowercase();
-                l == "apple_health_export/export.xml" || l.ends_with("/export.xml") || l == "export.xml"
+                l == "apple_health_export/export.xml"
+                    || l.ends_with("/export.xml")
+                    || l == "export.xml"
             });
             if has_export_xml {
                 return Some(DetectionCandidate {
@@ -222,7 +225,9 @@ pub fn stream_apple_health_xml_reader<R: Read>(
 
                     for attr in e.attributes() {
                         let attr = attr.map_err(|_| {
-                            ImportError::InvalidInput("Malformed Apple Health record attribute".into())
+                            ImportError::InvalidInput(
+                                "Malformed Apple Health record attribute".into(),
+                            )
                         })?;
                         let key = attr.key.as_ref();
                         let val = attr
@@ -373,9 +378,15 @@ pub fn stream_apple_health_xml_reader<R: Read>(
         let mut current = Vec::new();
         let dev_id = devices_map.get(&source_name).map(|d| d.id.clone());
         for seg in segments {
-            if let Some(last_end) = current.iter().map(|s: &(i64, i64, Option<i32>, Option<i32>, SleepStageType, String)| s.1).max() {
+            if let Some(last_end) = current
+                .iter()
+                .map(|s: &(i64, i64, Option<i32>, Option<i32>, SleepStageType, String)| s.1)
+                .max()
+            {
                 if seg.0 - last_end > max_gap_ms {
-                    if let Some(sess) = build_session(&source_name, dev_id.as_deref(), &current, now) {
+                    if let Some(sess) =
+                        build_session(&source_name, dev_id.as_deref(), &current, now)
+                    {
                         sessions.push(sess);
                     }
                     current.clear();
@@ -514,10 +525,9 @@ fn map_hk_xml_metric(rec_type: &str) -> Option<(PhysiologicalMetricType, HrvMeth
         "HKQuantityTypeIdentifierHeartRateVariabilitySDNN" => {
             Some((PhysiologicalMetricType::Hrv, HrvMethod::Sdnn))
         }
-        "HKQuantityTypeIdentifierRespiratoryRate" => Some((
-            PhysiologicalMetricType::RespiratoryRate,
-            HrvMethod::Unknown,
-        )),
+        "HKQuantityTypeIdentifierRespiratoryRate" => {
+            Some((PhysiologicalMetricType::RespiratoryRate, HrvMethod::Unknown))
+        }
         "HKQuantityTypeIdentifierOxygenSaturation" => {
             Some((PhysiologicalMetricType::Spo2, HrvMethod::Unknown))
         }

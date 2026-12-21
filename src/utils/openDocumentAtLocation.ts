@@ -15,7 +15,7 @@
  *   document directly by ID without replacing a collection list.
  */
 
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { getDocument } from "../api/documents";
 import { BookOpen, ImageSquare, TextT, YoutubeLogo } from "@phosphor-icons/react";
 import { useDocumentStore } from "../stores/documentStore";
@@ -34,6 +34,15 @@ export interface OpenDocumentAtLocationOptions {
   resolvedDocument?: Document;
   signal?: AbortSignal;
   onOpened?: (tabId: string) => void;
+  paneId?: string;
+  openedFrom?: string;
+  listenToEdition?: boolean;
+  autoPlay?: boolean;
+  focusedExtractId?: string;
+  focusedVideoExtractId?: string;
+  hideRatingOrbs?: boolean;
+  titleOverride?: string;
+  iconOverride?: ReactNode;
 }
 
 /**
@@ -75,8 +84,8 @@ function buildTabPayload(
   returnContext?: ReviewReturnContext
 ) {
   return {
-    title: doc.title,
-    icon: fileTypeIcon(doc.fileType),
+    title: options.titleOverride ?? doc.title,
+    icon: options.iconOverride ?? fileTypeIcon(doc.fileType),
     type: "document-viewer" as const,
     content: DocumentViewer,
     closable: true,
@@ -86,9 +95,15 @@ function buildTabPayload(
       initialJump: options.initialJump,
       jumpRequestId,
       autoPlay:
-        options.initialJump?.kind === "youtube" ||
-        options.initialJump?.kind === "audio" ||
-        options.initialJump?.kind === "video",
+        options.autoPlay ??
+        (options.initialJump?.kind === "youtube" ||
+          options.initialJump?.kind === "audio" ||
+          options.initialJump?.kind === "video"),
+      ...(options.openedFrom ? { openedFrom: options.openedFrom } : {}),
+      ...(options.listenToEdition ? { listenToEdition: true } : {}),
+      ...(options.focusedExtractId ? { focusedExtractId: options.focusedExtractId } : {}),
+      ...(options.focusedVideoExtractId ? { focusedVideoExtractId: options.focusedVideoExtractId } : {}),
+      ...(options.hideRatingOrbs ? { hideRatingOrbs: true } : {}),
       ...(returnContext?.reviewReturn ? { reviewReturn: true, originTabId: returnContext.originTabId } : {}),
     },
   };
@@ -145,7 +160,7 @@ export async function openDocumentAtLocation(
     options.onOpened?.(existing.tab.id);
     return true;
   }
-  const tabId = addTab(buildTabPayload(doc, options, jumpRequestId, returnContext));
+  const tabId = addTab(buildTabPayload(doc, options, jumpRequestId, returnContext), options.paneId);
   options.onOpened?.(tabId);
   return true;
 }

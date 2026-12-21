@@ -6,7 +6,7 @@ import { createRetryableLazy } from "../../utils/retryableLazy";
 import { RatingOrb } from "../review/RatingOrb";
 import { useReaderStopSession } from "../../lib/readingContinuation/useReaderStopSession";
 import { videoReadingCheckpoint } from "../../lib/readingContinuation/videoCheckpoint";
-import { ReadingStopActions, type ReadingStopActionsProps } from "./ReadingStopActions";
+import { ReadingStopActions, ReadingStopUnavailable, type ReadingStopActionsProps } from "./ReadingStopActions";
 import type { VideoViewerContext } from "../../lib/ai/assistant/scopes";
 import { lazy as lazyTranslation, Suspense as TranslationSuspense } from "react";
 import { usePaletteSelection, getPaletteSelection, type PaletteSelection } from "../../commandPalette/selectionTranslation";
@@ -15,7 +15,7 @@ import { textAnnotationTargetsAtPoint, type ReaderContextMenuPayload, type Persi
 import {
   isDesktopSelectionInViewerContent,
   isMobileSelectionInViewerContent,
-  shouldDismissViewerSelectionForMouseEvent,
+  shouldDismissFloatingExtractForMouseEvent,
 } from "./documentSelectionBoundary";
 import { AnnotationRemovalMenu } from "./AnnotationRemovalMenu";
 import { PdfAnnotationsPanel, type PdfAnnotationDraft, type PdfAnnotationsRequest } from "./PdfAnnotationsPanel";
@@ -142,7 +142,7 @@ import { markItemViewed } from "../../lib/queueSession";
 import { useQueueNavigation } from "../../hooks/useQueueNavigation";
 import { useContextualBack } from "../../lib/contextualBack";
 import { cn } from "../../utils";
-import { eventMatchesCombo, getShortcutCombo, useShortcutStore } from "../common/KeyboardShortcuts";
+import { eventMatchesCombo, getShortcutCombo, matchingReadingShortcut, useShortcutStore } from "../common/KeyboardShortcuts";
 import { usePriorityPopup } from "../documents/usePriorityPopup";
 import * as documentsApi from "../../api/documents";
 import { createLearningItem, generateLearningItemsFromExtract } from "../../api/learning-items";
@@ -178,7 +178,8 @@ import {
   setViewState,
 } from "../../lib/readerPosition";
 import type { ViewState } from "../../types/readerPosition";
-import { saveDocumentPosition, pagePosition, scrollPosition } from "../../api/position";
+import { saveDocumentPosition, cfiPosition, pagePosition } from "../../api/position";
+import { readerScrollCheckpoint as getUnifiedPositionForDocument } from "./readerScrollCheckpoint";
 import type { DocumentPosition } from "../../types/position";
 import { useExtractStore } from "../../stores/extractStore";
 import { useVimModeStore } from "../../stores/vimModeStore";
@@ -332,9 +333,9 @@ function findMarketingCaptureTextRange(doc: Document, targetText: string): Range
 }
 
 const DOCUMENT_TYPES: DocumentType[] = ["pdf", "epub", "markdown", "html", "youtube", "video", "audio", "image"];
-const AUDIO_EXTENSIONS = new Set(["mp3", "wav", "m4a", "m4b", "aac", "ogg", "flac", "opus"]);
+const AUDIO_EXTENSIONS = new Set(["mp3", "wav", "m4a", "m4b", "aac", "ogg", "flac", "opus", "wma", "aiff"]);
 const VIDEO_EXTENSIONS = new Set(["mp4", "webm", "mov", "mkv", "avi", "m4v"]);
-const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif"]);
+const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif", "heic", "heif", "tiff", "tif"]);
 
 const normalizeDocumentType = (value?: string): DocumentType | undefined => {
   if (!value) return undefined;
@@ -520,34 +521,6 @@ function selectionContextForPassage(
   } satisfies TextSelectionContext;
 }
 
-/**
- * Helper to convert scroll state to unified DocumentPosition
- */
-function getUnifiedPositionForDocument(
-  docType: DocumentType | undefined,
-  state: {
-    pageNumber: number;
-    scrollPercent: number;
-    scrollTop: number;
-  }
-): DocumentPosition | null {
-  switch (docType) {
-    case "pdf":
-      return pagePosition(state.pageNumber);
-    case "epub":
-      // EPUB uses CFI which is not available in basic scroll state
-      // Fall back to scroll percent
-      return scrollPosition(state.scrollPercent);
-    case "markdown":
-    case "html":
-      return scrollPosition(state.scrollPercent);
-    case "youtube":
-      // YouTube uses time-based position (handled separately)
-      return null;
-    default:
-      return scrollPosition(state.scrollPercent);
-  }
-}
 
 interface DocumentViewerProps {
   documentId: string;
@@ -573,6 +546,7 @@ interface DocumentViewerProps {
   /** Called when the active document fails to load usable content. */
   onLoadFailure?: (id: string, reason: string) => void;
   onReadingControlsDock?: (element: HTMLDivElement | null) => void;
+  readingStopUnavailable?: boolean;
   /** Provided only by a host that owns an activated reader session. */
   readingStopSession?: null | (Omit<ReadingStopActionsProps, "commit"> & {
     priorPosition?: DocumentPosition | null;
@@ -684,6 +658,7 @@ export function DocumentViewer({
   highlightQuery,
   initialJump: requestedJump,
   readingStopSession: suppliedReadingSession,
+  readingStopUnavailable: suppliedReadingStopUnavailable,
   onReadingControlsDock,
   onReadableHtml,
   onReadableSource,
@@ -822,7 +797,7 @@ export function DocumentViewer({
   const queueItems = useQueueStore(s => s.items);
   const reloadForCurrentMode = useQueueStore(s => s.reloadForCurrentMode);
   const { settings, updateSettings } = useSettingsStore();
-  const readingControlsPosition = resolveReadingControlsPosition(settings.scrollQueue.readingControlsPosition);
+  const preferredReadingControls = resolveReadingControlsPosition(settings.scrollQueue.readingControlsPosition);
 
   const paneId = usePaneId();
   const tabId = useTabId();
@@ -881,6 +856,7 @@ export function DocumentViewer({
   const [isExtractMode, setIsExtractMode] = useState(false);
   const [videoContext, setVideoContext] = useState<VideoViewerContext | null>(null);
   const videoStopSampleRef = useRef<{ documentId: string; seconds: number } | null>(null);
+  const epubReadingCfiRef = useRef<(() => string | null) | null>(null);
   const readingSessionStartRef = useRef(Date.now());
   const containerRef = useRef<HTMLDivElement>(null);
   const getDocumentScrollContainer = useCallback(
@@ -1261,6 +1237,7 @@ export function DocumentViewer({
   const restoreScrollDoneRef = useRef(false);
   const restorationInProgressRef = useRef(false);
   const scrollSaveTimeoutRef = useRef<number | null>(null);
+  const observedScrollDocumentRef = useRef<string | null>(null);
   const htmlScrollTimeoutRef = useRef<number | null>(null);
   const htmlRestorationPendingRef = useRef<ViewState | null>(null);
   const htmlResumeReloadAtRef = useRef(0);
@@ -1885,7 +1862,8 @@ export function DocumentViewer({
       cancelAnimationFrame(secondFrame);
     };
   }, [captureCardPreview, captureReader, docType, documentId, iframeElement, isHtmlFrameReady, openMarketingLearnThis]);
-  const aiAvailability = useAiAvailability("prompt");
+  const aiAvailability = useAiAvailability("prompt", "interactive");
+  const backgroundAiAvailability = useAiAvailability("prompt");
   // Phase-1 flag (default off): "Learn this" structured proposals.
   const aiLearnThisEnabled = useSettingsStore((s) => s.settings.features.aiLearnThis);
   // Phase-4 active recall (default off + mode kill switch, design D19).
@@ -1951,7 +1929,7 @@ export function DocumentViewer({
   const recallPrompts = useRecallPrompts({
     enabled: aiActiveRecallEnabled,
     mode: activeRecallMode,
-    aiAvailable: aiAvailability.available,
+    aiAvailable: backgroundAiAvailability.available,
     documentId: currentDocument?.id ?? null,
     documentTitle: currentDocument?.title ?? null,
     isSelecting: selectedText.trim().length > 0,
@@ -1968,6 +1946,12 @@ export function DocumentViewer({
   // browser/PWA) — not just PWA. The old `isPWA()` gate made it unreachable in
   // the native Android/iOS build.
   const isMobileTouch = useMobileShell();
+  const readingControlsPosition = isMobileTouch && (embedded || preferredReadingControls !== "top")
+    ? "bottom"
+    : preferredReadingControls;
+  const readingStopUnavailable = suppliedReadingSession === undefined
+    ? stopHost.failed
+    : suppliedReadingStopUnavailable;
   const isMobileTouchRef = useRef(isMobileTouch);
   isMobileTouchRef.current = isMobileTouch;
   const isEpubOrTextDoc =
@@ -1979,6 +1963,8 @@ export function DocumentViewer({
   const activeExtractSelection = isEpubOrTextDoc
     ? (selectedText || lastSelection)
     : selectedText;
+  const activeExtractSelectionRef = useRef(activeExtractSelection);
+  activeExtractSelectionRef.current = activeExtractSelection;
 
   // V2 touch UI is gated to mobile shells; desktop keeps its context menu.
   const selectionV2Active = selectionV2 && isMobileTouch && viewMode === "document";
@@ -2310,6 +2296,9 @@ export function DocumentViewer({
     });
   }, [isMobileTouch]);
 
+  const clearTextSelectionRef = useRef(clearTextSelection);
+  clearTextSelectionRef.current = clearTextSelection;
+
   useImperativeHandle(clearSelectionRef, () => () => {
     pdfClearSelectionRef.current?.();
     clearTextSelection();
@@ -2343,7 +2332,11 @@ export function DocumentViewer({
       const storageKey = override?.storageKey ?? scrollStorageKey;
       if (!storageKey) return;
       const docId = override?.documentId ?? currentDocument?.id;
-      const docType = currentDocument?.fileType as DocumentType;
+      const docType = normalizeDocumentType(currentDocument?.fileType);
+      // EPUB and media renderers persist their own CFI/playhead positions.
+      // Never send the generic reader's scroll snapshot for those surfaces.
+      const unifiedPosition = getUnifiedPositionForDocument(docType, state);
+      if (!unifiedPosition) return;
       const updatedAt = override?.updatedAt ?? Date.now();
       const payload = {
         pageNumber: state.pageNumber,
@@ -2398,9 +2391,6 @@ export function DocumentViewer({
       }
 
       if (docId) {
-        // Get unified position first - this is the primary position storage
-        const unifiedPosition = getUnifiedPositionForDocument(docType, state);
-        
         // Save using the legacy method (includes positionJson via viewState)
         const persistProgress = updateDocumentProgressAuto(docId, state.pageNumber, state.scrollPercent, null, viewState ?? undefined)
           .catch((error) => console.warn("Failed to save document progress:", error));
@@ -2436,6 +2426,7 @@ export function DocumentViewer({
       setMinimapPosition((prev) => (Math.abs(prev - nextMinimap) >= 0.005 ? nextMinimap : prev));
 
       lastScrollStateRef.current = state;
+      observedScrollDocumentRef.current = currentDocument?.id ?? null;
       onScrollPositionChange?.({
         pageNumber: state.pageNumber,
         scrollPercent: state.scrollPercent,
@@ -2592,13 +2583,15 @@ export function DocumentViewer({
     const isSupportedDoc = docType === "pdf" || docType === "html";
     if (!isSupportedDoc || viewMode !== "document") return;
     if (!scrollStorageKey) return;
-    const state = lastScrollStateRef.current ?? captureScrollState();
+    const state = observedScrollDocumentRef.current === currentDocument?.id
+      ? lastScrollStateRef.current
+      : null;
     if (!state) return;
     const viewState = lastViewStateRef.current
       ? { ...lastViewStateRef.current, updatedAt: Date.now() }
       : null;
     return persistScrollState(state, undefined, viewState);
-  }, [captureScrollState, docType, persistScrollState, scrollStorageKey, viewMode]);
+  }, [currentDocument?.id, docType, persistScrollState, scrollStorageKey, viewMode]);
 
   // Timer for tracking reading time
   const startTimeRef = useRef(Date.now());
@@ -3292,6 +3285,11 @@ export function DocumentViewer({
     pdfScrollContainer: pdfScrollContainer,
     epubRuntime: epubVimRuntime,
     pdfRuntime: pdfVimRuntime,
+    onEscapeWithOverlay: () => {
+      if (!activeExtractSelectionRef.current) return false;
+      clearTextSelectionRef.current();
+      return true;
+    },
     actionContext: currentDocument ? {
       documentId: currentDocument.id,
       // Read the LIVE DOM selection (vim sets it directly via the DOM API,
@@ -3383,7 +3381,7 @@ export function DocumentViewer({
   // registry (change: hyperlink-selection-context-actions, design D1);
   // MENU_ITEM_BUILDERS is this host's one handler route per action id.
   const buildContextMenuItems = useCallback((selectedText: string, contextOverride?: SelectionContext | null): ContextMenuItem[] => {
-    const effectiveContext = contextOverride ?? selectionContext;
+    const effectiveContext = contextOverride === undefined ? selectionContext : contextOverride;
 
     const runAiAction = (action: SelectionAiAction) => {
       recordSelectionActionInvocation(action);
@@ -4542,6 +4540,27 @@ export function DocumentViewer({
       };
     }
 
+    // `current_view_state` is not synced across devices; if the synced document
+    // carries a newer position timestamp than our local view-state, yield to
+    // the synced position path below instead of restoring a stale local page.
+    const docModifiedMs = currentDocument?.dateModified
+      ? new Date(currentDocument.dateModified).getTime()
+      : 0;
+    const hasSyncedProgress = Boolean(
+      (currentDocument as any)?.positionJson ?? (currentDocument as any)?.position_json
+      ?? (typeof currentDocument?.currentScrollPercent === "number" ? currentDocument.currentScrollPercent : null)
+      ?? (typeof currentDocument?.currentPage === "number" && currentDocument.currentPage > 1 ? currentDocument.currentPage : null),
+    );
+    if (
+      selectedViewState &&
+      !remoteViewState &&
+      hasSyncedProgress &&
+      Number.isFinite(docModifiedMs) &&
+      docModifiedMs > selectedViewState.updatedAt
+    ) {
+      selectedViewState = null;
+    }
+
     if (!selectedViewState) {
       let legacyParsed: { scrollPercent?: number; scrollTop?: number; pageNumber?: number; updatedAt?: number } | null = null;
       const stored = scrollStorageKey ? localStorage.getItem(scrollStorageKey) : null;
@@ -4721,7 +4740,16 @@ export function DocumentViewer({
       const documentId = lastScrollMetaRef.current?.documentId;
 
       if (!storageKey || !documentId) {
-        console.error("[DocumentViewer] Cleanup - missing metadata:", { storageKey, documentId });
+        return;
+      }
+      const activeDocType = docTypeRef.current;
+      if (activeDocType !== "pdf" && activeDocType !== "markdown" && activeDocType !== "html") {
+        return;
+      }
+      if (restorationInProgressRef.current) {
+        return;
+      }
+      if (observedScrollDocumentRef.current !== documentId && !lastScrollStateRef.current) {
         return;
       }
 
@@ -4737,8 +4765,7 @@ export function DocumentViewer({
         const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
         const scrollPercent = maxScroll > 0 ? (scrollTop / maxScroll) * 100 : 0;
         
-        // Only use DOM values if they seem valid (scrollTop > 0 or we have no better data)
-        if (scrollTop > 0 || !stateToSave) {
+        if (scrollTop > 0 || (observedScrollDocumentRef.current === documentId && !stateToSave)) {
           stateToSave = {
             pageNumber: currentPageRef.current,
             scrollTop,
@@ -4751,28 +4778,18 @@ export function DocumentViewer({
       }
 
       if (!stateToSave) {
-        // Fallback: try using last view state
         const fallbackViewState = lastViewStateRef.current;
-        if (fallbackViewState) {
-          stateToSave = {
-            pageNumber: fallbackViewState.pageNumber ?? currentPageRef.current,
-            scrollTop: fallbackViewState.scrollTop ?? 0,
-            scrollLeft: fallbackViewState.scrollLeft ?? 0,
-            scrollHeight: 0,
-            clientHeight: 0,
-            scrollPercent: fallbackViewState.scrollPercent ?? 0,
-          };
-        } else {
-          // Last resort: use current page ref
-          stateToSave = {
-            pageNumber: currentPageRef.current,
-            scrollTop: 0,
-            scrollLeft: 0,
-            scrollHeight: 0,
-            clientHeight: 0,
-            scrollPercent: 0,
-          };
+        if (!fallbackViewState) {
+          return;
         }
+        stateToSave = {
+          pageNumber: fallbackViewState.pageNumber ?? currentPageRef.current,
+          scrollTop: fallbackViewState.scrollTop ?? 0,
+          scrollLeft: fallbackViewState.scrollLeft ?? 0,
+          scrollHeight: 0,
+          clientHeight: 0,
+          scrollPercent: fallbackViewState.scrollPercent ?? 0,
+        };
       }
 
       const payload = {
@@ -5072,27 +5089,52 @@ export function DocumentViewer({
   useEffect(() => {
     if (!isDocumentView || !isTabActive) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (!shouldDismissViewerSelectionForMouseEvent(e)) {
+      if (!shouldDismissFloatingExtractForMouseEvent(e)) {
         return;
       }
-      if (activeExtractSelection) {
-        clearTextSelection();
+      if (activeExtractSelectionRef.current) {
+        clearTextSelectionRef.current();
       }
     };
 
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && activeExtractSelection) {
-        clearTextSelection();
+      if (e.key === "Escape" && activeExtractSelectionRef.current) {
+        clearTextSelectionRef.current();
       }
     };
 
-    document.addEventListener("mousedown", handleClickOutside);
-    document.addEventListener("keydown", handleEscape);
+    // Listen in capture phase so controls that stopPropagation() still dismiss
+    // the floating Create Extract button, and attach to active reader iframes
+    // (EPUB/HTML) whose mousedown/keydown events do not bubble out.
+    const docs = new Set<Document>([document]);
+    try {
+      if (epubIframeWindow?.document) docs.add(epubIframeWindow.document);
+    } catch { /* cross-origin guard */ }
+    try {
+      if (iframeRef.current?.contentDocument) docs.add(iframeRef.current.contentDocument);
+    } catch { /* cross-origin guard */ }
+    const readerFrames = containerRef.current?.querySelectorAll<HTMLIFrameElement>(
+      "[data-document-content='true'] iframe",
+    );
+    readerFrames?.forEach((frame) => {
+      try {
+        if (frame.contentDocument) docs.add(frame.contentDocument);
+      } catch { /* cross-origin guard */ }
+    });
+
+    docs.forEach((doc) => {
+      doc.addEventListener("mousedown", handleClickOutside, true);
+      doc.addEventListener("keydown", handleEscape);
+    });
     return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-      document.removeEventListener("keydown", handleEscape);
+      docs.forEach((doc) => {
+        try {
+          doc.removeEventListener("mousedown", handleClickOutside, true);
+          doc.removeEventListener("keydown", handleEscape);
+        } catch { /* destroyed iframe */ }
+      });
     };
-  }, [activeExtractSelection, clearTextSelection, isDocumentView, isTabActive]);
+  }, [activeExtractSelection, epubIframeWindow, isDocumentView, isTabActive]);
 
   useEffect(() => {
     onSelectionChange?.(selectedText);
@@ -5135,6 +5177,7 @@ export function DocumentViewer({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof Element && e.target.closest("[data-reading-controls-dock]")) return;
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "q") {
         e.preventDefault();
         setIsDockedQAOpen((prev) => !prev);
@@ -5316,7 +5359,7 @@ export function DocumentViewer({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyboard handler captures many stable callbacks; exhaustive deps would cause excessive re-registration
-  }, [activeExtractSelection, closeViewerSearch, isDocumentView, isExtractDialogOpen, isFullscreen, showSearch, viewerSearchSupported, viewMode, docType, hasDocumentHistory, queueNav.totalDocuments, scrollHtmlIframe, scrollDocumentContainer, settings.interface.volumeRockerScroll, onPriorityShortcut]);
+  }, [activeExtractSelection, closeViewerSearch, isDocumentView, isExtractDialogOpen, isFullscreen, showSearch, viewerSearchSupported, viewMode, docType, hasDocumentHistory, queueNav.totalDocuments, scrollHtmlIframe, scrollDocumentContainer, settings.interface.volumeRockerScroll, onPriorityShortcut, shouldHideRatingOrbs, openedFrom]);
 
   const handlePrevPage = () => {
     if (currentDocument && currentDocument.totalPages) {
@@ -6077,6 +6120,7 @@ export function DocumentViewer({
 
   const handleRatingRef = useRef<(rating: ReviewRating) => Promise<void>>(null);
   const handleRating = async (rating: ReviewRating) => {
+    if (shouldHideRatingOrbs) return;
     try {
       const timeTaken = Math.round((Date.now() - startTimeRef.current) / 1000);
 
@@ -7376,7 +7420,7 @@ export function DocumentViewer({
     }
   }, [currentDocument, currentDocument?.id, docType, initialJump, scrollHtmlFrameToInitialHit]);
 
-  // Make Cmd/Ctrl+K work even when an embedded same-origin iframe has focus (eg HTML imports).
+  // Forward app and reading shortcuts when a same-origin iframe has focus (e.g. HTML imports).
   // Key events inside iframes do not bubble to the parent window, so we also bind to the frame window.
   useEffect(() => {
     if (!currentDocument) return;
@@ -7399,17 +7443,19 @@ export function DocumentViewer({
           e.preventDefault();
           dispatchCommandPaletteOpen();
         } else if (
-          mod &&
-          !e.altKey &&
-          ((!e.shiftKey && (e.key === "\\" || e.code === "Backslash")) ||
-            (e.shiftKey && lowerKey === "q") ||
-            (!e.shiftKey && lowerKey === "j"))
+          (readingStopSession && !e.isComposing && matchingReadingShortcut(e)) ||
+          (mod && !e.altKey &&
+            ((!e.shiftKey && (e.key === "\\" || e.code === "Backslash")) ||
+              (e.shiftKey && lowerKey === "q") ||
+              (!e.shiftKey && lowerKey === "j")))
         ) {
           e.preventDefault();
           e.stopImmediatePropagation();
           window.dispatchEvent(
             new KeyboardEvent("keydown", {
               key: e.key,
+              repeat: e.repeat,
+              isComposing: e.isComposing,
               code: e.code,
               ctrlKey: e.ctrlKey,
               metaKey: e.metaKey,
@@ -7469,7 +7515,7 @@ export function DocumentViewer({
       }
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- iframe keydown handler with stable callbacks
-  }, [currentDocument, currentDocument?.id, isHtmlViewer, scrollHtmlIframe, dictionaryResult, activeExtractSelection, clearTextSelection]);
+  }, [readingStopSession, currentDocument, currentDocument?.id, isHtmlViewer, scrollHtmlIframe, dictionaryResult, activeExtractSelection, clearTextSelection]);
 
   // Capture scroll position from HTML iframe for persistence.
   useEffect(() => {
@@ -8041,13 +8087,13 @@ export function DocumentViewer({
           />
 
           {/* Interactive due date / reschedule control */}
-          <DueDateRescheduleControl
+          {stopHost.legacyAllowed && <DueDateRescheduleControl
             documentId={currentDocument.id}
             nextReadingDate={currentDocument.nextReadingDate}
-          />
+          />}
 
           {/* Interval modifier indicator */}
-          {currentDocument.intervalModifier != null && currentDocument.intervalModifier !== 1.0 && (
+          {stopHost.legacyAllowed && currentDocument.intervalModifier != null && currentDocument.intervalModifier !== 1.0 && (
             <span className="hidden sm:inline text-[10px] font-medium px-2 py-1 rounded bg-purple-500/10 text-purple-600 dark:text-purple-400">
               {currentDocument.intervalModifier.toFixed(1)}x
             </span>
@@ -8477,7 +8523,7 @@ export function DocumentViewer({
         "flex-row": readingControlsPosition === "left",
         "flex-row-reverse": readingControlsPosition === "right",
       })}>
-      {readingStopSession && isDocumentView && (
+      {(readingStopSession || readingStopUnavailable) && isDocumentView && (
         <div
           ref={onReadingControlsDock}
           data-reading-controls-dock
@@ -8486,13 +8532,18 @@ export function DocumentViewer({
             // Keep the dock above the floating passage-scoring status (z-30),
             // but below modals and actionable selection menus.
             "relative z-[35] min-w-0 shrink-0 overflow-auto overscroll-contain border-border bg-background px-2 py-1 text-sm",
+            isMobileTouch && "pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))]",
             readingControlsPosition === "top" && "max-h-[45%] border-b",
             readingControlsPosition === "bottom" && "max-h-[45%] border-t pb-[max(0.25rem,env(safe-area-inset-bottom))]",
             readingControlsPosition === "left" && "w-[min(10rem,36%)] border-r pl-[max(0.5rem,env(safe-area-inset-left))]",
             readingControlsPosition === "right" && "w-[min(10rem,36%)] border-l pr-[max(0.5rem,env(safe-area-inset-right))]",
           )}
         >
-          <ReadingStopActions key={documentId} {...readingStopSession}
+          {readingStopSession ? <ReadingStopActions key={documentId} {...readingStopSession}
+            compact={isMobileTouch}
+            onOpenPriority={onPriorityShortcut ?? (() => {
+              if (currentDocument) void priorityPopup.open([currentDocument.id], [currentDocument]);
+            })}
             vertical={readingControlsPosition === "left" || readingControlsPosition === "right"}
             commit={(requestId, action) => readingStopSession.commit(requestId, action, () => {
               if (!isReaderActive || currentDocument?.id !== documentId) return null;
@@ -8507,9 +8558,13 @@ export function DocumentViewer({
                   legacyPosition.positionJson ?? legacyPosition.position_json,
                 );
               }
+              if (docType === "epub") {
+                const cfi = epubReadingCfiRef.current?.();
+                return cfi ? cfiPosition(cfi) : null;
+              }
               const snapshot = captureScrollState() ?? lastScrollStateRef.current;
               return snapshot ? getUnifiedPositionForDocument(docType, snapshot) ?? null : null;
-            })} />
+            })} /> : <ReadingStopUnavailable onRetry={stopHost.refresh} />}
         </div>
       )}
       {/* Content Area */}
@@ -8854,6 +8909,7 @@ export function DocumentViewer({
               });
             }}
             initialCfi={initialJump?.kind === "epub" ? initialJump.cfi || undefined : undefined}
+            readingCfiRef={epubReadingCfiRef}
             persistedHighlights={persistedDocumentHighlights.epubHighlights}
             advanceChapterSignal={epubAdvanceSignal}
             onProgressChange={(percent) => {
@@ -9710,7 +9766,10 @@ export function DocumentViewer({
       )}
 
       {dictionaryResult && (
-        <div className="fixed bottom-[7.5rem] md:bottom-24 right-4 md:right-6 z-[72] w-[min(420px,calc(100vw-2rem))] rounded-lg border border-border bg-card p-3 shadow-2xl">
+        <div
+          data-dictionary-popup="true"
+          className="fixed bottom-[7.5rem] md:bottom-24 right-4 md:right-6 z-[72] w-[min(420px,calc(100vw-2rem))] rounded-lg border border-border bg-card p-3 shadow-2xl"
+        >
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-sm font-semibold text-foreground">{dictionaryResult.word}</p>

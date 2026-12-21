@@ -878,12 +878,7 @@ pub fn interval_category_inverse(category: i32) -> i32 {
 }
 
 /// `FUN_00cf7760`: empirical/prior blend for `reps == 1 && lapses == 0`.
-pub fn first_stage_lookup(
-    elapsed: f64,
-    state: &M3MatrixState,
-    slope: f64,
-    intercept: f64,
-) -> f64 {
+pub fn first_stage_lookup(elapsed: f64, state: &M3MatrixState, slope: f64, intercept: f64) -> f64 {
     let cat = interval_category(round_half_up(elapsed.max(1.0)) as i32);
     let off = (cat - 1) as usize;
     let observed = state.first_stage_observed[off];

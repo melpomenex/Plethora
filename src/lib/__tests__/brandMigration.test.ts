@@ -79,7 +79,7 @@ describe("brand storage migration (task 3.3)", () => {
 
     runBrandStorageMigration();
 
-    // Those keys keep their legacy names — syncResidueCleanup owns them.
+    // Those keys keep their legacy names — retain them for recovery.
     expect(localStorage.getItem("incrementum_sync_room")).toBe("room");
     expect(localStorage.getItem("incrementum.sync-residue-cleaned")).toBe("1");
     expect(localStorage.getItem("plethora_sync_room")).toBeNull();

@@ -1,0 +1,13 @@
+attrs==26.1.0
+bpy==5.2.5
+cattrs==26.2.1
+certifi==2026.11.20
+charset-normalizer==3.5.3
+cython==3.3.2
+idna==3.22
+numpy==2.5.5
+requests==2.34.2
+sand3d==1.7.0
+typing-extensions==4.16.0
+urllib3==2.8.1
+zstandard==0.26.0

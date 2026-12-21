@@ -1,6 +1,4 @@
-use super::merge::{
-    EvidenceWrite, GenerationTombstone, PositionWrite, ScopedDisplay, ScopedWrite,
-};
+use super::merge::{EvidenceWrite, GenerationTombstone, PositionWrite, ScopedDisplay, ScopedWrite};
 use super::{Key, State};
 use std::collections::HashSet;
 
@@ -66,7 +64,8 @@ pub fn export_exchange(mut env: ExchangeEnvelope) -> Result<ExchangeEnvelope, &'
     env.displays.retain(|d| !private_ids.contains(&d.document));
     env.positions.retain(|p| !private_ids.contains(&p.document));
     env.evidence.retain(|e| !private_ids.contains(&e.document));
-    env.tombstones.retain(|t| !private_ids.contains(&t.document));
+    env.tombstones
+        .retain(|t| !private_ids.contains(&t.document));
     env.has_local_state = false;
     Ok(env)
 }

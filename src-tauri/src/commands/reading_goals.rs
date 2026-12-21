@@ -225,7 +225,9 @@ pub async fn update_goal_progress_in_pool(
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("Reading goal not found: {}", goal_id))?;
 
-    let target_value: i64 = target_row.try_get("target_value").map_err(|e| e.to_string())?;
+    let target_value: i64 = target_row
+        .try_get("target_value")
+        .map_err(|e| e.to_string())?;
     let clamped = current_value.max(0.0);
     let is_completed = clamped >= target_value as f32;
     let now = Utc::now().to_rfc3339();
@@ -305,7 +307,9 @@ pub async fn get_reading_streak_in_pool(pool: &Pool<Sqlite>) -> Result<ReadingSt
 
     let mut sorted_dates: Vec<NaiveDate> = active_dates.iter().copied().collect();
     sorted_dates.sort();
-    let last_activity_date = sorted_dates.last().map(|d| d.format("%Y-%m-%d").to_string());
+    let last_activity_date = sorted_dates
+        .last()
+        .map(|d| d.format("%Y-%m-%d").to_string());
 
     // Compute longest streak across sorted active dates (bridging rest/grace days).
     let mut longest_streak: u32 = 0;
@@ -427,12 +431,11 @@ pub async fn check_and_unlock_achievements_in_pool(
 ) -> Result<Vec<Achievement>, String> {
     let mut newly_unlocked = Vec::new();
 
-    let completed_goals: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM reading_goal_progress WHERE is_completed = 1",
-    )
-    .fetch_one(pool)
-    .await
-    .map_err(|e| e.to_string())?;
+    let completed_goals: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM reading_goal_progress WHERE is_completed = 1")
+            .fetch_one(pool)
+            .await
+            .map_err(|e| e.to_string())?;
 
     if completed_goals > 0 {
         let ach = Achievement::first_goal();

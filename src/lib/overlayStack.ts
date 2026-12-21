@@ -1,6 +1,8 @@
 import { useTabsStore } from "../stores/tabsStore";
 import type { NavigationCompletion } from "./navigationFeedback";
 
+export const PERMISSION_OVERLAY_PRIORITY = 300;
+
 export type OverlayDismiss = () => void;
 export type OverlayOwner = { scope: "view"; paneId: string; tabId: string } | { scope: "global" };
 

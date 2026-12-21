@@ -79,7 +79,6 @@ import {
   SETTINGS_SECTION_METADATA,
   SettingsTab,
 } from "../components/settings/settingsSections";
-import { isPlethoraCloudAvailable } from "../config/product";
 import { buildInterfaceZoomCommands } from "./interfaceZoomCommands";
 import type { ReactNode } from "react";
 
@@ -327,13 +326,10 @@ export function buildCommandRegistry(deps: RegistryDeps): Command[] {
 /**
  * One command per Settings section, delivered through the existing
  * destination-action handoff (opens Settings and selects the section).
- * `account` only exists when Plethora Cloud is publicly available.
  */
 function buildSettingsSectionCommands(deps: RegistryDeps): Command[] {
   const { translate: t } = deps;
-  const sections = isPlethoraCloudAvailable()
-    ? SETTINGS_SECTION_METADATA
-    : SETTINGS_SECTION_METADATA.filter((section) => section.id !== SettingsTab.Account);
+  const sections = SETTINGS_SECTION_METADATA;
   return sections.map((section) =>
     createCommand({
       id: `settings-section-${section.id}`,

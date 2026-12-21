@@ -5,10 +5,6 @@
 //! time (`development` | `sideload` | `store`, default `development`). The
 //! Tauri CLI passes env vars through to cargo, so a store build is produced
 //! with e.g. `PLETHORA_BUILD_PROFILE=store npm run tauri:ios:build:device`.
-//!
-//! Consumers: Proposal F gates its mock-auth path on [`is_store_profile`] /
-//! [`build_profile`] (read-only). Proposal B's billing assertions may do the
-//! same. Do not duplicate the constant.
 
 /// The compile-time build profile. Unknown/absent values degrade to
 /// `"development"` — the same fail-safe default as the frontend helper.

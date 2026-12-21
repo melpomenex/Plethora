@@ -5,9 +5,7 @@ use tauri::{AppHandle, State};
 use crate::commands::podcast::PodcastTranscriptionTokens;
 use crate::database::Repository;
 use crate::error::Result;
-use crate::models::{
-    PodcastAdInterval, PodcastAdSettings, PodcastChapter, PodcastProcessingJob,
-};
+use crate::models::{PodcastAdInterval, PodcastAdSettings, PodcastChapter, PodcastProcessingJob};
 
 #[tauri::command]
 pub async fn get_episode_chapters(
@@ -86,7 +84,10 @@ pub async fn detect_episode_ads(
         )
         .await
         {
-            eprintln!("[podcast-ad] detect_episode_ads failed for {}: {}", episode_id, e);
+            eprintln!(
+                "[podcast-ad] detect_episode_ads failed for {}: {}",
+                episode_id, e
+            );
         }
     });
 

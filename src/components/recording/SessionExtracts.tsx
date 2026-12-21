@@ -376,7 +376,7 @@ export const SessionExtracts: React.FC<SessionExtractsProps> = ({
                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-secondary text-secondary-foreground hover:bg-secondary/80 font-medium transition-colors"
                               >
                                 <Play className="w-3 h-3" />
-                                Play
+                                Play excerpt
                               </button>
                             )}
                             <button
@@ -462,7 +462,7 @@ export const SessionExtracts: React.FC<SessionExtractsProps> = ({
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-secondary text-secondary-foreground hover:bg-secondary/80 font-medium transition-colors"
                       >
                         <Play className="w-3 h-3" />
-                        Play
+                        Play excerpt
                       </button>
                     )}
                     {onOpenTranscriptAt && (

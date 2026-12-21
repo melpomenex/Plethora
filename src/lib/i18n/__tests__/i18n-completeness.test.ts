@@ -122,11 +122,10 @@ describe("i18n locale completeness", () => {
   });
 
   it.each([
-    ["onboarding.demoModeNote", { demoMode: "Demo Mode" }],
     ["discoverSites.showMore", { count: 24 }],
     ["settings.rssHideOldDesc", { days: 3, plural: "s" }],
   ])("%s was previously missing placeholders — guard against regression", (key, vars) => {
-    // These three keys had hardcoded values / dropped placeholders before the
+    // These two keys had hardcoded values / dropped placeholders before the
     // i18n pass. Assert every locale now carries the right tokens AND that the
     // template still renders the substituted values (no raw {placeholder} left).
     function formatTemplate(template: string, v: Record<string, string | number>): string {

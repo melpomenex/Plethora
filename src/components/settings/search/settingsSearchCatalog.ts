@@ -1,3 +1,4 @@
+import {spatialLabels} from "../../../lib/visuals/three/preferences";
 import { permitsDistribution } from "../../../lib/distributionPolicy";
 import { SESSION_FOCUS_PROFILES } from "../../../lib/daqe/orchestrator";
 /**
@@ -18,7 +19,6 @@ import {
   SETTINGS_SECTION_METADATA,
   SettingsTab,
 } from "../settingsSections";
-import { isPlethoraCloudAvailable } from "../../../config/product";
 import {
   isPlatformCapabilityAvailable,
   resolveCurrentAppPlatform,
@@ -38,8 +38,6 @@ export type SettingsSearchKind = "setting" | "group" | "section";
 
 export type SettingsSearchAvailabilityId =
   | "always"
-  | "account-maintenance"
-  | "cloud"
   | "desktop"
   | "mobile"
   | "native"
@@ -97,8 +95,6 @@ export const lit = (text: string): SettingsSearchCopy => ({ text });
 /* ------------------------------------------------------------------------- */
 
 export interface SettingsSearchAvailabilitySnapshot {
-  readonly existingAccount?: boolean;
-  readonly cloudAvailable: boolean;
   readonly platform: AppPlatform;
   readonly appUpdaterAvailable: boolean;
   readonly browserExtensionAvailable: boolean;
@@ -112,7 +108,6 @@ export interface SettingsSearchAvailabilitySnapshot {
 }
 
 export interface SettingsSearchFeatureState {
-  existingAccount?: boolean;
   companionEnabled?: boolean;
   fsrsEnabled?: boolean;
   daqeEnabled?: boolean;
@@ -124,8 +119,6 @@ export function createSettingsSearchAvailabilitySnapshot(
   features: SettingsSearchFeatureState = {},
 ): SettingsSearchAvailabilitySnapshot {
   return {
-    existingAccount: features.existingAccount,
-    cloudAvailable: isPlethoraCloudAvailable(),
     platform: resolveCurrentAppPlatform(),
     appUpdaterAvailable: isPlatformCapabilityAvailable("app_updater"),
     browserExtensionAvailable: isPlatformCapabilityAvailable("browser_extension_server"),
@@ -148,10 +141,6 @@ export function isSettingsSearchEntryAvailable(
   switch (entry.availability ?? "always") {
     case "always":
       return true;
-    case "account-maintenance":
-      return snapshot.cloudAvailable || snapshot.existingAccount === true;
-    case "cloud":
-      return snapshot.cloudAvailable;
     case "native":
       return snapshot.platform !== "web";
     case "desktop":
@@ -205,7 +194,6 @@ export const SETTINGS_SECTION_SEARCH_ENTRIES: readonly SettingsSearchEntry[] =
     label: k(section.labelKey),
     aliases: section.keywords.map(lit),
     targetId: `section.${section.id}`,
-    availability: section.id === SettingsTab.Account ? "cloud" : "always",
   }));
 
 /* ------------------------------------------------------------------------- */
@@ -722,6 +710,16 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     targetId: "shortcuts.keyboard",
   },
   {
+    id: "shortcuts.readingActions",
+    kind: "group",
+    section: SettingsTab.Shortcuts,
+    label: k("readingStop.title"),
+    aliases: [k("readingStop.continue"), k("readingStop.skip"), k("readingStop.done"),
+      k("readingStop.restore"), k("readingStop.availableNow"), k("readingStop.changeDate")],
+    keywords: ["keyboard", "shortcut", "hotkey", "scroll mode"],
+    targetId: "shortcuts.readingActions",
+  },
+  {
     id: "shortcuts.vimium",
     kind: "group",
     section: SettingsTab.Shortcuts,
@@ -1136,6 +1134,48 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     targetId: "smartQueue.decisionModel",
   },
   {
+    id: "smartQueue.decisionModelId",
+    kind: "setting",
+    section: SettingsTab.SmartQueue,
+    label: k("daqeModel.localModelId"),
+    aliases: [lit("local decision model ID"), lit("Vega"), lit("model server")],
+    keywords: ["laya", "vega", "endpoint", "model id"],
+    targetId: "smartQueue.decisionModelId",
+  },
+  {
+    id: "smartQueue.qwenRerank",
+    kind: "setting",
+    section: SettingsTab.SmartQueue,
+    label: k("daqeModel.qwen"),
+    description: k("daqeModel.qwenDesc"),
+    aliases: [lit("Qwen reranker"), lit("download Qwen"), lit("GPU queue ranking")],
+    keywords: ["qwen", "gpu", "cpu", "ranking", "model", "download"],
+    availability: "desktop",
+    targetId: "smartQueue.qwenRerank",
+  },
+  {
+    id: "smartQueue.layaVega",
+    kind: "setting",
+    section: SettingsTab.SmartQueue,
+    label: k("daqeModel.layaVega"),
+    description: k("daqeModel.layaVegaDesc"),
+    aliases: [lit("Laya Vega"), lit("download Vega"), lit("long context decision model")],
+    keywords: ["laya", "vega", "download", "local decision model", "long context"],
+    availability: "desktop",
+    targetId: "smartQueue.layaVega",
+  },
+  {
+    id: "smartQueue.documentContext",
+    kind: "setting",
+    section: SettingsTab.SmartQueue,
+    label: k("daqeModel.contextOptIn"),
+    description: k("daqeModel.contextOptInDesc"),
+    aliases: [lit("document context"), lit("goal ranking"), lit("decision excerpts")],
+    keywords: ["document context", "goal ranking", "decision model", "excerpts", "consent"],
+    availability: "native",
+    targetId: "smartQueue.documentContext",
+  },
+  {
     id: "smartQueue.autoRefresh",
     kind: "setting",
     section: SettingsTab.SmartQueue,
@@ -1387,6 +1427,9 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
 
   /* ── AI ──────────────────────────────────────────────────────────────── */
+  { id: "ai.defaultModel", kind: "setting", section: SettingsTab.AI, label: lit("Default AI model"),
+    keywords: ["provider", "chat", "diagram", "model"], targetId: "ai.defaultModel" },
+  ...Object.entries({"":"Interactive 3D",...spatialLabels}).map(([key,label]):SettingsSearchEntry=>({id:"ai.spatial"+(key?"."+key:""),kind:key?"setting":"group",section:SettingsTab.AI,label:lit(label),keywords:["3d","visualization","spatial","diagram",...(["reviewMode","critic","reviewTokens","hostedReview"].includes(key)?["science","verification","SVG","review"]:[])],targetId:"ai.spatial"+(key?"."+key:"")})),
   {
     id: "ai.providers",
     kind: "group",
@@ -2016,7 +2059,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     label: k("settings.ttsVoiceProfiles"),
     description: k("settings.ttsVoiceProfilesDesc"),
     aliases: [lit("voice clone"), lit("cloned voice"), lit("voice presets")],
-    keywords: ["voice", "profiles", "clone", "cloning"],
+    keywords: ["voice", "profiles", "clone", "cloning", "kokoro", "preview"],
     targetId: "tts.voiceProfiles",
   },
   {
@@ -2224,17 +2267,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     availability: "notebooklm",
     revealTargetId: "integrations.reveal.notebooklm",
   },
-  {
-    id: "integrations.publicApi",
-    kind: "group",
-    section: SettingsTab.Integrations,
-    label: lit("Pro Public API & Webhooks"),
-    aliases: [lit("webhooks"), lit("public API"), lit("API keys")],
-    keywords: ["api", "webhooks", "pro", "cloud"],
-    targetId: "integrations.publicApi",
-    availability: "cloud",
-    revealTargetId: "integrations.reveal.api-tokens",
-  },
 
   /* ── Cloud Storage ───────────────────────────────────────────────────── */
   {
@@ -2245,16 +2277,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     aliases: [lit("google drive"), lit("dropbox"), lit("onedrive"), lit("connect storage")],
     keywords: ["cloud", "storage", "google drive", "dropbox", "onedrive"],
     targetId: "cloudStorage.providers",
-  },
-  {
-    id: "cloudStorage.sync",
-    kind: "group",
-    section: SettingsTab.CloudStorage,
-    label: k("cloudStorage.title"),
-    aliases: [lit("plethora cloud sync"), lit("encrypted sync")],
-    keywords: ["cloud", "sync", "backup", "encrypted", "sync mode", "automatic backups", "restore"],
-    targetId: "cloudStorage.sync",
-    availability: "cloud",
   },
 
   /* ── Import / Export ─────────────────────────────────────────────────── */
@@ -2346,26 +2368,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     aliases: [lit("cloud AI"), lit("data leaving device")],
     keywords: ["cloud", "ai", "disclosure", "privacy"],
     targetId: "privacy.cloudDisclosure",
-  },
-  {
-    id: "privacy.exportCloudData",
-    kind: "group",
-    section: SettingsTab.Privacy,
-    label: lit("Machine-Readable Data Export"),
-    aliases: [lit("export cloud data"), lit("download account data")],
-    keywords: ["export", "account", "cloud", "data"],
-    targetId: "privacy.exportCloudData",
-    availability: "account-maintenance",
-  },
-  {
-    id: "privacy.deleteAccount",
-    kind: "group",
-    section: SettingsTab.Privacy,
-    label: lit("Delete Account & Wipe Cloud Storage"),
-    aliases: [lit("delete account"), lit("erase cloud data")],
-    keywords: ["delete", "account", "erase", "cloud"],
-    targetId: "privacy.deleteAccount",
-    availability: "account-maintenance",
   },
 
   /* ── Diagnostics ────────────────────────────────────────────────────── */
@@ -2464,16 +2466,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     aliases: [lit("reset tour"), lit("reset onboarding")],
     keywords: ["reset", "onboarding", "tour"],
     targetId: "help.resetOnboarding",
-  },
-  {
-    id: "account.profile",
-    kind: "group",
-    section: SettingsTab.Account,
-    label: lit("Account profile"),
-    aliases: [lit("subscription"), lit("pro"), lit("billing"), lit("devices")],
-    keywords: ["account", "profile", "subscription", "billing"],
-    targetId: "account.profile",
-    availability: "cloud",
   },
 ];
 

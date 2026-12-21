@@ -99,7 +99,7 @@ describe("CommandCenter hub controller mount", () => {
     expect(screen.getByText("Quick Actions")).toBeInTheDocument();
     expect(screen.getByText("Ask Plethora")).toBeInTheDocument();
     // Opening the workspace remains useful when generation needs setup.
-    expect(screen.getByText("Open Document Q&A")).toBeInTheDocument();
+    expect(screen.getByText("Open Ask")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Ask about your library/ }));
     expect(useLibraryAskHandoffStore.getState().pending).toMatchObject({ intent: "open", question: "" });
     expect(useUIStore.getState().commandPaletteOpen).toBe(false);

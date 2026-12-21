@@ -24,14 +24,20 @@ class TtsModelRegistryTest {
     }
 
     @Test
-    fun `kokoro is optional and not default`() {
-        assertEquals("kokoro-en-v0_19", TtsModelRegistry.KOKORO.id)
+    fun `kokoro is optional v1_0 with 54 verified voices`() {
+        assertEquals("kokoro-int8-multi-lang-v1_0", TtsModelRegistry.KOKORO.id)
         assertFalse(TtsModelRegistry.KOKORO.isDefault)
+        assertEquals(54, TtsModelRegistry.KOKORO.voices.size)
+        assertEquals("af_bella", TtsModelRegistry.KOKORO.voices[2].name)
+        assertEquals("af_heart", TtsModelRegistry.KOKORO.voices[3].name)
+        assertEquals("am_michael", TtsModelRegistry.KOKORO.voices[16].name)
+        assertEquals("em_santa", TtsModelRegistry.KOKORO.voices[53].name)
     }
 
     @Test
-    fun `byId resolves known models`() {
+    fun `byId resolves known and legacy models`() {
         assertNotNull(TtsModelRegistry.byId("kitten-nano"))
+        assertNotNull(TtsModelRegistry.byId("kokoro-int8-multi-lang-v1_0"))
         assertNotNull(TtsModelRegistry.byId("kokoro-en-v0_19"))
         assertNull(TtsModelRegistry.byId("does-not-exist"))
     }

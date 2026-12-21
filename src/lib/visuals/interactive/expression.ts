@@ -23,6 +23,10 @@ interface FunctionSpec {
 }
 
 const FUNCTIONS: Record<string, FunctionSpec> = {
+  iflt: { minArgs: 4, maxArgs: 4, fn: (a,b,x,y) => a < b ? x : y },
+  atan2: { minArgs: 2, maxArgs: 2, fn: Math.atan2 },
+  hypot: { minArgs: 2, maxArgs: 3, fn: Math.hypot },
+  cbrt: { minArgs: 1, maxArgs: 1, fn: Math.cbrt },
   sin: { minArgs: 1, maxArgs: 1, fn: (x) => Math.sin(x) },
   cos: { minArgs: 1, maxArgs: 1, fn: (x) => Math.cos(x) },
   tan: { minArgs: 1, maxArgs: 1, fn: (x) => Math.tan(x) },
@@ -44,7 +48,7 @@ export type ExprNode =
   | { type: "number"; value: number }
   | { type: "variable"; name: string }
   | { type: "unary"; op: "-" | "+"; arg: ExprNode }
-  | { type: "binary"; op: "+" | "-" | "*" | "/" | "^"; left: ExprNode; right: ExprNode }
+  | { type: "binary"; op: "+" | "-" | "*" | "/" | "%" | "^"; left: ExprNode; right: ExprNode }
   | { type: "call"; name: string; args: ExprNode[] };
 
 export interface CompiledExpression {
@@ -58,7 +62,7 @@ export interface CompiledExpression {
 type Token =
   | { kind: "number"; value: number; pos: number }
   | { kind: "ident"; value: string; pos: number }
-  | { kind: "op"; value: "+" | "-" | "*" | "/" | "^"; pos: number }
+  | { kind: "op"; value: "+" | "-" | "*" | "/" | "%" | "^"; pos: number }
   | { kind: "lparen"; pos: number }
   | { kind: "rparen"; pos: number }
   | { kind: "comma"; pos: number }
@@ -89,7 +93,7 @@ function tokenize(input: string): Token[] {
       tokens.push({ kind: "comma", pos: i++ });
       continue;
     }
-    if (ch === "+" || ch === "-" || ch === "*" || ch === "/" || ch === "^") {
+    if (ch === "+" || ch === "-" || ch === "*" || ch === "/" || ch === "%" || ch === "^") {
       tokens.push({ kind: "op", value: ch, pos: i++ });
       continue;
     }
@@ -230,7 +234,7 @@ class Parser {
     let left = this.parseUnary(depth);
     while (true) {
       const tok = this.peek();
-      if (tok.kind === "op" && (tok.value === "*" || tok.value === "/")) {
+      if (tok.kind === "op" && (tok.value === "*" || tok.value === "/" || tok.value === "%")) {
         this.consume();
         const right = this.parseUnary(depth + 1);
         this.trackNode(depth);
@@ -399,8 +403,11 @@ function evalNode(node: ExprNode, vars: Record<string, number>): number {
           return l * r;
         case "/":
           return r === 0 ? Number.NaN : l / r;
+        case "%":
+          return r === 0 ? Number.NaN : l % r;
         case "^":
           return Math.pow(l, r);
+        default: return Number.NaN;
       }
     }
     case "call": {
@@ -408,6 +415,12 @@ function evalNode(node: ExprNode, vars: Record<string, number>): number {
         ? FUNCTIONS[node.name]
         : undefined;
       if (!fnSpec) return Number.NaN;
+      // Only evaluate the active branch, which may guard a singularity.
+      if (node.name === "iflt") {
+        const a = evalNode(node.args[0], vars), b = evalNode(node.args[1], vars);
+        if (!Number.isFinite(a) || !Number.isFinite(b)) return NaN;
+        return evalNode(node.args[a < b ? 2 : 3], vars);
+      }
       const evaluatedArgs = node.args.map((a) => evalNode(a, vars));
       return fnSpec.fn(...evaluatedArgs);
     }

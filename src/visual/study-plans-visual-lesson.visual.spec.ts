@@ -79,7 +79,7 @@ test('inline diagrams render in chat, expand, and let users switch and adjust ma
   await expect(expand).toBeFocused();
 });
 
-for (const [kind, label] of [['incline','Ramp at 30 degrees with weight and normal forces shown'],['molecule','ethanol structural formula']] as const) {
+for (const [kind, label] of [['incline','Ramp at 30 degrees rising to the right with weight and normal forces shown'],['molecule','ethanol structural formula']] as const) {
   test(`draws ${kind} from vetted primitives`,async ({page})=>{
     await page.goto(harness+'?view=inline-visual&kind='+kind);
     const graphic=page.locator('.vl-inline').getByRole('img',{name:label});

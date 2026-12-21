@@ -59,7 +59,7 @@ export interface PdfSpeechPage {
   text: string;
   words: Array<{ offset: number; wordId: string }>;
 }
-import { saveDocumentPosition, getDocumentPosition, pagePosition, scrollPosition as createScrollPosition } from "../../api/position";
+import { saveDocumentPosition, getDocumentPosition, pagePosition } from "../../api/position";
 import { getDocumentAuto, updateDocumentProgressAuto } from "../../api/documents";
 import { getFormFactor, isNativeMobile, isTauri } from "../../lib/tauri";
 import { useMobileShell } from "../../hooks/useMobileShell";
@@ -4435,17 +4435,12 @@ export function PDFViewer({
       // Save position on scroll (debounced)
       if (!isRestoringPositionRef.current) {
         const pageEl = pageContainerRefs.current[pageIndex];
-        let position: DocumentPosition;
-        
-        if (pageEl && scrollTop >= pageEl.offsetTop) {
-          // Calculate offset within current page (0-1)
-          const offset = (scrollTop - pageEl.offsetTop) / pageEl.offsetHeight;
-          position = pagePosition(currentPage, Math.min(1, Math.max(0, offset)));
-        } else {
-          // Use scroll percentage as fallback
-          position = createScrollPosition(scrollPercent);
-        }
-        
+        // A page can be visible before its top crosses the viewport. Preserve
+        // its number even when virtualization hasn't mounted its element yet.
+        const offset = pageEl && pageEl.offsetHeight > 0
+          ? Math.min(1, Math.max(0, (scrollTop - pageEl.offsetTop) / pageEl.offsetHeight))
+          : undefined;
+        const position = pagePosition(currentPage, offset);
         debouncedSavePosition(position);
       }
     });

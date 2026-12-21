@@ -509,7 +509,9 @@ impl MCPToolRegistry {
             "get_review_queue" => self.execute_get_review_queue(arguments).await,
             "submit_review" => self.execute_submit_review(arguments).await,
             "rate_document" => self.execute_rate_document(arguments).await,
-            "reading_continuation_action" => self.execute_reading_continuation_action(arguments).await,
+            "reading_continuation_action" => {
+                self.execute_reading_continuation_action(arguments).await
+            }
             "rate_extract" => self.execute_rate_extract(arguments).await,
             "get_statistics" => self.execute_get_statistics(arguments).await,
             "add_pdf_selection" => self.execute_add_pdf_selection(arguments).await,

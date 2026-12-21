@@ -16,7 +16,7 @@ import { useShortcut } from "../common/KeyboardShortcuts";
 import { VimiumNavigationProvider, useVimiumEnabled, type VimiumCommand } from "../common/VimiumNavigation";
 const Toolbar = lazy(() => import("../Toolbar").then(({ Toolbar: toolbar }) => ({ default: toolbar })));
 import { Tabs } from "../common/Tabs";
-import { QueueTab, QueueScrollPage, DocumentsTab, ReviewTab, AnalyticsTab, SettingsTab, WebBrowserTab, RssTab, PodcastTab, AudiobooksTab, KnowledgeSphereTab, KnowledgeNetworkTab, NewsletterDirectoryTab, DocumentQATab, NotebookLMTab, ImageRegistryTab, DocumentViewer, ImportNeedsReviewTab, createCanonicalTab, prefetchCommonTabs, resolveNearestAvailableTabType } from "../tabs/TabRegistry";
+import { QueueTab, QueueScrollPage, DocumentsTab, ReviewTab, AnalyticsTab, SettingsTab, WebBrowserTab, RssTab, PodcastTab, AudiobooksTab, KnowledgeSphereTab, KnowledgeNetworkTab, NewsletterDirectoryTab, NotebookLMTab, ImageRegistryTab, DocumentViewer, ImportNeedsReviewTab, createCanonicalTab, prefetchCommonTabs, resolveNearestAvailableTabType } from "../tabs/TabRegistry";
 import type { Document } from "../../types/document";
 const CommandCenter = lazy(() => import("../search/CommandCenter").then(({ CommandCenter: center }) => ({ default: center })));
 import { captureAndSaveScreenshot } from "../../utils/screenshotCaptureFlow";
@@ -54,7 +54,6 @@ import { useLifecycleCheckpoint } from "../../lib/lifecycleCheckpoint";
 import { cn } from "../../utils";
 import { runAutoPostponeSession } from "../../lib/autoPostponeSession";
 import { resolveTabType } from "../../navigation/tabDestinations";
-const PaywallModal = lazy(() => import("../monetization/PaywallModal").then(({ PaywallModal: modal }) => ({ default: modal })));
 
 let startupUpdateChecked = false;
 
@@ -620,8 +619,8 @@ export function MainLayout() {
     // §3.2: deep-links to platform-hidden tabs land on the nearest available
     // surface, never a broken destination. No-op on desktop/Android/web.
     const type = resolveNearestAvailableTabType(requestedType);
-    if (type === "dashboard") {
-      addTab(createCanonicalTab("dashboard"));
+    if (type === "dashboard" || type === "doc-qa") {
+      addTab(createCanonicalTab(type));
       return;
     }
     const tabConfig: Record<string, { title: string; content: React.ComponentType; closable: boolean }> = {
@@ -637,7 +636,6 @@ export function MainLayout() {
       audiobook: { title: "Audiobooks", content: AudiobooksTab, closable: true },
       "knowledge-sphere": { title: "Knowledge Sphere", content: KnowledgeSphereTab, closable: true },
       "knowledge-network": { title: "Knowledge Network", content: KnowledgeNetworkTab, closable: true },
-      "doc-qa": { title: "Document Q&A", content: DocumentQATab, closable: true },
       notebooklm: { title: "NotebookLM", content: NotebookLMTab, closable: true },
       "image-registry": { title: "Images", content: ImageRegistryTab, closable: true },
       "import-needs-review": { title: "Import Needs Review", content: ImportNeedsReviewTab, closable: true },
@@ -1556,7 +1554,6 @@ export function MainLayout() {
           <ActiveRecording />
           <RecordingStatusStrip />
           <WorkspaceSwitcher isOpen={isWorkspaceSwitcherOpen} onClose={() => setIsWorkspaceSwitcherOpen(false)} />
-          <PaywallModal />
           <TourHost tourControlRef={tourControlRef} adapter={tourAdapter} />
         </Suspense>
         <MarketingCaptureHost />

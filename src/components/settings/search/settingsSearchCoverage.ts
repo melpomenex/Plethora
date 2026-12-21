@@ -24,12 +24,6 @@ export interface SettingsSearchCoverageRow {
 
 export const SETTINGS_SEARCH_COVERAGE: readonly SettingsSearchCoverageRow[] = [
   {
-    section: SettingsTab.Account,
-    sources: ["SettingsPage.tsx", "UserProfilePanel.tsx"],
-    catalogPrefixes: ["section.account", "account."],
-    exclusions: ["Hosted account controls are excluded when Plethora Cloud is unavailable."],
-  },
-  {
     section: SettingsTab.General,
     sources: ["SettingsPage.tsx", "HapticsSettingsControl.tsx", "ThirdPartyNoticesPanel.tsx"],
     catalogPrefixes: ["section.general", "general."],
@@ -66,7 +60,7 @@ export const SETTINGS_SEARCH_COVERAGE: readonly SettingsSearchCoverageRow[] = [
   },
   {
     section: SettingsTab.SmartQueue,
-    sources: ["SmartQueuesSettings.tsx", "ReviewSettings.tsx"],
+    sources: ["SmartQueuesSettings.tsx", "ReviewSettings.tsx", "../queue/DaqeDecisionModelSettings.tsx", "ManagedLayaVegaSetup.tsx", "ManagedQwenSetup.tsx"],
     catalogPrefixes: ["section.smart-queue", "smartQueue."],
     exclusions: [
       "Individual ranking knobs are one repeated editor template; the ranking group covers them.",
@@ -96,12 +90,13 @@ export const SETTINGS_SEARCH_COVERAGE: readonly SettingsSearchCoverageRow[] = [
     section: SettingsTab.Shortcuts,
     sources: ["KeyboardShortcutsSettings.tsx"],
     catalogPrefixes: ["section.shortcuts", "shortcuts."],
-    exclusions: ["Individual keybindings are user-edited shortcut rows; the group and Vim controls are indexed."],
+    exclusions: ["User-assigned keys are private. Reading actions are indexed by button label as a group, alongside general shortcuts and Vim controls."],
   },
   {
     section: SettingsTab.AI,
     sources: [
-      "AIProviderSettings.tsx", "SubscriptionProviderSettings.tsx",
+      "AIProviderSettings.tsx", "SpatialSettings.tsx", // ai.spatial.* includes scientific review, consent and budget
+      "SubscriptionProviderSettings.tsx",
       "AntigravityDiagramSettings.tsx",
       "FeatureReadinessPanel.tsx",
       "AIDiagnosticsModal.tsx",
@@ -109,8 +104,9 @@ export const SETTINGS_SEARCH_COVERAGE: readonly SettingsSearchCoverageRow[] = [
       "OnDeviceAiPanel.tsx",
       "MCPServersSettings.tsx",
     ],
-    catalogPrefixes: ["section.ai", "ai."],
+    catalogPrefixes: ["section.ai", "ai.", "ai.spatial."],
     exclusions: [
+      "Default AI model is indexed as ai.defaultModel; the installed row names are not indexed.",
       "API key values, endpoints, and memory contents are private values and never enter the catalog.",
       "On-device AI entries are omitted where the platform bridge is unavailable.",
       "Consequential actions (test connection, enable all, run smoke test, export report) are revealed through their groups but are never executed or changed by search.",
@@ -145,7 +141,7 @@ export const SETTINGS_SEARCH_COVERAGE: readonly SettingsSearchCoverageRow[] = [
       "Provider-specific language/speed/system-voice rows are indexed only in the provider states that render them.",
       "Credential fields follow adapter authentication; local providers have no API-key or proxy control.",
       "Local model setup reuses the shared TTS model target. Download/manage actions are never run by search.",
-      "Generate/preview/play controls execute actions and are never invoked by search.",
+      "Kokoro preview buttons share tts.voiceProfiles. Search never generates or plays audio.",
     ],
   },
   {
@@ -157,16 +153,15 @@ export const SETTINGS_SEARCH_COVERAGE: readonly SettingsSearchCoverageRow[] = [
       "Vault paths, cookies, and tokens are private values and are not indexed.",
       "Wearable scope, order, and consent history are reached through groups. Search never opens device permissions, reads selected files, or deletes data.",
       "Sync/test actions are consequential and are reached through their configuration groups.",
-      "Public API/Webhooks and NotebookLM are omitted where the product/platform gate is unavailable.",
+      "NotebookLM is omitted where unsupported.",
       "User-created playlist titles and URLs are personal media data and are not indexed in settings search.",
     ],
   },
   {
     section: SettingsTab.CloudStorage,
-    sources: ["CloudStorageSettings.tsx", "SyncSettingsPanel.tsx", "BackupRestorePanel.tsx"],
+    sources: ["CloudStorageSettings.tsx", "BackupRestorePanel.tsx"],
     catalogPrefixes: ["section.cloud-storage", "cloudStorage."],
     exclusions: [
-      "Cloud account/sync destinations are omitted when Plethora Cloud is unavailable.",
       "OAuth accounts, storage quota, and backup contents are private/runtime values.",
       "Connect/disconnect/restore buttons execute actions and are never invoked by search.",
     ],
@@ -191,10 +186,9 @@ export const SETTINGS_SEARCH_COVERAGE: readonly SettingsSearchCoverageRow[] = [
   },
   {
     section: SettingsTab.Privacy,
-    sources: ["SettingsPage.tsx", "PrivacyCenter.tsx", "DeleteAccountFlow.tsx"],
+    sources: ["SettingsPage.tsx", "PrivacyCenter.tsx"],
     catalogPrefixes: ["section.privacy", "privacy."],
     exclusions: [
-      "Cloud export/deletion are consequential and only indexed as safe group entry points when Plethora Cloud is available.",
       "Stored account data and disclosure contents are not indexed as search terms beyond their labels.",
     ],
   },

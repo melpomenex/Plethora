@@ -250,7 +250,7 @@ describe("Shared Source Resolution for Session Evidence (Task 2.6)", () => {
             timeSeconds: 15.5,
           }),
         }),
-      })
+      }), undefined
     );
   });
 });

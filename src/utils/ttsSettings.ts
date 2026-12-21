@@ -7,6 +7,7 @@ import {
   type PocketQualityPreset,
   type PocketQuantization,
 } from "../api/tts/pocketCatalog";
+import { KOKORO_V1_0_MODEL_ID, KOKORO_V1_0_VOICES } from "../api/tts/kokoroCatalog";
 
 export const TTS_SETTINGS_SCHEMA_VERSION = 6;
 
@@ -63,13 +64,13 @@ export type TTSProvider =
   | "fal"
   | "groq"
   | "pocket"
+  | "kokoro"
   | "system"
   | "openrouter"
   | "elevenlabs"
   | "openai"
   | "openai-compatible"
-  | "android"
-  | "plethora";
+  | "android";
 export type TTSProviderId = TTSProvider;
 export type TTSRequestMode = "direct" | "proxy";
 export type TTSResponseFormat = "mp3" | "wav" | "pcm" | "opus" | "aac" | string;
@@ -78,13 +79,13 @@ export const TTS_PROVIDER_IDS: readonly TTSProvider[] = [
   "fal",
   "groq",
   "pocket",
+  "kokoro",
   "system",
   "openrouter",
   "elevenlabs",
   "openai",
   "openai-compatible",
   "android",
-  "plethora",
 ];
 
 export interface TTSPreset {
@@ -250,6 +251,13 @@ function makeProviderSettings(): TTSProviderSettingsMap {
       pocketQuality: "custom",
       pocketQuantization: "auto",
     }),
+    kokoro: defaultProviderSettings({
+      modelId: KOKORO_V1_0_MODEL_ID,
+      voiceId: "af_heart",
+      responseFormat: "wav",
+      speed: 1,
+      language: "Auto",
+    }),
     system: defaultProviderSettings({ modelId: "system", voiceId: "system-default" }),
     openrouter: defaultProviderSettings({ modelId: "hexgrad/kokoro-82m", voiceId: "af_bella" }),
     elevenlabs: defaultProviderSettings({ modelId: "eleven_multilingual_v2", voiceId: "Rachel" }),
@@ -265,7 +273,6 @@ function makeProviderSettings(): TTSProviderSettingsMap {
     // index. Desktop ignores this entry entirely (provider is hidden via
     // isNativeMobile()).
     android: defaultProviderSettings({ modelId: "kitten-nano", voiceId: "0" }),
-    plethora: defaultProviderSettings({ modelId: "plethora-neural-v1", voiceId: "neural-echo" }),
   };
 }
 
@@ -295,7 +302,19 @@ export function makeDefaultTTSVoiceProfiles(): TTSVoiceProfile[] {
     language: voice.language,
     createdAt: new Date(0).toISOString(),
   }));
-  return [...falVoices, ...groqVoices, ...pocketVoices];
+  const kokoroVoices = KOKORO_V1_0_VOICES.map((voice) => ({
+    id: `kokoro-builtin-${voice.id}`,
+    provider: "kokoro" as const,
+    name: voice.name,
+    kind: "builtin" as const,
+    voice: voice.id,
+    vendor: "Kokoro",
+    language: voice.language,
+    gender: voice.gender,
+    style: voice.accent,
+    createdAt: new Date(0).toISOString(),
+  }));
+  return [...falVoices, ...groqVoices, ...pocketVoices, ...kokoroVoices];
 }
 
 export function defaultVoiceIdForProvider(provider: string): string {
@@ -304,6 +323,8 @@ export function defaultVoiceIdForProvider(provider: string): string {
       return "groq-builtin-fiora";
     case "pocket":
       return "pocket-builtin-alba";
+    case "kokoro":
+      return "kokoro-builtin-af_heart";
     case "system":
       return "system-default";
     case "openrouter":
@@ -631,8 +652,18 @@ export function sanitizeTTSSettings(input: unknown): TTSSettings {
     getProviderSettings({ ...defaults, providers, provider } as TTSSettings, provider).voiceId ||
     defaultVoiceIdForProvider(provider);
   const selectedProviderProfiles = voiceProfiles.filter((profile) => profile.provider === provider);
-  const defaultVoiceId =
+  let defaultVoiceId =
     defaultVoiceCandidate || selectedProviderProfiles[0]?.id || defaultVoiceIdForProvider(provider);
+  // Older Set Default buttons only wrote the profile id. Preserve that
+  // selection even when the provider still points at the factory voice.
+  if (provider === "kokoro") {
+    const selected = selectedProviderProfiles.find(v => v.id === defaultVoiceId || v.voice === defaultVoiceId)
+      ?? selectedProviderProfiles.find(v => v.voice === providers.kokoro.voiceId);
+    if (selected?.voice) {
+      defaultVoiceId = selected.id;
+      providers.kokoro.voiceId = selected.voice;
+    }
+  }
   const defaultPresetIdCandidate = asString(migrated.defaultPresetId, defaults.defaultPresetId);
   const defaultPresetId = presets.some((preset) => preset.id === defaultPresetIdCandidate)
     ? defaultPresetIdCandidate
@@ -684,7 +715,7 @@ export function validateTTSConfiguration(settings: TTSSettings): {
 } {
   if (!settings.enabled) return { valid: true };
   const provider = String(settings.provider);
-  if (["pocket", "system", "android", "plethora"].includes(provider)) return { valid: true };
+  if (["pocket", "kokoro", "system", "android"].includes(provider)) return { valid: true };
   const config = getProviderSettings(settings, provider);
   if (provider === "fal" && config.requestMode === "proxy" && !config.proxyUrl.trim()) {
     return { valid: false, error: "Proxy URL is required for proxy mode." };

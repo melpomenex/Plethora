@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { detectDocumentVisualTheme } from "../../lib/visuals/designTokens";
 import { compileInteractiveFallbackSvg } from "../../lib/visuals/interactive/compiler";
 import { sanitizeSvg } from "../../lib/visuals/svg/sanitizer";
@@ -28,9 +28,9 @@ export function InteractiveVisualWidget({
     const theme = detectDocumentVisualTheme();
     const raw = compileInteractiveFallbackSvg(spec, params, stepIndex, theme);
     const sanitized = sanitizeSvg(raw.svg);
-    onSvgChange?.(sanitized.sanitizedSvg);
     return sanitized;
-  }, [spec, params, stepIndex, onSvgChange]);
+  }, [spec, params, stepIndex]);
+  useEffect(()=>{ onSvgChange?.(compiled.sanitizedSvg); },[compiled.sanitizedSvg,onSvgChange]);
 
   const steps = spec.steps ?? [];
   const activeStep = steps[stepIndex];

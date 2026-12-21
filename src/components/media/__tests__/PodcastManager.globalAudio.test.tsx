@@ -8,6 +8,7 @@ import { AudioPlaybackPersistence } from "../../../services/audio/audioPlaybackP
 import { resetAudioRuntimeForTests } from "../../../services/audio/audioRuntime";
 import { withAudioBoundaries } from "../../../services/audio/audioCoordinates";
 import { useDocumentStore } from "../../../stores/documentStore";
+import { initial } from "../../../lib/readingContinuation/model";
 import type { AudioEngine, AudioEngineEvents } from "../../../services/audio/htmlAudioEngine";
 import type { AudioSourceKey, ResolvedAudioItem } from "../../../types/audioEdition";
 import type { PodcastEpisode, PodcastFeed } from "../../../api/podcast";
@@ -37,6 +38,12 @@ const podcastApiMocks = vi.hoisted(() => ({
 }));
 
 const mobileShellState = vi.hoisted(() => ({ isMobile: false }));
+const readingMocks = vi.hoisted(() => ({
+  getReadingStopContext: vi.fn(),
+  submitReadingStopCommand: vi.fn(),
+}));
+
+vi.mock("../../../lib/readingContinuation/commands", () => readingMocks);
 
 const toastMocks = vi.hoisted(() => ({
   success: vi.fn(),
@@ -74,7 +81,8 @@ vi.mock("../../../lib/i18n", () => ({
   useI18n: () => ({ t: i18nT, locale: "en" }),
 }));
 
-vi.mock("../../common/Toast", () => ({
+vi.mock("../../common/Toast", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../common/Toast")>(),
   useToast: () => toastMocks,
 }));
 
@@ -83,6 +91,7 @@ vi.mock("../../common/Tabs", () => ({
 }));
 
 vi.mock("../../common/Tabs/TabContent", () => ({
+  useIsActiveTab: () => true,
   usePaneId: () => "pane-1",
   useTabId: () => "tab-1",
 }));
@@ -314,6 +323,7 @@ describe("Entry-point migration & podcast continuation (task 5.4)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mobileShellState.isMobile = false;
+    readingMocks.getReadingStopContext.mockResolvedValue(null);
     localStorage.clear();
     podcastApiMocks.feeds = [feed];
     podcastApiMocks.episodes = [ep1, ep2];
@@ -323,6 +333,36 @@ describe("Entry-point migration & podcast continuation (task 5.4)", () => {
   afterEach(async () => {
     useDocumentStore.setState({ documents: [] });
     await resetAudioRuntimeForTests(null);
+  });
+
+  it("saves a continuation for a promoted podcast document at the live audio offset", async () => {
+    const harness = createFakeOwnerHarness();
+    await resetAudioRuntimeForTests(harness.controller);
+    const state = initial();
+    readingMocks.getReadingStopContext.mockResolvedValue({
+      owner: "owner", generation: "generation", revision: "file-version",
+      currentRequest: null, position: null, state, heads: {},
+    });
+    readingMocks.submitReadingStopCommand.mockResolvedValue({ key: ["1", "actor", "1"], after: state });
+    render(<PodcastManager />);
+    fireEvent.click(await screen.findByText("Systems Radio"));
+    await screen.findByText("Episode One");
+    fireEvent.click(screen.getAllByTitle("Play episode")[0]);
+    const stop = await screen.findByRole("button", { name: "readingStop.continue" });
+    await waitFor(() => expect(harness.controller.getSnapshot()?.state).toBe("playing"));
+    await act(async () => {
+      harness.advanceClock(1500);
+      harness.sample.timeInPart = 33;
+      harness.events.at(-1)!.sample(harness.sample);
+    });
+    fireEvent.click(stop);
+    await waitFor(() => expect(readingMocks.submitReadingStopCommand).toHaveBeenCalledTimes(1));
+    expect(readingMocks.submitReadingStopCommand).toHaveBeenCalledWith(expect.objectContaining({
+      document: "doc-promoted-ep1",
+      mutation: { Decide: "Continue" },
+      checkpoint: expect.objectContaining({ position: expect.objectContaining({ type: "time", seconds: 33 }) }),
+    }));
+    expect(podcastApiMocks.markEpisodePlayed).not.toHaveBeenCalled();
   });
 
   it("starts PodcastManager playback with canonical episode identity, distinct promoted documentId, and unplayed feed continuation that advances after unmount and reattaches without re-seek", async () => {

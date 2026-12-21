@@ -58,12 +58,13 @@ describe("selectionActionRegistry", () => {
       "summarize",
       "simplify",
       "keyTerms",
+      "visualize",
       "ask",
       "learnThis",
       "studyPlan",
     ]);
     // Groups: {extract, extractDialog, highlight} | {copy, dictionary} | {flashcard} | AI…
-    expect(full.map((a) => a.menuGroup)).toEqual([1, 1, 1, 2, 2, 3, 4, 4, 4, 4, 4, 4, 4]);
+    expect(full.map((a) => a.menuGroup)).toEqual([1, 1, 1, 2, 2, 3, 4, 4, 4, 4, 4, 4, 4, 4]);
   });
 
   it("hides the whole AI block of the menu when AI is unavailable", () => {
@@ -96,6 +97,7 @@ describe("selectionActionRegistry", () => {
       "summarize",
       "simplify",
       "keyTerms",
+      "visualize",
       "ask",
       "learnThis",
       "askLibrary",
@@ -109,6 +111,7 @@ describe("selectionActionRegistry", () => {
       "summarize",
       "simplify",
       "keyTerms",
+      "visualize",
       "ask",
       "studyPlan",
     ]);

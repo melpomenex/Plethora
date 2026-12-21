@@ -23,8 +23,9 @@
  * don't bubble to the scrim.
  */
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { highestOverlayPriority, subscribeOverlayStack, PERMISSION_OVERLAY_PRIORITY } from "../../lib/overlayStack";
 import { X } from "@phosphor-icons/react";
 import { useMobileShell } from "../../hooks/useMobileShell";
 
@@ -59,6 +60,7 @@ export function MobileContextMenuSheet({
   const [visible, setVisible] = useState(false);
   const prevOverflowRef = useRef<string>("");
   const isMobile = useMobileShell();
+  const permissionInFront = useSyncExternalStore(subscribeOverlayStack, highestOverlayPriority, () => 0) >= PERMISSION_OVERLAY_PRIORITY;
   // Timestamp (ms) of the most recent open. The scrim ignores taps that land
   // within OPEN_TAP_GUARD_MS of opening: on touch devices the tap that opens
   // the sheet can still be in flight when the full-screen scrim mounts (its
@@ -103,7 +105,7 @@ export function MobileContextMenuSheet({
   useEffect(() => {
     if (!mounted) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && highestOverlayPriority() < PERMISSION_OVERLAY_PRIORITY) {
         e.preventDefault();
         e.stopPropagation();
         onClose();
@@ -129,6 +131,8 @@ export function MobileContextMenuSheet({
       }
       role="dialog"
       aria-modal="true"
+      aria-hidden={permissionInFront || !open ? true : undefined}
+      inert={permissionInFront || !open}
     >
       {/* Scrim: tap anywhere to dismiss (guarded against the opening tap). */}
       <div

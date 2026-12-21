@@ -7,6 +7,7 @@ import {
   resolveCloudAiProviderClass,
   setCloudAiDisclosurePresenter,
   setNativeRevocationHandler,
+  type CloudAiDisclosureInfo,
 } from '../cloudAiDisclosure';
 
 function presenterStub(accept: boolean) {
@@ -30,7 +31,7 @@ describe('cloud-AI first-use disclosure gate (v2 recipient-aware)', () => {
     expect(getAcknowledgedProviderClass()).toBeNull();
   });
 
-  it('re-prompts when recipient, featureClass, origin, or data scope changes, and caches identical scope', async () => {
+  it('remembers a single AI agreement across generation and review, and keeps other destinations separate', async () => {
     const presenter = presenterStub(true);
     setCloudAiDisclosurePresenter(presenter);
 
@@ -63,18 +64,18 @@ describe('cloud-AI first-use disclosure gate (v2 recipient-aware)', () => {
     ).resolves.toBe(true);
     expect(presenter).toHaveBeenCalledTimes(3);
 
-    // Same recipient & origin, expanded categories: MUST re-prompt
+    // The upfront AI agreement already disclosed images and diagram review.
     await expect(
       ensureCloudAiDisclosure({
         featureClass: 'ai_actions',
         provider: 'openai',
-        categories: ['images'],
+        categories: ['images'], purpose: 'Scientific diagram review', model: 'different-model',
       })
     ).resolves.toBe(true);
-    expect(presenter).toHaveBeenCalledTimes(4);
+    expect(presenter).toHaveBeenCalledTimes(3);
   });
 
-  it('re-prompts when switching to Plethora-hosted class', async () => {
+  it('re-prompts when changing the external destination', async () => {
     const presenter = presenterStub(true);
     setCloudAiDisclosurePresenter(presenter);
 
@@ -82,10 +83,10 @@ describe('cloud-AI first-use disclosure gate (v2 recipient-aware)', () => {
     expect(getAcknowledgedProviderClass()).toBe('byo-key');
 
     await expect(
-      ensureCloudAiDisclosure({ featureClass: 'embeddings', provider: 'plethora' })
+      ensureCloudAiDisclosure({ featureClass: 'embeddings', provider: 'cohere' })
     ).resolves.toBe(true);
     expect(presenter).toHaveBeenCalledTimes(2);
-    expect(getAcknowledgedProviderClass()).toBe('plethora-hosted');
+    expect(getAcknowledgedProviderClass()).toBe('byo-key');
   });
 
   it('a denial does not persist; no presenter proceeds without persisting', async () => {
@@ -131,8 +132,7 @@ describe('cloud-AI first-use disclosure gate (v2 recipient-aware)', () => {
     expect(getAcknowledgedProviderClass()).toBeNull();
   });
 
-  it('classifies only the Plethora-hosted destination as its own class', () => {
-    expect(resolveCloudAiProviderClass('plethora')).toBe('plethora-hosted');
+  it('classifies user-selected providers consistently', () => {
     expect(resolveCloudAiProviderClass('openai')).toBe('byo-key');
     expect(resolveCloudAiProviderClass('ollama')).toBe('byo-key');
   });
@@ -178,4 +178,39 @@ describe('cloud-AI first-use disclosure gate (v2 recipient-aware)', () => {
     await expect(p1).resolves.toBe(false);
     await expect(p2).resolves.toBe(false);
   });
+  it('cancels a waiting request without cancelling another waiter for the same agreement', async () => {
+    let approve!: (choice: boolean) => void;
+    const presenter = vi.fn((_info: CloudAiDisclosureInfo, _signal?: AbortSignal) => new Promise<boolean>(resolve => { approve = resolve; }));
+    setCloudAiDisclosurePresenter(presenter);
+    const abort = new AbortController();
+    const opts = { featureClass: 'ai_actions', provider: 'openrouter' } as const;
+    const one = ensureCloudAiDisclosure({ ...opts, signal: abort.signal });
+    const two = ensureCloudAiDisclosure({ ...opts, model: 'openrouter/free', purpose: 'review' });
+    await Promise.resolve();
+    abort.abort();
+    await expect(one).resolves.toBe(false);
+    expect(presenter.mock.calls[0][1]?.aborted).toBe(false);
+    approve(true);
+    await expect(two).resolves.toBe(true);
+    expect(presenter).toHaveBeenCalledTimes(1);
+    expect(isCloudAiDisclosed(opts)).toBe(true);
+  });
+
+  it('closes abandoned prompts without persisting permission or blocking the next request', async () => {
+    const presenter = vi.fn((_info: CloudAiDisclosureInfo, _signal?: AbortSignal) => new Promise<boolean>(() => {}));
+    setCloudAiDisclosurePresenter(presenter);
+    const abort = new AbortController();
+    const opts = { featureClass: 'ai_actions', provider: 'openrouter' } as const;
+    const pending = ensureCloudAiDisclosure({ ...opts, signal: abort.signal });
+    await Promise.resolve();
+    abort.abort();
+    await expect(pending).resolves.toBe(false);
+    expect(presenter.mock.calls[0][1]?.aborted).toBe(true);
+    expect(isCloudAiDisclosed(opts)).toBe(false);
+    const next = presenterStub(true);
+    setCloudAiDisclosurePresenter(next);
+    await expect(ensureCloudAiDisclosure(opts)).resolves.toBe(true);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
 });

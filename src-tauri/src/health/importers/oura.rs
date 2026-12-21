@@ -42,7 +42,11 @@ impl WearableImportAdapter for OuraExportAdapter {
                 supports_detailed_stages: true,
                 supports_stage_totals_only: true,
                 supports_timezone: true,
-                supported_extensions: vec!["zip".to_string(), "csv".to_string(), "json".to_string()],
+                supported_extensions: vec![
+                    "zip".to_string(),
+                    "csv".to_string(),
+                    "json".to_string(),
+                ],
                 supported_categories: vec![
                     HealthDataCategory::Sleep,
                     HealthDataCategory::SleepStages,
@@ -76,7 +80,9 @@ impl WearableImportAdapter for OuraExportAdapter {
                     format_label: "Oura Web Data Export (.zip)".to_string(),
                     confidence: DetectionConfidence::Confident,
                     score: 97,
-                    reasons: vec!["Archive contains Oura sleep.csv / daily_readiness.csv".to_string()],
+                    reasons: vec![
+                        "Archive contains Oura sleep.csv / daily_readiness.csv".to_string()
+                    ],
                 });
             }
             return None;
@@ -87,8 +93,16 @@ impl WearableImportAdapter for OuraExportAdapter {
             .iter()
             .map(|h| h.trim().to_ascii_lowercase())
             .collect();
-        if headers_lower.iter().any(|h| h == "bedtime_start" || h == "bedtimestart")
-            && (headers_lower.iter().any(|h| h == "sleep_phase_5_min" || h == "average_hrv" || h == "lowest_heart_rate" || h == "total_sleep_duration" || h == "totalsleepduration"))
+        if headers_lower
+            .iter()
+            .any(|h| h == "bedtime_start" || h == "bedtimestart")
+            && (headers_lower.iter().any(|h| {
+                h == "sleep_phase_5_min"
+                    || h == "average_hrv"
+                    || h == "lowest_heart_rate"
+                    || h == "total_sleep_duration"
+                    || h == "totalsleepduration"
+            }))
         {
             return Some(DetectionCandidate {
                 provider_id: HealthProviderId::Oura,
@@ -128,17 +142,32 @@ impl WearableImportAdapter for OuraExportAdapter {
             let sleep_idx = archive
                 .entries()
                 .iter()
-                .find(|e| !e.is_dir && e.normalized_path.to_ascii_lowercase().ends_with("sleep.csv"))
+                .find(|e| {
+                    !e.is_dir
+                        && e.normalized_path
+                            .to_ascii_lowercase()
+                            .ends_with("sleep.csv")
+                })
                 .map(|e| e.index);
             let daily_sleep_idx = archive
                 .entries()
                 .iter()
-                .find(|e| !e.is_dir && e.normalized_path.to_ascii_lowercase().ends_with("daily_sleep.csv"))
+                .find(|e| {
+                    !e.is_dir
+                        && e.normalized_path
+                            .to_ascii_lowercase()
+                            .ends_with("daily_sleep.csv")
+                })
                 .map(|e| e.index);
             let readiness_idx = archive
                 .entries()
                 .iter()
-                .find(|e| !e.is_dir && e.normalized_path.to_ascii_lowercase().ends_with("daily_readiness.csv"))
+                .find(|e| {
+                    !e.is_dir
+                        && e.normalized_path
+                            .to_ascii_lowercase()
+                            .ends_with("daily_readiness.csv")
+                })
                 .map(|e| e.index);
 
             if sleep_idx.is_none() && daily_sleep_idx.is_none() && readiness_idx.is_none() {
@@ -158,17 +187,41 @@ impl WearableImportAdapter for OuraExportAdapter {
                     });
                 }
                 archive.stream_entry(idx, cancel, |r| {
-                    parse_oura_sleep_csv(r, streaming_limits, cancel, now, &mut batch, &mut invalid_records, &mut row_errors)
+                    parse_oura_sleep_csv(
+                        r,
+                        streaming_limits,
+                        cancel,
+                        now,
+                        &mut batch,
+                        &mut invalid_records,
+                        &mut row_errors,
+                    )
                 })?;
             }
             if let Some(idx) = daily_sleep_idx {
                 archive.stream_entry(idx, cancel, |r| {
-                    parse_oura_score_csv(r, streaming_limits, cancel, now, "Oura Sleep Score", "oura_sleep_score_v2", &mut batch)
+                    parse_oura_score_csv(
+                        r,
+                        streaming_limits,
+                        cancel,
+                        now,
+                        "Oura Sleep Score",
+                        "oura_sleep_score_v2",
+                        &mut batch,
+                    )
                 })?;
             }
             if let Some(idx) = readiness_idx {
                 archive.stream_entry(idx, cancel, |r| {
-                    parse_oura_score_csv(r, streaming_limits, cancel, now, "Oura Readiness", "oura_readiness_v2", &mut batch)
+                    parse_oura_score_csv(
+                        r,
+                        streaming_limits,
+                        cancel,
+                        now,
+                        "Oura Readiness",
+                        "oura_readiness_v2",
+                        &mut batch,
+                    )
                 })?;
             }
 
@@ -283,10 +336,18 @@ fn parse_oura_sleep_csv<R: Read>(
             .and_then(|v| v.parse::<f64>().ok())
             .map(|s| s / 60.0)
             .or(Some(span_mins));
-        let awake_mins = get("awake_time").and_then(|v| v.parse::<f64>().ok()).map(|s| s / 60.0);
-        let light_mins = get("light_sleep_duration").and_then(|v| v.parse::<f64>().ok()).map(|s| s / 60.0);
-        let deep_mins = get("deep_sleep_duration").and_then(|v| v.parse::<f64>().ok()).map(|s| s / 60.0);
-        let rem_mins = get("rem_sleep_duration").and_then(|v| v.parse::<f64>().ok()).map(|s| s / 60.0);
+        let awake_mins = get("awake_time")
+            .and_then(|v| v.parse::<f64>().ok())
+            .map(|s| s / 60.0);
+        let light_mins = get("light_sleep_duration")
+            .and_then(|v| v.parse::<f64>().ok())
+            .map(|s| s / 60.0);
+        let deep_mins = get("deep_sleep_duration")
+            .and_then(|v| v.parse::<f64>().ok())
+            .map(|s| s / 60.0);
+        let rem_mins = get("rem_sleep_duration")
+            .and_then(|v| v.parse::<f64>().ok())
+            .map(|s| s / 60.0);
         let efficiency = get("efficiency").and_then(|v| v.parse::<f64>().ok());
 
         let kind_str = get("type").unwrap_or("long_sleep");
@@ -331,7 +392,8 @@ fn parse_oura_sleep_csv<R: Read>(
 
         let mut flags = Vec::new();
         if stages.is_empty()
-            && (light_mins.unwrap_or(0.0) + deep_mins.unwrap_or(0.0) + rem_mins.unwrap_or(0.0)) > 0.0
+            && (light_mins.unwrap_or(0.0) + deep_mins.unwrap_or(0.0) + rem_mins.unwrap_or(0.0))
+                > 0.0
         {
             flags.push(SleepQualityFlag::AggregateStageDurationsOnly);
         }
@@ -366,7 +428,10 @@ fn parse_oura_sleep_csv<R: Read>(
             stages,
         });
 
-        if let Some(hrv) = get("average_hrv").and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0) {
+        if let Some(hrv) = get("average_hrv")
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+        {
             let p_ext = format!("oura_hrv_{end_ms}");
             batch.physio_observations.push(PhysiologicalObservation {
                 id: format!("obs_{p_ext}"),
@@ -418,7 +483,10 @@ fn parse_oura_sleep_csv<R: Read>(
             });
         }
 
-        if let Some(breath) = get("average_breath").and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0) {
+        if let Some(breath) = get("average_breath")
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+        {
             let p_ext = format!("oura_resp_{end_ms}");
             batch.physio_observations.push(PhysiologicalObservation {
                 id: format!("obs_{p_ext}"),
@@ -480,7 +548,10 @@ fn parse_oura_score_csv<R: Read>(
         let ts = parse_timestamp_with_offset(&format!("{day}T08:00:00Z"))
             .map(|(ms, _)| ms)
             .unwrap_or(now_ms);
-        if let Some(score) = row.get(score_idx).and_then(|s| s.trim().parse::<f64>().ok()) {
+        if let Some(score) = row
+            .get(score_idx)
+            .and_then(|s| s.trim().parse::<f64>().ok())
+        {
             let ext_id = format!("{algo_id}_{day}");
             batch.recovery_observations.push(RecoveryObservation {
                 id: format!("rec_{ext_id}"),

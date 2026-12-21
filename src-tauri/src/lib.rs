@@ -16,7 +16,6 @@ mod commands;
 pub mod database;
 pub mod diagnostics;
 mod demo;
-mod entitlements;
 pub mod error;
 mod generator;
 mod rss_preferences;
@@ -50,8 +49,6 @@ pub mod study_trail;
 // directly without a Tauri runtime.
 pub mod mobile;
 pub mod pdf;
-mod plethora_auth;
-mod plethora_cloud;
 mod pocket_tts;
 pub mod podcast;
 pub mod processor;
@@ -61,7 +58,6 @@ mod scheduler_identity;
 mod segmentation;
 mod services;
 mod study_json_import;
-mod sync;
 mod tas;
 mod threadreader;
 pub mod transcription;
@@ -86,6 +82,7 @@ mod external_open;
 #[cfg(desktop)]
 mod tray;
 
+mod epub_menu;
 mod epub_server;
 #[cfg(test)]
 mod golden_test_support;
@@ -423,8 +420,6 @@ async fn start_optional_runtime(
     if state.optional_started.swap(true, Ordering::AcqRel) {
         return Ok(());
     }
-    sync::scheduler::init(app.clone());
-    startup_trace::mark("sync-scheduler-initialized");
     if let Err(error) =
         browser_sync_server::initialize_if_enabled(Arc::new(repository.inner().clone()), app, None)
             .await
@@ -1067,21 +1062,6 @@ pub fn run() {
     { builder = builder.plugin(plethora_credential_vault::init()); }
     #[cfg(feature = "native-healthkit")]
     { builder = builder.plugin(plethora_healthkit::init()); }
-    #[cfg(not(plethora_store))]
-    { builder = builder
-        // StoreKit 2 billing (iOS): native product query, purchase with
-        // appAccountToken, verified entitlements, restore, and the
-        // Transaction.updates listener. On non-iOS targets every command
-        // returns a typed UNSUPPORTED error (the crate compiles everywhere so
-        // the command surface exists; the Swift side loads on iOS only).
-        .plugin(plethora_storekit::init())
-        // Google Play Billing (Android): native product query, purchase with
-        // obfuscatedAccountId, query/restore, and PurchasesUpdatedListener
-        // events. On non-Android targets every command returns
-        // platform_unsupported (the crate compiles everywhere so the command
-        // surface exists; the Kotlin side loads on Android only).
-        .plugin(plethora_playbilling::init());
-    }
 
     // Updater + process (relaunch after install) are desktop-only.
     // The plugin reads its config from the `plugins.updater` block in
@@ -1246,8 +1226,10 @@ pub fn run() {
             install_panic_hook(app_handle.clone());
             log_startup(&app_handle, "startup: begin");
             startup_trace::mark("setup-entry");
+            app.manage(epub_menu::EpubMenuState::default());
             #[cfg(target_os = "linux")]
             if let Some(window) = app.get_webview_window("main") {
+                epub_menu::attach(&window);
                 startup_trace::attach_webview(&window);
             }
 
@@ -1388,13 +1370,6 @@ pub fn run() {
                 // document_id -> plugin job id for running on-device STT jobs
                 // (cancel support for transcribe_audio_file_on_device).
                 app.manage(commands::podcast::OnDeviceSttJobs::default());
-                app.manage(Arc::new(entitlements::EntitlementCache::new()));
-                app.manage(Arc::new(plethora_auth::AuthManager::new()));
-                startup_trace::mark("auth-init-start");
-                plethora_auth::init(app.clone());
-                startup_trace::mark("auth-init-complete");
-                app.manage(Arc::new(plethora_cloud::CloudJobService::new()));
-                app.manage(Arc::new(sync::SyncEngine::new()));
 
                 // Initialize the OCR processor with defaults before any IPC
                 // can arrive: cold-start OCR commands used to fail with
@@ -1434,7 +1409,6 @@ pub fn run() {
                     format!("Failed to create app data dir: {}", app_dir.display())
                 })?;
 
-                sync::keys::init_storage(app_dir.clone());
 
                 log_startup(&app_handle, "startup: app data dir ready");
 
@@ -1852,6 +1826,7 @@ pub fn run() {
             wait_for_backend_ready,
             start_optional_runtime,
             ping_health,
+            epub_menu::set_epub_menu_region,
             commands::health::health_list_providers,
             commands::health_cloud::health_connect_cloud,
             commands::health_cloud::health_sync_cloud,
@@ -2699,10 +2674,6 @@ pub fn run() {
             commands::backup_restore,
             commands::backup_list,
             commands::backup_delete,
-            commands::cloud_sync_init,
-            commands::cloud_sync_now,
-            commands::cloud_sync_get_status,
-            commands::cloud_sync_resolve_conflicts,
             commands::cloud_list_files,
             commands::cloud_import_files,
             commands::import_collection_archive,
@@ -2929,50 +2900,6 @@ pub fn run() {
             commands::tas::compute_tag_centroids,
             commands::tas::get_tas_config,
             commands::tas::update_tas_config,
-            // Entitlements commands
-            entitlements::entitlement_get_snapshot,
-            entitlements::entitlement_refresh,
-            entitlements::entitlement_override_set,
-            entitlements::entitlement_override_clear,
-            // Plethora Auth commands
-            plethora_auth::account_get_state,
-            plethora_auth::account_sign_in,
-            plethora_auth::account_auth_register,
-            plethora_auth::account_auth_login,
-            plethora_auth::account_sync_session,
-            plethora_auth::account_sign_out,
-            plethora_auth::account_refresh,
-            plethora_auth::account_list_devices,
-            plethora_auth::account_revoke_device,
-            // Plethora Cloud commands
-            plethora_cloud::cloud_job_submit,
-            plethora_cloud::cloud_job_get_status,
-            plethora_cloud::cloud_job_cancel,
-            // Sync commands
-            sync::sync_get_status,
-            sync::sync_push,
-            sync::sync_pull,
-            sync::sync_run,
-            sync::sync_list_issues,
-            sync::sync_resolve_issue,
-            sync::sync_bootstrap_upload,
-            sync::sync_generate_recovery_key,
-            sync::sync_store_recovery_key,
-            sync::sync_ack_recovery_key,
-            sync::sync_recovery_key_acknowledged,
-            sync::sync_clear_recovery_ack,
-            sync::sync_pairing_begin,
-            sync::sync_pairing_export,
-            sync::sync_pairing_accept,
-            sync::sync_revoke_device_epoch,
-            sync::sync_revoke_sync_device,
-            sync::sync_on_network_restored,
-            sync::sync_set_online,
-            sync::sync_set_wifi_only,
-            sync::sync_set_on_wifi,
-            sync::sync_fetch_storage_usage,
-            sync::sync_upload_blob,
-            sync::sync_has_master_key,
             commands::create_recording_session,
             commands::get_recording_session,
             commands::find_session_by_document_id,
@@ -3241,7 +3168,6 @@ pub fn run() {
         .expect("error while running tauri application")
         .run(|app_handle, event| {
             external_open::on_run_event(&app_handle, &event);
-            sync::scheduler::on_run_event(&event);
             if matches!(&event, tauri::RunEvent::Exit) {
                 if let Some(diag) = diagnostics::global_diagnostics() {
                     diag.shutdown();

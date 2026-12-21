@@ -5,6 +5,7 @@ import { requestPaidConsent } from "../../utils/aiBillingConsent";
 import { t } from "../../lib/i18n";
 import { useOverlayDismissal } from "../../hooks/useOverlayDismissal";
 import { getPocketLanguage, getPocketVoice } from "../../api/tts/pocketCatalog";
+import { parseKokoroVoicePrefix } from "../../api/tts/kokoroCatalog";
 import { Star } from "@phosphor-icons/react";
 
 export interface ParsedVoiceMetadata {
@@ -19,8 +20,8 @@ export function parseVoiceMetadata(voice: Pick<TTSVoiceInfo, "id" | "language" |
   const id = voice.id;
   const aura = id.match(/^aura-2-[^-]+-([a-z]{2}(?:-[A-Z]{2})?)$/);
   if (aura) return { language: aura[1] };
-  const af = id.match(/^([a-z])([fm])_[^_]+$/i);
-  if (af) return { gender: af[2].toLowerCase() === "f" ? "female" : "male" };
+  const kokoro = parseKokoroVoicePrefix(id);
+  if (kokoro) return { language: kokoro.language, gender: kokoro.gender, style: kokoro.accent };
   const underscoredLanguage = id.match(/^([a-z]{2}(?:-[A-Z]{2})?)_[^_]+(?:_([a-z-]+))?$/);
   if (underscoredLanguage) return { language: underscoredLanguage[1], style: underscoredLanguage[2] };
   const namespaced = id.match(/^([a-z]{2}(?:-[A-Z]{2})?)-[^:]+:/);

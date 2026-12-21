@@ -1,3 +1,0 @@
--keep class com.plethora.playbilling.** { *; }
--keep @app.tauri.annotation.TauriPlugin class *
--keep @app.tauri.annotation.Command class *

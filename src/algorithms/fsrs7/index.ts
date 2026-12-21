@@ -1,5 +1,5 @@
-export { DEFAULT_FSRS7_PARAMETERS } from "./defaultParameters";
-export { replayHistory } from "./replay";
+export { DEFAULT_FSRS7_PARAMETERS } from "./defaultParameters.js";
+export { replayHistory } from "./replay.js";
 export {
   currentRetrievability,
   forgettingCurveScalarForState,
@@ -11,7 +11,7 @@ export {
   D_MIN,
   S_MAX,
   S_MIN,
-} from "./schedule";
+} from "./schedule.js";
 export type {
   Fsrs7ItemState,
   Fsrs7MemoryState,
@@ -19,4 +19,4 @@ export type {
   Fsrs7Parameters,
   Fsrs7ReviewLogEntry,
   Fsrs7ScheduleOptions,
-} from "./types";
+} from "./types.js";

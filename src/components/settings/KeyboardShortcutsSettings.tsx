@@ -2,6 +2,7 @@
  * Keyboard Shortcut Settings Component
  */
 
+import { SettingsSearchTarget } from "./search/SettingsSearchNavigation";
 import { useState } from "react";
 import {
   type ShortcutAction,
@@ -22,6 +23,7 @@ const shortcutCategoryLabels: Record<ShortcutCategory, string> = {
   [ShortcutCategory.Editing]: "settings.shortcutCategory.editing",
   [ShortcutCategory.View]: "settings.shortcutCategory.view",
   [ShortcutCategory.Review]: "settings.shortcutCategory.review",
+  [ShortcutCategory.ReadingActions]: "readingStop.title",
   [ShortcutCategory.Documents]: "settings.shortcutCategory.documents",
   [ShortcutCategory.Flashcards]: "settings.shortcutCategory.flashcards",
   [ShortcutCategory.General]: "settings.shortcutCategory.general",
@@ -162,6 +164,9 @@ function translateWithFallback(
 }
 
 function getShortcutCopy(shortcut: ShortcutAction, t: (key: string) => string) {
+  if (shortcut.category === ShortcutCategory.ReadingActions) {
+    return { name: t(shortcut.id), description: shortcut.description };
+  }
   const translationKeys = shortcutLabels[shortcut.id];
 
   return {
@@ -218,6 +223,7 @@ function ShortcutRecorder({
 
   return (
     <button
+      data-recording-shortcut={isRecording || undefined}
       onClick={handleRecord}
       className={`px-3 py-2 border border-border rounded-md text-sm min-w-32 transition-colors ${
         isRecording
@@ -298,13 +304,15 @@ export function KeyboardShortcutSettings({ onChange }: { onChange: () => void })
 
         {Object.entries(grouped).map(([category, shortcutsInCategory]) => (
           <div key={category} className="mb-6">
-            <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">
-              {translateWithFallback(
-                t,
-                shortcutCategoryLabels[category as ShortcutCategory],
-                category
+            <div className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">
+              {category === ShortcutCategory.ReadingActions ? (
+                <SettingsSearchTarget id="shortcuts.readingActions" label={t("readingStop.title")}>
+                  <h3>{t("readingStop.title")}</h3>
+                </SettingsSearchTarget>
+              ) : (
+                <h3>{translateWithFallback(t, shortcutCategoryLabels[category as ShortcutCategory], category)}</h3>
               )}
-            </h3>
+            </div>
 
             <div className="space-y-1">
               {shortcutsInCategory.map((shortcut) => {

@@ -30,17 +30,38 @@ pub fn generate_summary_markdown(
     let _ = writeln!(out, "## Environment");
     let _ = writeln!(out, "- **App Version**: {}", session.app_version);
     let _ = writeln!(out, "- **Build ID**: {}", session.build_id);
-    let _ = writeln!(out, "- **Platform / Arch**: {} / {}", session.platform, session.arch);
+    let _ = writeln!(
+        out,
+        "- **Platform / Arch**: {} / {}",
+        session.platform, session.arch
+    );
     let _ = writeln!(out, "- **Session ID**: `{}`", session.session_id);
     let _ = writeln!(out, "- **Diagnostic Mode**: {:?}", session.diagnostic_mode);
-    let _ = writeln!(out, "- **WebView Backend**: {} ({})", graphics.webview_backend, graphics.webkit_version.as_deref().unwrap_or("unknown"));
-    let _ = writeln!(out, "- **Graphics**: {} (backend={}, reason={}, session={}, compositor={}, gpu={})",
-        graphics.renderer, graphics.graphics_backend, graphics.policy_reason, graphics.session_type, graphics.compositor, graphics.gpu_vendor);
+    let _ = writeln!(
+        out,
+        "- **WebView Backend**: {} ({})",
+        graphics.webview_backend,
+        graphics.webkit_version.as_deref().unwrap_or("unknown")
+    );
+    let _ = writeln!(
+        out,
+        "- **Graphics**: {} (backend={}, reason={}, session={}, compositor={}, gpu={})",
+        graphics.renderer,
+        graphics.graphics_backend,
+        graphics.policy_reason,
+        graphics.session_type,
+        graphics.compositor,
+        graphics.gpu_vendor
+    );
 
     if let Some(prev) = previous_session {
         let _ = writeln!(out, "\n## Previous Session");
         let _ = writeln!(out, "- **Session ID**: `{}`", prev.session_id);
-        let _ = writeln!(out, "- **Exit Classification**: {:?}", prev.exit_classification);
+        let _ = writeln!(
+            out,
+            "- **Exit Classification**: {:?}",
+            prev.exit_classification
+        );
         if let Some(ref p) = prev.panic_summary {
             let _ = writeln!(out, "- **Panic Summary**: {}", redact_string(p));
         }
@@ -69,7 +90,11 @@ pub fn generate_summary_markdown(
         .iter()
         .filter(|e| matches!(e.level, DiagnosticLevel::Error | DiagnosticLevel::Warn))
         .collect();
-    let _ = writeln!(out, "\n## Recent Errors & Warnings ({})", errors_and_warnings.len());
+    let _ = writeln!(
+        out,
+        "\n## Recent Errors & Warnings ({})",
+        errors_and_warnings.len()
+    );
     for ev in errors_and_warnings.iter().rev().take(25) {
         let _ = writeln!(
             out,
@@ -85,28 +110,61 @@ pub fn generate_summary_markdown(
     }
 
     let _ = writeln!(out, "\n## Slowest Operations");
-    let _ = writeln!(out, "- **IPC**: total={}, slow={}, failures={}, avg={:.1}ms, pending={}",
-        ipc.total_recorded, ipc.slow_count, ipc.failure_count, ipc.avg_latency_ms, ipc.pending_count);
+    let _ = writeln!(
+        out,
+        "- **IPC**: total={}, slow={}, failures={}, avg={:.1}ms, pending={}",
+        ipc.total_recorded,
+        ipc.slow_count,
+        ipc.failure_count,
+        ipc.avg_latency_ms,
+        ipc.pending_count
+    );
     for op in ipc.slowest_recent.iter().take(5) {
-        let _ = writeln!(out, "  - IPC `{}`: {}ms (success={}, corr=`{}`)", op.command, op.duration_ms, op.success, op.correlation_id);
+        let _ = writeln!(
+            out,
+            "  - IPC `{}`: {}ms (success={}, corr=`{}`)",
+            op.command, op.duration_ms, op.success, op.correlation_id
+        );
     }
-    let _ = writeln!(out, "- **Database**: total={}, slow={}, busy_locked={}, timeouts={}, avg={:.1}ms",
-        db.total_operations, db.slow_operations, db.busy_locked_errors, db.timeout_errors, db.avg_latency_ms);
+    let _ = writeln!(
+        out,
+        "- **Database**: total={}, slow={}, busy_locked={}, timeouts={}, avg={:.1}ms",
+        db.total_operations,
+        db.slow_operations,
+        db.busy_locked_errors,
+        db.timeout_errors,
+        db.avg_latency_ms
+    );
     for op in db.slowest_recent.iter().take(5) {
-        let _ = writeln!(out, "  - DB `{}`: {}ms (success={})", op.category, op.duration_ms, op.success);
+        let _ = writeln!(
+            out,
+            "  - DB `{}`: {}ms (success={})",
+            op.category, op.duration_ms, op.success
+        );
     }
 
     if !ipc.pending.is_empty() {
         let _ = writeln!(out, "\n## Pending IPC Operations ({})", ipc.pending.len());
         for p in ipc.pending.iter().take(15) {
-            let _ = writeln!(out, "- `{}` (corr=`{}`, started_mono={}ms)", p.command, p.correlation_id, p.start_monotonic_ms);
+            let _ = writeln!(
+                out,
+                "- `{}` (corr=`{}`, started_mono={}ms)",
+                p.command, p.correlation_id, p.start_monotonic_ms
+            );
         }
     }
 
     let _ = writeln!(out, "\n## Active Background Tasks ({})", active_tasks.len());
     for t in active_tasks.iter().take(15) {
-        let _ = writeln!(out, "- `{}` ({:?}, exec={}ms, queue={}ms, corr=`{}`)",
-            t.task_type, t.state, t.execution_duration_ms, t.queue_duration_ms, t.correlation_id.as_deref().unwrap_or("-"));
+        let _ = writeln!(
+            out,
+            "- `{}` ({:?}, exec={}ms, queue={}ms, corr=`{}`)",
+            t.task_type,
+            t.state,
+            t.execution_duration_ms,
+            t.queue_duration_ms,
+            t.correlation_id.as_deref().unwrap_or("-")
+        );
     }
 
     let media_events: Vec<&DiagnosticEvent> = events
@@ -115,7 +173,15 @@ pub fn generate_summary_markdown(
         .collect();
     let _ = writeln!(out, "\n## Recent Media Events ({})", media_events.len());
     for ev in media_events.iter().rev().take(20) {
-        let _ = writeln!(out, "- {} [{}] `{}`: {} (dur={:?}ms)", ev.timestamp, ev.level.as_str(), ev.component, ev.event, ev.duration_ms);
+        let _ = writeln!(
+            out,
+            "- {} [{}] `{}`: {} (dur={:?}ms)",
+            ev.timestamp,
+            ev.level.as_str(),
+            ev.component,
+            ev.event,
+            ev.duration_ms
+        );
     }
 
     if let (Some(first), Some(last)) = (metrics.first(), metrics.last()) {
@@ -132,7 +198,10 @@ pub fn generate_summary_markdown(
     }
 
     let _ = writeln!(out, "\n## Diagnostic Completeness & Uncertainty");
-    let _ = writeln!(out, "- Dropped events due to backpressure: {dropped_events}");
+    let _ = writeln!(
+        out,
+        "- Dropped events due to backpressure: {dropped_events}"
+    );
     let _ = writeln!(out, "- Writer I/O errors: {writer_errors}");
     let _ = writeln!(out, "- Note: Correlations in timelines do not establish causal root cause without further reproduction.");
     let _ = writeln!(out, "\n## Supporting Files");

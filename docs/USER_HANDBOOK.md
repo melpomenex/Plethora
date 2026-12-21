@@ -57,7 +57,7 @@ When you first launch Plethora, you'll see the **Dashboard** (**Today**) organiz
 3. **Learn** (`Study Plans`) - Structured study plans, guided reading sessions, and language learning
 4. **Review** (`Review`) - Spaced-repetition flashcards, reading queue, and scroll mode
 5. **Discover** (`RSS`) - Smart feeds, podcasts, newsletters, and the built-in web browser
-6. **Knowledge** (`Knowledge Sphere`) - Knowledge Atlas, 2D network graph, Document Q&A, and NotebookLM
+6. **Knowledge** (`Knowledge Sphere`) - Knowledge Atlas, 2D network graph, Ask, and NotebookLM
 7. **Insights** (`Learning Insights`) - Learning insights, competency progress, and analytics
 
 ### Today Workspace & Personalized Learning Sessions
@@ -103,6 +103,14 @@ Let's import your first document:
    - **Arxiv**: Paste a research paper ID or URL
 4. Wait for processing
    - If auto-segmentation is enabled in Settings, the document will be automatically split into extracts after import
+
+---
+
+### Recent changes in the reader and on desktop
+
+- **Read from the Queue.** With the new document scheduler active, the default reading shortcuts are **Alt+1** Continue later, **Alt+2** Skip for now, **Alt+3** Done reading, **Alt+4** Available now, and **Alt+5** Change date. Change them under **Settings → Shortcuts**. The **Schedule** view refreshes after a reading action; Skip does not create a scheduled appointment. Flashcard grades still use their own controls.
+- **Listen with Kokoro.** On supported desktop builds, choose **Kokoro-82M (Local)** under **Settings → Text to Speech**. The v1.0 catalog has 54 voices. Preview a voice before selecting it, then start **Read aloud** in the reader. Plethora uses the saved voice when speech starts, not simply when you open a document.
+- **Use the browser edition where it fits.** Browser and desktop features differ. Open a local file through the browser’s file picker if an installed-app file or share action isn’t available. For a web import the browser cannot retrieve, try importing a local copy instead. Don’t assume that experimental browser workflows or native tools are available in your build.
 
 ---
 
@@ -378,30 +386,92 @@ In hands-free audio review, Plethora automatically confirms Arena Pick so playba
 
 ### Document Reading Schedule (Incremental Reading)
 
-FSRS-7 is the **flashcard** scheduler — it trains on Q&A, cloze, and basic cards, where the goal is long-term recall. (Legacy schedulers such as SM-18 and SM-20 remain in the codebase but are hidden from the UI.) **Documents** (the articles, papers, and passages you read via Incremental Reading) are scheduled by a **modified FSRS-7** — the *Engaging* scheduler — tuned for a different goal: keeping content in regular rotation rather than maximizing long-term retention of a single fact. It runs in its own FSRS instance, separate from your flashcard scheduler, so the **stability**, **stability (fast)**, and **difficulty** values you see for a document in the Schedule view are real FSRS-7 memory parameters.
+Reading Continuation schedules when a whole document becomes eligible to return to the reading queue. It is a calendar-and-priority policy, not a memory model. Your chosen learning scheduler still handles flashcards and independently rated extracts. There is no document recall grade, FSRS stability update, or flashcard training event when you stop reading.
 
-**Two scheduling tracks, not one.** This is the single biggest source of confusion:
+If the upgrade button is available, open **Queue → Reading Queue** and choose **Upgrade document scheduling**. Confirm the local backup, then open a new reading session. Libraries that have not been upgraded may still show the old document ratings. Once upgraded, open **Queue → Schedule** to see saved reading dates. You do not need to restart after a reading decision.
 
-- **Flashcards** → FSRS-7 (production scheduler in Learning settings) → writes to the review history that trains the FSRS optimizer.
-- **Documents** → a **modified FSRS-7** (the *Engaging* scheduler, used everywhere you rate a document in the app; a fixed-interval *Incremental* scheduler is used only as a fallback for API/MCP) → tracked separately, and **does not feed the flashcard scheduler at all.**
+#### What the reader actions do
 
-Rating a document uses the **same four buttons** as a flashcard — Again / Hard / Good / Easy — but the grade goes to a **separate** FSRS instance that does not train your flashcard algorithms. The interval it produces depends on which scheduler handles the rating:
+- **Continue later**: Saves your place when the reader can capture it and creates a resume invitation. If the document already has a future reading date, keep it. Otherwise use the start of tomorrow in the current time zone. This is a calendar day, not 24 hours from the click, and repeated use does not automatically lengthen the interval.
+- **Skip for now**: Leaves the saved date and priority unchanged. It clears the current resume invitation and prevents automatic queue suggestions until the start of tomorrow. Until the start of day seven after the action, the document is also deprioritized in priority-based suggestions. It can still appear sooner in the fairness lane. Skip does not add an appointment to the Schedule.
+- **Change date**: Replaces the existing date, clears skip and deprioritization, and creates a resume invitation. Choose today, tomorrow, three or seven days ahead, or a custom date when offered. Today removes a future hold immediately. Past dates are not accepted.
+- **Done reading** / **Restore reading**: Keep the document in your library, but exclude it from automatic reading offers. Restoring reading clears the done flag without erasing the existing date or resume state.
 
-- **Engaging FSRS-7 (the one the app uses).** When you rate a document from the queue or document viewer, Plethora runs FSRS-7 at a 0.9 target-retention target and then applies a bounded *engagement* multiplier (0.25×–2.0×) for novelty, variety, and serendipity. Intervals are FSRS-computed and therefore **variable** — they grow with the document's dual-trace stability just like a card's, not the fixed values below. On long-form content that you only partly read, a duration-aware cap pulls a Good/Easy interval back to 1–4 days based on how much of the document you actually covered.
-- **Incremental Reading Scheduler (the fallback).** The plain API/MCP rating path uses a separate, non-FSRS scheduler with short, **fixed** intervals and a hard 30-day cap:
+#### Eligibility, time zones, and priority
 
-| Rating | Incremental (fallback) interval | Flashcard interval (varies by algorithm) |
-|--------|---------------------------------|------------------------------------------|
-| **Again** | ~4 hours | minutes |
-| **Hard** | ~1 day | 1–2 days |
-| **Good** | ~3 days | days–weeks |
-| **Easy** | ~7 days | weeks |
+A document must be active, in scope, available, and past both its scheduled date and any temporary skip hold before it can be offered automatically. Done, archived, dismissed, suspended, or removed material is excluded. Having the highest priority does not move a future document into a due-only queue. Opening an item from your library is not the same as taking an automatic queue suggestion.
 
-In the fallback scheduler, consecutive Good/Easy ratings add a small bonus and consecutive Again/Hard ratings add a small penalty, and intervals are capped at roughly **30 days** so material stays in rotation. (The Engaging FSRS-7 path you hit from the queue has no flat 30-day ceiling — its only cap is the duration-aware one above.)
+A scheduled date has three parts: the chosen calendar day, its time zone, and the exact instant at which the item becomes eligible. The scheduler uses the first valid instant on that civil day, including across daylight-saving transitions. The calendar shows the saved date, not the temporary skip hold. A manual date that does not exist in the chosen time zone is rejected.
 
-**Engagement affects both order and spacing.** The engagement layer does two things: it shapes *which* document comes up next (novelty injection, variety balancing, serendipity), and it scales the FSRS-7 interval within its 0.25×–2.0× band. It layers on top of the FSRS-7 math; it does not replace it.
+#### How automatic queue suggestions are ordered
 
-**Practical takeaway.** Document reviews run through their **own** FSRS-7 instance and are tracked separately — they do **not** train the flashcard FSRS optimizer, which only learns from flashcard reviews. If you want personalized FSRS weights, you need flashcards reviewed at day-scale spacing.
+For automatic document suggestions in Adaptive mode, the scheduler rotates through Resume, Fair, and Priority. These are turns in the document scheduler, not a promise that every third item in a mixed session will be a document.
+
+- **Resume:** Prefer an eligible, unconsumed invitation that is not deprioritized. The earliest scheduled release wins, then the older invitation. If there is no such invitation, try Priority, then Fair.
+- **Fair:** Offer the eligible document with the oldest service ticket, regardless of priority or the seven-day deprioritization. This gives low-priority documents a turn instead of letting them wait indefinitely.
+- **Priority:** Offer the eligible document with the highest saved priority on the 0–100 scale. Break ties by the oldest service ticket, then by document ID. Temporarily deprioritized items do not compete in this lane, but if no item qualifies the scheduler falls back to Fair.
+
+A service ticket tracks a document’s place in the rotation. Previewing candidates, preloading a reader, or failing to open a document does not spend a turn. When the suggested document is successfully opened in the active reader, the scheduler renews its ticket and advances the rotation. Any unused resume invitation on the chosen document is consumed, regardless of which lane selected it.
+
+**Strict Manual** uses the saved 0–100 priority to order eligible items instead of rotating Resume, Fair, and Priority. Equal priorities are ordered by due date, then item type and ID. Filters and date eligibility still apply. **Strict Manual** does not change how a reading date or a flashcard interval is calculated.
+
+#### Undo and a worked example
+
+Undo restores the affected scheduling field if it has not since been changed. It does not rewind the reader position or erase a turn that was already recorded.
+
+Example: on Monday, **Continue later** normally schedules Tuesday. If you had already chosen Friday, it stays Friday. **Skip for now** on Monday does not replace Friday with Tuesday; it only holds automatic queue suggestions for the rest of Monday and temporarily lowers their priority. To deliberately bring Friday forward, use **Change date** and select today.
+
+#### The scheduling math
+
+For a document, let `p_i` be its saved priority, `g_i` its scheduled release instant, `s_i` its temporary skip hold, `q_i` its temporary exclusion from priority-based selection, `T_i` its rotation ticket, and `r_i` its unused marker for returning to a document. Use negative infinity for an absent time. The rotation ticket and marker each sort lexicographically by logical clock, device identifier, then sequence number. They are not wall-clock timestamps.
+
+Let `B_Z(d)` be the first instant on civil day `d` in time zone `Z`. For an action on local day `d_0`, Continue keeps `g_i` if it is in the future; otherwise it sets `g_i` to the start of the next day. Skip leaves `g_i` and priority unchanged, clears the marker, and sets the hold and exclusion as follows. Change date sets `g_i` to the selected day. Continue and Change date clear both temporary restrictions and create a new marker.
+
+$$\mathrm{Continue}:\ g_i^{\prime}=\begin{cases}g_i & g_i>t\\ B_Z(d_0+1) & g_i\le t\end{cases}$$
+
+$$\mathrm{Skip}:\ (s_i^{\prime},q_i^{\prime})=(B_Z(d_0+1),B_Z(d_0+7))$$
+
+At time `t`, let `a_i(t)` be true if the document is active, live, allowed in this queue scope, has no unresolved repair, and has not been seen or marked failed for this run. Eligibility is the Boolean expression below. Reaching a date does not add priority points.
+
+$$E_i(t)=a_i(t)\ \land\ \bigl[t\ge\max(g_i,s_i)\bigr]$$
+
+$$P_i(t)=E_i(t)\ \land\ [t\ge q_i]$$
+
+Choose the first nonempty eligible group shown for the current phase. Within that group take the smallest tuple in lexicographic order: compare the first element, then the second if tied, and so on. `i` is the document ID, the final tie-breaker.
+
+| Group | Membership | Sort key, ascending |
+| --- | --- | --- |
+| Resume | Eligible, not temporarily excluded, marker unused | `(g_i, r_i, i)` |
+| Fair | Eligible | `(T_i, i)` |
+| Priority | Eligible, not temporarily excluded | `(-p_i, T_i, i)` |
+
+| Phase | First nonempty group |
+| --- | --- |
+| R | Resume → Priority → Fair |
+| F | Fair |
+| P | Priority → Fair |
+
+$$R\to F\to P\to R$$
+
+A successful foreground activation advances the phase once and replaces the winner’s ticket with a fresh key. It also records the document as seen in this run and consumes any unused marker on the winner, even when Fair or Priority selected it. A new queue scope starts in R. Starting a new run in that same scope clears the seen list but does not reset its phase. Preview can simulate several choices without saving changes. Failed or stale activation spends no turn, and retrying an identical committed request returns the previous result rather than advancing again.
+
+#### Reproduce a queue run
+
+Example: now is Tuesday at 09:00. A has a due marker, B was skipped on Monday, C and D tie at 85, and E is not due until Thursday. For readability, the ticket column shows only the logical clock; the other components do not affect this example.
+
+| Document | Priority | Ticket | Scheduled release | Skip hold ends | Excluded from priority until | Unused return marker |
+| --- | --- | --- | --- | --- | --- | --- |
+| A | 20 | 40 | Mon 00:00 | — | — | yes |
+| B | 10 | 5 | — | Tue 00:00 | next Mon 00:00 | no |
+| C | 85 | 30 | — | — | — | no |
+| D | 85 | 20 | — | — | — | no |
+| E | 100 | 1 | Thu 00:00 | — | — | no |
+
+Starting in R, the four accepted choices are **A → B → D → C**. A wins Resume. B is eligible again on Tuesday and has the oldest ticket among the remaining documents, so Fair selects it even though it is still excluded from priority-based selection. D and C tie on priority; D has the older ticket and wins P. R then has no unused marker left, so it falls back to Priority and chooses C. E is never a candidate in this trace.
+
+In **Strict Manual**, compare the following tuple instead of cycling stages. The minus sign sorts higher priorities first. A missing date is positive infinity for this sort, so it sorts last among equal priorities. This does not bypass eligibility or filters.
+
+$$\bigl(-p_i,\operatorname{due}_i,\operatorname{type}_i,i\bigr)$$
 
 ### Rating System
 
@@ -575,7 +645,7 @@ Select multiple cards using the checkboxes, then use the bulk action toolbar:
 **Mixed Review Sessions (Cards + Documents):**
 - Review sessions can include **learning items** and **documents** that are due for reading.
 - When a document appears, you can open it directly from the session card.
-- Rating a document schedules its next reading date via the **Engaging FSRS-7** scheduler (a modified FSRS-7, with short, rotation-friendly intervals) — tracked separately from the flashcard scheduler. See [Document Reading Schedule](#document-reading-schedule-incremental-reading).
+- On an upgraded library, use the reading controls for whole documents, not the flashcard rating buttons. Reading dates are tracked separately and do not train the flashcard scheduler.
 
 **Rating Interface:**
 After revealing answer, four rating buttons appear:
@@ -762,8 +832,8 @@ Higher priority items are shown more frequently in mixed reviews. Priority gover
 Understanding how the queue orders items and why positions change helps you optimize your study flow:
 
 1. **FSRS Scheduling & Dynamic Priority Scoring**:
-   - Each item's position is computed using its FSRS memory parameters (due date, interval, stability, stability fast, retrievability decay) combined with your selected Smart Queue strategy or Adaptive Ranking preset (*Maximize Retention*, *Aggressive Catch-up*, *Minimize Time*, *Exploratory*, *Deep Work Sprint*, *Tired / Mobile Commute*, *Ruthless Triage*, or *Balanced Discovery*). For documents these parameters come from the *Engaging* FSRS-7 scheduler described under [Document Reading Schedule](#document-reading-schedule-incremental-reading) — so yes, FSRS memory values apply to documents as well as to cards. The only difference is that a document's FSRS reviews are tracked separately and do not train the flashcard scheduler. See [Smart Queues & Adaptive Ranking (DAQE)](#smart-queues--adaptive-ranking-daqe) below for full details.
-   - As you complete reviews, postpone items, or take notes, memory parameters update and items naturally re-rank upon returning to the queue.
+   - Adaptive queues can use memory parameters such as due date, interval, stability, and difficulty for recall items. Upgraded whole documents use Reading Continuation instead: first apply eligibility, then choose a document using the reading rotation. **Strict Manual** sorts eligible items by saved priority.
+   - A flashcard review can change its memory estimates. A document reading decision updates reading intent or eligibility without creating a memory review.
 
 2. **Weighted Selection Randomization**:
    - The review engine applies a subtle weighted-decay algorithm (`randomness = 0.3` by default) when pulling items from the backend. This keeps items with similar priorities near the top while introducing slight variety to avoid queue fatigue.
@@ -902,18 +972,13 @@ Presets are pre-configured vectors of the six knobs. You can switch presets from
 
 ##### Decision Models & Local-First Privacy
 
-Adaptive Ranking can optionally connect to an AI decision model implementing the lightweight **System One** evaluation protocol (`evaluateScore`, `evaluateChoice`, `evaluateNoul`):
+Choose a decision endpoint in **Settings → Smart Queues**. The Queue ranks locally first. A configured endpoint can refine reading difficulty for a bounded shortlist. It won’t replace your local goal match unless you separately enable document context for that exact endpoint and model for the current app session.
 
-- **None (Deterministic Local Fallback)**: The default. No network requests, zero token costs, 100% offline. Uses local keyword matching for goals and item-type complexity heuristics.
-- **Spine**: Routes evaluations through your primary AI provider configured in Settings → AI.
-- **Laya (Local / On-Device)**: Apache 2.0 open-weight small model (~0.4B parameters by Convai). Runs entirely on your machine via downloaded weights or a local server (`http://127.0.0.1:8000`). Data never leaves your device.
-- **Jev (Hosted)**: Specialized decision model by TypeSafe AI ($0.042/M input tokens, free output tokens; requires API key).
-- **Clef (Cloudflare Workers AI)**: Apache 2.0 open model hosted on Workers AI (`clef-flash` 9B, `clef` 27B; requires Cloudflare API token and account ID).
-- **OpenRouter Decisions**: Access to decision models like `inception/mercury-decide:free` (free to use), `liquid/d1`, and `upstage/solar-decide`.
-- **OpenAI Decisions**: OpenAI real-time decision models via the Decisions API.
+With document context enabled, Plethora sends your session goal, document title, and a few bounded excerpts selected from the original document, including passages matched to your goal. It does not send the file, highlights, notes, or card contents. AI-excluded documents are skipped. Local-only documents can only be considered by a model on this device. Off-device endpoints require a separate permission and HTTPS. Without usable evidence or when the model abstains, the local relevance score stays in place. This changes order, not due dates.
 
-> [!TIP]
-> **Privacy Gate**: Item content never leaves your device without explicit opt-in. Even when remote models are enabled, Plethora transmits only non-identifying structural outlines (heading skeleton, item type, character length) — never body text, highlights, or user notes. All model judgements are cached locally in SQLite by content hash.
+To set up the long-context model, choose **Laya Vega (long context)** and click **Download & start**. The first setup downloads about 1.84 GB of weights plus the runtime if needed. Downloads are verified and reused. Turn on document context separately. The server is local to this device and stops when Plethora quits.
+
+For Laya 0.5’s reader-backed model, choose **My local model server**, point it at a loopback Laya server with the Vega weights and reader already installed, and enter `vega` as the model ID. The managed Laya preset still uses its smaller classic checkpoint.
 
 ---
 
@@ -1200,9 +1265,21 @@ Select the relevant text in the reader and choose **Practice this passage** (or 
 
 ### Diagrams in answers and original PDF figures
 
-Ask a normal question in **Assistant**, **Document Q&A**, or a supported Study Plans tutor. The model can include a diagram without being asked explicitly, but not every answer needs one. **Expand diagram** opens a larger view. Supported illustrations include step sequences, relationship graphs, inclined-plane force diagrams, quadratic plots, and 2D molecular structures. Try “What does aspirin look like?” and select **Look up structure**. Plethora sends just the compound name to PubChem, not your chat or document, and shows the source record with the diagram. Plethora draws the verified structure as a scalable SVG when possible; otherwise it labels the PubChem reference image. If several records match, choose the one you meant. A few common structures are available offline; other compounds need a connection and a usable PubChem record. No match means no guessed structure. Check generated figures and equations against the source.
+Ask a normal question in **Assistant**, **Ask**, or a supported Study Plans tutor. The model can include a diagram without being asked explicitly, but not every answer needs one. **Expand diagram** opens a larger view. Supported illustrations include step sequences, relationship graphs, inclined-plane force diagrams, quadratic plots, and 2D molecular structures. Try “What does aspirin look like?” and select **Look up structure**. Plethora sends just the compound name to PubChem, not your chat or document, and shows the source record with the diagram. Plethora draws the verified structure as a scalable SVG when possible; otherwise it labels the PubChem reference image. If several records match, choose the one you meant. A few common structures are available offline; other compounds need a connection and a usable PubChem record. No match means no guessed structure. Check generated figures and equations against the source.
 
 To explain a figure that’s already in a PDF, choose **Explain figure** in the PDF toolbar and drag around it on one page. Review the crop, pick an enabled image-capable model, then request the explanation. Numbered arrows are optional. A supported Ollama vision model running on this device can keep the crop local; cloud models receive only the previewed crop after you choose **Send crop and explain**. A text-only model won’t appear in the vision picker. If local Ollama is loading or busy, you can cancel and try again once it’s idle. AI-excluded documents cannot be sent for explanation; local-only policies block cloud vision.
+
+**SVG: diagrams you can read and export.** In **Ask**, **Assistant**, or a supported Study Plan tutor, try “Draw how a binary search narrows the range.” A 2D diagram appears inline with the answer; there’s no **Show me** step. Use **Expand** for a larger view, **SVG** for a scalable file, or **PNG** for a bitmap when offered.
+
+**Interactive 3D: change the view, not just the zoom.** Try “Show two mirror-image tetrahedral molecules with H, F, Cl, and Br. Let me rotate each one to see why they do not line up.” When a scene is available, choose **Show me** beside the relevant part of the answer. Drag to orbit, zoom in, and try any controls included in that scene. A question that doesn’t benefit from depth or motion may get a 2D diagram or just text.
+
+**Visualize what you’re reading.** Highlight a passage, then right-click and choose **Visualize (3D / Diagram)**. For instance, select a paragraph describing how Earth’s tilt changes sunlight across the year. Use **Esc** to dismiss the result and return to the passage. This creates an illustration from the selection. **Explain figure**, in the PDF toolbar, instead explains an image already on the page.
+
+**Choose a model once.** Under **Settings → AI** → **Default AI model**, select a configured provider and model for Ask and Assistant Chat. Diagram steps under **Interactive 3D** normally inherit this model with **Use default**; change a step only if you want a different model for it. Image review needs an image-capable model, and some other AI tools use separate settings.
+
+**Understand diagram checks.** Plethora can check a diagram locally and, if your settings and consent allow it, use a vision reviewer and attempt a correction. Strict review can withhold a diagram if it can’t be reviewed or doesn’t pass. An explanation may still be available. Hosted review can send a rendered image and relevant text to the chosen provider and use its allowance. A successful check isn’t proof of scientific accuracy.
+
+**PDF crops and usage limits.** On desktop, an image-capable ChatGPT plan model can explain the crop without a separate API key. Check the preview before sending; only the crop, not the whole PDF or surrounding text, is sent for the explanation. If ChatGPT reports a usage limit, the crop stays visible. Use **Manage ChatGPT usage** in the dialog; Plethora won’t switch to another provider automatically.
 
 ### Optional language profiles
 
@@ -1348,7 +1425,7 @@ Plethora supports a complete range of data collection options—from zero-wearab
 Health data is sensitive and subject to strict local-first isolation:
 
 - **Dedicated Health Vault**: Stored in a separate on-device SQLite database (`<app_data_dir>/health/health.db`), physically isolated from the main library database (`plethora.db`).
-- **Zero Cloud & AI Egress**: Health records are never included in Plethora Cloud backups, E2EE device synchronization, semantic chunk indexing, or AI/LLM prompt contexts.
+- **Zero Cloud & AI Egress**: Health records are never included in Plethora backups, semantic chunk indexing, or AI/LLM prompt contexts.
 - **Safe Vault Deletion**: Delete individual entries or perform a complete vault wipe with database compaction under **Settings → Integrations → Health & Wearables**.
 
 ---
@@ -1432,13 +1509,8 @@ Plethora schedules flashcard reviews with **FSRS-7**, the production spaced-repe
 - Cap longest intervals (365 days default)
 - Prevents cards from being scheduled too far out
 
-**Long-Form Safety Cap (Videos/Articles):**
-- For long videos/articles, positive ratings (`Good`/`Easy`) are coverage-aware.
-- If you spend less than **25%** of estimated content time, next interval is capped at **1 day**.
-- If you spend less than **50%**, next interval is capped at **2 days**.
-- If you spend less than **75%**, next interval is capped at **4 days**.
-- This prevents long-form content from being scheduled too far out after partial progress.
-- When applied, the scheduler reason includes a **Duration-aware cap** note for transparency.
+**Legacy long-form safety cap:**
+- The duration-aware interval cap applies to the older document rating flow. It does not apply after upgrading to Reading Continuation; whole documents then follow the calendar rules described in the Document Reading Schedule section.
 
 #### Personal Learning Coach & Optional Motivation
 
@@ -1497,57 +1569,9 @@ Under **Settings → Learning → Personal Learning Coach**, configure how proac
 - Track card counts
 - Update interval (real-time vs. periodic)
 
-### Sync Settings
+### Backup & Restore
 
-Plethora syncs your reading data across your devices over a **shared sync room**. There is no account, no server login, and no API key — every device that knows the same sync code joins the same room and shares the same data. This is the only sync system in the app.
-
-#### How it works
-
-- Each device generates a **sync code** (a random string) the first time you open Sync settings.
-- Share that code with your other devices — either copy it, or scan the QR code shown in Sync settings.
-- When two devices share a code, their reading data (documents, extracts, learning items, review history, settings) sync automatically whenever they're online at the same time. Files attached to your documents sync through the same room.
-- The sync code is the only thing that grants access to a room. Keep it private — anyone with it can read your synced data.
-
-#### Connecting your devices
-
-1. Open **Settings → Sync** on your first device (e.g. desktop). Note the sync code shown there, or display its QR code.
-2. Open **Settings → Sync** on your second device (e.g. your phone).
-3. Either:
-   - Tap **Scan** and point the camera at the QR code on the first device, or
-   - Paste the sync code into the "Join another code" field and tap **Join**.
-4. The second device joins the room and begins syncing immediately — no reload or restart needed.
-5. Repeat for every device you want to keep in sync.
-
-> **Tip:** The "New" button generates a fresh sync code. Use it only if you want to start over — devices on the old code will stop syncing with devices on the new one.
-
-#### What syncs
-
-- Documents and their metadata
-- Extracts (highlights and notes)
-- Learning items (flashcards, cloze deletions, Q&A)
-- Review history and scheduling state
-- App settings
-- Files attached to documents (PDFs, EPUBs, etc.)
-
-#### File auto-download
-
-Under **File Sync**, choose how aggressively new files are pulled onto each device:
-
-- **Always** — download every file automatically as it appears in the room.
-- **WiFi only** — auto-download only on WiFi (useful on mobile data plans).
-- **Manual** — never auto-download; each file shows a download button you tap when you want it.
-
-#### End-to-end encryption (optional)
-
-Sync runs in "TLS only" mode by default: your data travels encrypted over the network, and the sync code acts as a shared secret. If you want stronger protection, you can enable **end-to-end encryption**, which encrypts your data on your device before it ever leaves, so the sync server only ever sees ciphertext.
-
-When encryption is on, the QR code embeds your room secret — share it only with devices you trust.
-
-#### Privacy
-
-All of your reading data is stored locally on your devices first. Sync is an optional convenience that mirrors that data across your devices over your shared room. Nothing is sent to any server except the AI providers you have personally configured.
-
-#### Backup & Restore
+This edition does not automatically sync your library between devices. Use **Backup & Restore** to move a local copy of your library.
 
 Plethora provides a complete backup and restore system to protect your learning data and migrate between devices.
 
@@ -1753,9 +1777,9 @@ Use NotebookLM inside Plethora to research, generate study artifacts, and save r
 4. Plethora creates a NotebookLM-linked extract with thread/source metadata
 5. Saved responses show an **already saved** indicator to avoid duplicates
 
-**Document Q&A + NotebookLM Workflow:**
+**Ask + NotebookLM Workflow:**
 1. Open a document in Plethora
-2. Use **Document Q&A** with NotebookLM research mode
+2. Use **Ask** with NotebookLM research mode
 3. Edit/refine generated answer text inline
 4. Create extracts from the refined answer
 5. Generate flashcards/cloze/Q&A items from those extracts
@@ -2564,18 +2588,6 @@ The **Preview Interval** feature shows you exactly when each card will appear ne
 4. **Add Context**: More information in answers
 5. **Simplify Cards**: Break complex cards into simpler ones
 
-#### Sync conflicts
-
-**Symptoms:** Duplicate cards, data mismatches after sync
-
-**Solutions:**
-1. Choose conflict resolution strategy (Settings → Sync)
-   - **Local Wins**: Keep your changes
-   - **Remote Wins**: Accept server changes
-   - **Ask**: Manually resolve each conflict
-2. Sync regularly to minimize conflicts
-3. Use one primary device
-
 #### Import failures
 
 **Symptoms:** Document import fails or errors
@@ -2839,10 +2851,10 @@ A: Suspending hides cards temporarily (can be unsuspended). Deleting removes per
 A: Daily is ideal. If you miss days, cards will accumulate but won't be "lost" - just catch up when you can.
 
 **Q: Can I use Plethora on multiple devices?**
-A: Not directly yet, but you can sync data via Dropbox/Google Drive, or use the browser extension.
+A: This edition does not automatically sync your library between devices. Use **Backup & Restore** to move a local copy of your library.
 
 **Q: Is my data private?**
-A: Yes! All data stored locally. Cloud sync is encrypted. No data sent to servers except configured AI providers.
+A: Your library is stored on your device. Optional services, such as configured AI providers or storage integrations, may receive data when you use them.
 
 **Q: How do I export my cards?**
 A: Settings → Backup → Export, or use Anki sync to export to .apkg format.

@@ -1,3 +1,4 @@
+import { NATIVE_EPUB_READING_KEY_EVENT, NATIVE_EPUB_MENU_EVENT, readNativeEpubMenuPoint, useLinuxEpubMenuRegion } from "./linuxEpubMenu";
 import { buildEpubSpeechSection, type EpubSpeechSection } from "../../utils/ttsTextExtraction";
 import { useSessionCheckpoint } from "../../lib/learning-runtime/useSessionSurface";
 import { useResolvedThemeAppearance } from '../../themes/appearanceContext';
@@ -5,7 +6,7 @@ import { paperReaderCss } from '../../themes/paperMaterialCss';
 import { preserveEpubPublisherStyles, restoreEpubPublisherStyles, epubUsesPublisherAppearance, setEpubDefaultStyleEnabled } from './epubAppearance';
 import { epubAnnotationTargetsAtPoint, type ReaderContextMenuPayload, type PersistedEpubHighlight } from "./annotationContextMenu";
 import { useBreakoutOverlay } from "./BreakoutOverlayModal";
-import { useEffect, useRef, useState, useCallback, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, useCallback, type MouseEvent, type ReactNode, type Ref } from "react";
 import type { EpubSelectionContext, SelectionContext } from "../../types/selection";
 import type { DocumentMetadata, Document } from "../../types/document";
 import ePub from "epubjs";
@@ -17,7 +18,7 @@ import { useSettingsStore } from "../../stores/settingsStore";
 import { useVimModeStore } from "../../stores/vimModeStore";
 import { useMobileShell } from "../../hooks/useMobileShell";
 import { getDocumentAuto, updateDocumentProgressAuto } from "../../api/documents";
-import { saveDocumentPosition, cfiPosition } from "../../api/position";
+import { saveDocumentPosition, cfiPosition, getDocumentPosition } from "../../api/position";
 import {
   CaretDown,
   CaretLeft,
@@ -625,6 +626,7 @@ interface EPUBViewerProps {
    */
   onNavigationSettled?: () => void;
   initialCfi?: string;
+  readingCfiRef?: Ref<() => string | null>;
   initialSearchMatchIndex?: number;
   initialSearchTextQuote?: string;
   highlightQuery?: string;
@@ -715,6 +717,7 @@ export function EPUBViewer({
   onAllSpeechSectionsChange,
   onNavigationSettled,
   initialCfi,
+  readingCfiRef,
   initialSearchMatchIndex,
   initialSearchTextQuote,
   highlightQuery,
@@ -756,6 +759,14 @@ export function EPUBViewer({
   // Authoritative rendition reference — assigned synchronously at renderTo()
   // time, never gated on the async React state (see applyRenditionTheme).
   const renditionRef = useRef<any>(null);
+  useImperativeHandle(readingCfiRef, () => () => {
+    try {
+      const cfi = renditionRef.current?.currentLocation?.()?.start?.cfi;
+      return typeof cfi === "string" && cfi ? cfi : null;
+    } catch {
+      return null;
+    }
+  }, []);
   // Readiness gate: the reader may only become visible once the initial
   // content document has been processed and its critical computed colors
   // agree with the active Plethora palette (see verifyContentThemed).
@@ -930,11 +941,18 @@ export function EPUBViewer({
   const loadReadingPosition = useCallback(async (): Promise<string | null> => {
     if (!documentId) return null;
 
-    // Fast path: check already-hydrated doc prop and localStorage synchronously
-    // so initial display never blocks on a redundant getDocumentAuto IPC.
     const propCfi = docRef.current?.currentCfi || (docRef.current as any)?.current_cfi;
     if (propCfi) {
       return propCfi;
+    }
+
+    try {
+      const pos = await getDocumentPosition(documentId);
+      if (pos?.type === "cfi" && pos.cfi) {
+        return pos.cfi;
+      }
+    } catch {
+      // Ignore unified position lookup failure and fall back
     }
 
     const localCfi = localStorage.getItem(`epub-position-${documentId}`);
@@ -942,7 +960,6 @@ export function EPUBViewer({
       return localCfi;
     }
 
-    // Only query backend if caller didn't supply a hydrated doc object.
     if (!docRef.current) {
       try {
         const fetched = await getDocumentAuto(documentId);
@@ -982,6 +999,9 @@ export function EPUBViewer({
     });
   }, [settings.documents, updateSettings]);
 
+  useLinuxEpubMenuRegion(viewerRef, isReaderActive && Boolean(rendition && onContextMenu));
+  const isReaderActiveRef = useRef(isReaderActive);
+  isReaderActiveRef.current = isReaderActive;
   const isMobileRef = useRef(isMobile);
   isMobileRef.current = isMobile;
 
@@ -1597,6 +1617,7 @@ export function EPUBViewer({
     let bookReadySettled = false;
     let destroyBookWhenReady = false;
     let bookDestroyed = false;
+    let initialRestoreComplete = false;
     let locationsSettled = true; // tracks whether background locations.generate() has settled
     let destroyBookWhenLocationsSettled = false;
     let locationsScheduleCancel: (() => void) | null = null;
@@ -2245,39 +2266,94 @@ export function EPUBViewer({
             contents.document.addEventListener("mouseover", handleEpubMouseOver);
             contents.document.addEventListener("mouseout", handleEpubMouseOut);
 
-            // Right-click context menu for selected text inside the EPUB iframe.
-            // On Android the WebView synthesizes contextmenu on long-press text
-            // selection, which used to drop the menu sheet over the native
-            // handles mid-gesture; with the selection-interaction bridge
-            // active (pill bar + ⋯ overflow) that path is suppressed on touch
-            // shells — desktop right-click is unchanged.
-            const handleAnnotationContextMenu = (e: Event) => {
-              if (isMobileRef.current && selectionInteractionBridgeRef.current) return;
-              const mouseEvent = e as unknown as MouseEvent;
-              const annotations = epubAnnotationTargetsAtPoint(
-                persistedHighlightsRef.current,
-                (cfi) => rendition.getRange(cfi), contents.document,
-                mouseEvent.clientX, mouseEvent.clientY,
-              );
+            // epub.js's debounced "selected" notification can lag behind
+            // right-click. Read text and CFI from the same live range instead.
+            const readMenuSelection = () => {
               const selection = contents.window.getSelection();
               const text = selection?.toString().trim();
-              if (!annotations.length && !text) return;
-              e.preventDefault();
-              if (annotations.length) e.stopImmediatePropagation();
-              const iframe = (contents.window?.frameElement || viewerRef.current?.querySelector("iframe")) as HTMLIFrameElement | null;
-              if (iframe) {
-                const iframeRect = iframe.getBoundingClientRect();
-                onContextMenuRef.current?.({
-                  x: iframeRect.left + mouseEvent.clientX,
-                  y: iframeRect.top + mouseEvent.clientY,
-                  selectedText: annotations.length ? "" : text ?? "",
-                  selectionContext: annotations.length ? null : lastEpubSelectionContextRef.current,
-                  annotations,
-                });
-              }
+              if (!selection || !text || !selection.rangeCount) return null;
+              let context: EpubSelectionContext | null = null;
+              try {
+                const cfi = contents.cfiFromRange?.(selection.getRangeAt(0));
+                if (cfi) context = {
+                  type: "epub", documentId: documentId ?? "", cfiRange: String(cfi), selectedText: text,
+                };
+              } catch { /* Unanchored actions like Copy can still use the text. */ }
+              return { text, context };
             };
-            contents.document.addEventListener("contextmenu", handleAnnotationContextMenu);
-            annotationMenuDetachers.push(() => contents.document.removeEventListener("contextmenu", handleAnnotationContextMenu));
+            // WebViews can collapse the range during a secondary press.
+            // Keep the pre-press range only for the current click and frame.
+            let pendingMenuSelection: { x: number; y: number; at: number; selection: ReturnType<typeof readMenuSelection> } | null = null;
+            const captureContextPress = (e: globalThis.MouseEvent) => {
+              pendingMenuSelection = e.button === 2 ? {
+                x: e.clientX, y: e.clientY, at: performance.now(), selection: readMenuSelection(),
+              } : null;
+            };
+            const handleAnnotationContextMenu = (e: globalThis.MouseEvent) => {
+              const press = pendingMenuSelection;
+              pendingMenuSelection = null;
+              const pointer = (e as PointerEvent).pointerType;
+              const secondaryClick = e.button === 2 && (pointer === "mouse" || pointer === "pen" || (!pointer && Boolean(press)));
+              // Long-press uses the selection bar. A secondary click from a
+              // mouse must still work when the viewport uses a mobile layout.
+              if (isMobileRef.current && selectionInteractionBridgeRef.current && !secondaryClick) return;
+              const iframe = (contents.window?.frameElement || viewerRef.current?.querySelector("iframe")) as HTMLIFrameElement | null;
+              const openMenu = onContextMenuRef.current;
+              if (!iframe || !openMenu || !isReaderActiveRef.current) return;
+              const saved = secondaryClick && press && performance.now() - press.at < 1000 &&
+                Math.abs(press.x - e.clientX) <= 2 && Math.abs(press.y - e.clientY) <= 2
+                ? press.selection : null;
+              const selected = saved ?? readMenuSelection();
+              const annotations = selected ? [] : epubAnnotationTargetsAtPoint(
+                persistedHighlightsRef.current,
+                (cfi) => rendition.getRange(cfi), contents.document,
+                e.clientX, e.clientY,
+              );
+              if (!selected && !annotations.length) return;
+              e.preventDefault();
+              e.stopImmediatePropagation();
+              const iframeRect = iframe.getBoundingClientRect();
+              openMenu({
+                x: iframeRect.left + e.clientX,
+                y: iframeRect.top + e.clientY,
+                selectedText: selected?.text ?? "",
+                selectionContext: selected?.context ?? null,
+                annotations,
+              });
+            };
+            // On Linux WebKit the app receives the event in the top document
+            // because mouse events are suppressed in script-disabled frames.
+            const handleNativeMenu = (event: Event) => {
+              const iframe = contents.window?.frameElement as HTMLIFrameElement | null;
+              const openMenu = onContextMenuRef.current;
+              if (!iframe || !openMenu || !isReaderActiveRef.current) return;
+              const point = readNativeEpubMenuPoint(event, iframe);
+              if (!point) return;
+              const selected = readMenuSelection();
+              if (!selected) return;
+              openMenu({ ...point, selectedText: selected.text, selectionContext: selected.context });
+            };
+            const handleNativeReadingKey = (event: Event) => {
+              const digit = (event as CustomEvent<number>).detail;
+              if (!Number.isInteger(digit) || digit < 1 || digit > 5 || !isReaderActiveRef.current) return;
+              const frame = contents.window?.frameElement as HTMLIFrameElement | null;
+              if (!frame || frame.ownerDocument.activeElement !== frame ||
+                  contents.document.activeElement?.closest("input,textarea,select,[contenteditable]")) return;
+              frame.dispatchEvent(new KeyboardEvent("keydown", {
+                key: String(digit), code: `Digit${digit}`, altKey: true, bubbles: true, cancelable: true,
+              }));
+            };
+            window.addEventListener(NATIVE_EPUB_READING_KEY_EVENT, handleNativeReadingKey);
+            window.addEventListener(NATIVE_EPUB_MENU_EVENT, handleNativeMenu);
+            contents.document.addEventListener("mousedown", captureContextPress, true);
+            contents.document.addEventListener("contextmenu", handleAnnotationContextMenu, true);
+            annotationMenuDetachers.push(() => {
+              pendingMenuSelection = null;
+              window.removeEventListener(NATIVE_EPUB_MENU_EVENT, handleNativeMenu);
+              window.removeEventListener(NATIVE_EPUB_READING_KEY_EVENT, handleNativeReadingKey);
+              contents.document.removeEventListener("mousedown", captureContextPress, true);
+              contents.document.removeEventListener("contextmenu", handleAnnotationContextMenu, true);
+            });
 
             const epubIframeEl = (contents.window?.frameElement || viewerRef.current?.querySelector("iframe")) as HTMLIFrameElement | null;
             annotationMenuDetachers.push(attachBreakoutToDocumentRef.current(contents.document, epubIframeEl));
@@ -2384,7 +2460,7 @@ export function EPUBViewer({
                   (active.tagName === "INPUT" ||
                     active.tagName === "TEXTAREA" ||
                     active.isContentEditable ||
-                    active.closest('[role="menu"], [aria-haspopup="menu"][aria-expanded="true"]'))
+                    active.closest('[data-reading-controls-dock], [role="menu"], [aria-haspopup="menu"][aria-expanded="true"]'))
                 ) {
                   return;
                 }
@@ -2421,6 +2497,7 @@ export function EPUBViewer({
           // state-gated call would be a no-op here.
           applyRenditionTheme(rendition);
 
+          initialRestoreComplete = false;
           // Display the book at saved position or start
           const initialTicket = owner.ticket;
           const savedPosition = await loadReadingPositionRef.current();
@@ -2450,6 +2527,7 @@ export function EPUBViewer({
               await rendition.display();
             }
           }
+          initialRestoreComplete = true;
           if (onContextTextChangeRef.current || onSpeechSectionsChangeRef.current) {
             // Extract text from current chapter only (not entire book).
             // NOTE: in epub.js continuous-scrolled mode, `relocated` fires on
@@ -2716,7 +2794,9 @@ export function EPUBViewer({
               }
             }
 
-            debouncedSavePosition();
+            if (initialRestoreComplete) {
+              debouncedSavePosition();
+            }
 
             // Debounce the UI updates so a long scroll doesn't re-render the
             // reader chrome on every section transition.
@@ -2797,10 +2877,12 @@ export function EPUBViewer({
       }
       if (renditionInstance) {
         try {
-          const location = renditionInstance.currentLocation?.();
-          const cfi = location?.start?.cfi;
-          if (cfi) {
-            void saveReadingPositionRef.current(cfi);
+          if (initialRestoreComplete) {
+            const location = renditionInstance.currentLocation?.();
+            const cfi = location?.start?.cfi;
+            if (cfi) {
+              void saveReadingPositionRef.current(cfi);
+            }
           }
         } catch { /* ignore */ }
         // Stop the rendition's internal task queue BEFORE destroying it.

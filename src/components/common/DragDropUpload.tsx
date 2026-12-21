@@ -29,6 +29,11 @@ export type SupportedFileType =
   | "md"
   | "txt"
   | "html"
+  | "docx"
+  | "pptx"
+  | "odt"
+  | "rtf"
+  | "csv"
   | "json"
   | "apkg"
   | "mp3"
@@ -58,6 +63,11 @@ const FILE_TYPE_MAP: Record<string, FileTypeInfo> = {
   md: { extension: "md", label: "Markdown", icon: TextT, color: "text-blue-500" },
   txt: { extension: "txt", label: "Text", icon: TextT, color: "text-gray-500" },
   html: { extension: "html", label: "HTML", icon: TextT, color: "text-orange-500" },
+  docx: { extension: "docx", label: "Word", icon: TextT, color: "text-blue-600" },
+  pptx: { extension: "pptx", label: "PowerPoint", icon: TextT, color: "text-orange-600" },
+  odt: { extension: "odt", label: "OpenDocument", icon: TextT, color: "text-sky-600" },
+  rtf: { extension: "rtf", label: "Rich text", icon: TextT, color: "text-blue-500" },
+  csv: { extension: "csv", label: "CSV", icon: TextT, color: "text-green-600" },
   json: { extension: "json", label: "JSON", icon: TextT, color: "text-yellow-500" },
   apkg: { extension: "apkg", label: "Anki", icon: BookOpen, color: "text-blue-600" },
   mp3: { extension: "mp3", label: "Audio", icon: TextT, color: "text-purple-500" },
@@ -65,9 +75,11 @@ const FILE_TYPE_MAP: Record<string, FileTypeInfo> = {
 };
 
 const SUPPORTED_EXTENSIONS = [
-  "pdf", "epub", "md", "markdown", "txt", "html", "htm", "json",
-  "mp3", "wav", "m4a", "aac", "ogg", "flac", "opus",
+  "pdf", "epub", "md", "markdown", "txt", "text", "html", "htm", "json",
+  "docx", "pptx", "odt", "rtf", "csv",
+  "mp3", "wav", "m4a", "m4b", "aac", "ogg", "flac", "opus", "wma", "aiff",
   "mp4", "webm", "mov", "mkv", "avi", "m4v",
+  "png", "jpg", "jpeg", "webp", "gif", "bmp", "svg", "avif", "heic", "heif", "tiff", "tif",
   "apkg"
 ];
 

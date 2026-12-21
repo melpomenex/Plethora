@@ -254,9 +254,8 @@ mod tests {
     fn garmin_stays_gated_without_commercial_approval() {
         let ctx = ProviderConfigContext {
             platform_os: "linux".into(),
-            oauth_broker_url: Some("https://api.useplethora.com".into()),
-            broker_configured_providers: vec!["garmin".into()],
-            broker_approved_providers: vec![],
+            configured_providers: vec!["garmin".into()],
+            approved_providers: vec![],
             healthkit_entitlement_enabled: false,
         };
         let connector = GarminConnector::default();

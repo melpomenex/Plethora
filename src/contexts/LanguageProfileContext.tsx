@@ -1,5 +1,4 @@
 import { createContext, useContext, useEffect, type ReactNode } from "react";
-import { useAccountStore } from "../stores/accountStore";
 import { useCollectionStore } from "../stores/collectionStore";
 import { useLanguageProfileStore } from "../stores/languageProfileStore";
 
@@ -15,7 +14,7 @@ const LanguageProfileContext = createContext<LanguageProfileContextValue | null>
  * the active profile into implicit Language Mode.
  */
 export function LanguageProfileProvider({ children }: { children: ReactNode }) {
-  const accountId = useAccountStore((state) => state.user?.id || "local");
+  const accountId = "local";
   const workspaceId = useCollectionStore((state) => state.activeCollectionId || "default");
   const setScope = useLanguageProfileStore((state) => state.setScope);
 

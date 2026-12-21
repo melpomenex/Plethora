@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invokeCommand as invoke } from '../lib/tauri';
 import type { Collection } from '../types/collection';
 
 export async function createCollection(

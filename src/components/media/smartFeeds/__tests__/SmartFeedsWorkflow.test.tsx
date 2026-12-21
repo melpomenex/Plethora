@@ -212,7 +212,8 @@ describe("Smart Feeds End-to-End UX Workflow", () => {
     // 6. Switch to Excluded tab and restore an excluded item via "Belongs in this feed"
     const excludedTab = within(header).getByRole("tab", { name: /Excluded/i });
     fireEvent.click(excludedTab);
-    await screen.findByRole("button", { name: "Ten AI Prompts to Improve Your Morning Routine" });
+    // Wait for the asynchronous persisted feed membership query under parallel CI load.
+    await screen.findByRole("button", { name: "Ten AI Prompts to Improve Your Morning Routine" }, { timeout: 5000 });
     const excludedCard = document.querySelector(
       '[data-article-id="art-excluded-1"]',
     ) as HTMLElement | null;
@@ -221,7 +222,8 @@ describe("Smart Feeds End-to-End UX Workflow", () => {
 
     // Switch back to Matched tab and verify explicit restore is in Matched!
     fireEvent.click(within(header).getByRole("tab", { name: /Matched/i }));
-    await screen.findByRole("button", { name: "Ten AI Prompts to Improve Your Morning Routine" });
+    // Wait for the asynchronous persisted feed membership query under parallel CI load.
+    await screen.findByRole("button", { name: "Ten AI Prompts to Improve Your Morning Routine" }, { timeout: 5000 });
 
     // 7. Edit Smart Feed definition and save -> persists and preserves user overrides
     fireEvent.click(within(header).getByRole("button", { name: "Edit Smart Feed" }));
@@ -239,7 +241,8 @@ describe("Smart Feeds End-to-End UX Workflow", () => {
       expect(screen.queryByRole("heading", { name: "Edit Smart Feed" })).toBeNull();
     });
     // Explicitly restored override stays included across re-evaluation!
-    await screen.findByRole("button", { name: "Ten AI Prompts to Improve Your Morning Routine" });
+    // Wait for the asynchronous persisted feed membership query under parallel CI load.
+    await screen.findByRole("button", { name: "Ten AI Prompts to Improve Your Morning Routine" }, { timeout: 5000 });
 
     // 8. Unmount & remount RSSReader -> verify persistence across reload
     firstMount.unmount();
@@ -260,6 +263,7 @@ describe("Smart Feeds End-to-End UX Workflow", () => {
     });
     fireEvent.click(sidebarSmartFeedBtn);
     await screen.findByTestId("smart-feed-header");
-    await screen.findByRole("button", { name: "Ten AI Prompts to Improve Your Morning Routine" });
+    // Wait for the asynchronous persisted feed membership query under parallel CI load.
+    await screen.findByRole("button", { name: "Ten AI Prompts to Improve Your Morning Routine" }, { timeout: 5000 });
   }, 15_000);
 });

@@ -19,6 +19,7 @@ import {
   summarizeContent,
   type SimplificationLevel,
 } from "../../../../api/ai";
+import { buildUniversalVisualInstruction } from "../../../visuals/agent/protocol";
 import { UNTRUSTED_CONTAINMENT_CLAUSE, wrapUntrustedBlock } from "../containment";
 import { registerTasks } from "../registry";
 import type { AITaskDefinition } from "../types";
@@ -27,6 +28,7 @@ export type ExplanationPreset = "simple" | "detailed" | "study-note";
 
 export const DEFAULT_PASSAGE_MAX_OUTPUT_TOKENS = 192;
 export const DETAILED_PASSAGE_MAX_OUTPUT_TOKENS = 256;
+export const VISUALIZE_PASSAGE_MAX_OUTPUT_TOKENS = 2048;
 
 /** Well beyond the internal 45s streaming fallback window; a safety net. */
 export const PASSAGE_TASK_TIMEOUT_MS = 90_000;
@@ -228,6 +230,67 @@ export const passageKeyTermsTask: AITaskDefinition<PassageKeyTermsInput, string>
     (await extractKeyPoints(passage, count)).map((point) => `- ${point}`).join("\n"),
 };
 
+// ──────────────────────────────────────────────────────────────────────────
+// Visualize (3D scene or SVG diagram inferred from selection + context)
+// ──────────────────────────────────────────────────────────────────────────
+
+export interface PassageVisualizeInput extends PassageTaskInput {
+  /** Exact highlighted excerpt, distinct from surrounding `passage` context. */
+  selectedText?: string;
+}
+
+const VISUALIZE_DIRECTIVE = [
+  "Turn the highlighted text into the single clearest visual representation (either an interactive 3D scene in a ```plethora-3d block, a clean SVG diagram in a ```plethora-svg block, or a structured ```plethora-diagram block).",
+  "Use the surrounding passage context to infer what the reader is studying, resolve references/pronouns, and pick the best format automatically:",
+  "- Choose ```plethora-3d when depth, 3D geometry, anatomy, molecular structure, spatial layout, fields, vectors, orbits, or physical motion materially clarifies the concept.",
+  "- Choose ```plethora-svg or ```plethora-diagram when comparing mechanisms/structures, processes, evolutionary or functional transitions, hierarchies, cause-and-effect, timelines, or 2D relationships is clearer.",
+  "Write a brief 1-2 sentence explanation grounded strictly in the provided text, followed immediately by the single fenced visual block. When the excerpt does not support a meaningful diagram, return a brief explanation instead; do not invent one. Do not ask the user to paste the text.",
+].join("\n");
+
+export const passageVisualizeTask: AITaskDefinition<PassageVisualizeInput, string> = {
+  id: "passage-visualize",
+  taskType: "prompt",
+  modelClass: "full",
+  systemInstruction: passageSystemInstruction(VISUALIZE_DIRECTIVE),
+  buildInput: ({ passage, selectedText }) => {
+    const focus = selectedText?.trim() || passage.trim();
+    const hasDistinctContext = Boolean(selectedText?.trim() && passage.trim() && passage.trim() !== selectedText.trim());
+    const visualInstruction = buildUniversalVisualInstruction({
+      question: `Visualize the highlighted text: ${focus.slice(0, 400)}`,
+      sourceContext: passage,
+    });
+    const parts = [
+      VISUALIZE_DIRECTIVE,
+      "",
+      visualInstruction,
+      "",
+      "Highlighted text:",
+      wrapUntrustedBlock("selection", focus),
+    ];
+    if (hasDistinctContext) {
+      parts.push("", "Surrounding context:", wrapUntrustedBlock("passage", passage));
+    }
+    return { text: parts.join("\n") };
+  },
+  outputKind: "text",
+  maxOutputTokens: VISUALIZE_PASSAGE_MAX_OUTPUT_TOKENS,
+  timeoutMs: PASSAGE_TASK_TIMEOUT_MS,
+  budgetPolicy: "pre-budgeted",
+  cloudExecutor: ({ passage, selectedText }) => {
+    const focus = selectedText?.trim() || passage.trim();
+    const hasDistinctContext = Boolean(selectedText?.trim() && passage.trim() && passage.trim() !== selectedText.trim());
+    const visualInstruction = buildUniversalVisualInstruction({
+      question: `Visualize the highlighted text: ${focus.slice(0, 400)}`,
+      sourceContext: passage,
+    });
+    const prompt = [VISUALIZE_DIRECTIVE, "", visualInstruction].join("\n");
+    const source = hasDistinctContext
+      ? `Highlighted text:\n${focus}\n\nSurrounding context:\n${passage}`
+      : focus;
+    return answerQuestion(prompt, source);
+  },
+};
+
 registerTasks(
   passageQATask,
   explainTasks.simple,
@@ -235,5 +298,6 @@ registerTasks(
   explainTasks["study-note"],
   passageSummarizeTask,
   passageSimplifyTask,
-  passageKeyTermsTask
+  passageKeyTermsTask,
+  passageVisualizeTask
 );

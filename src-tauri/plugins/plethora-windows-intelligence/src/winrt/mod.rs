@@ -44,21 +44,31 @@ impl ModelSlot {
     }
 
     fn try_begin_init(&self) -> Result<InitGuard<'_>, Error> {
-        let guard = self.phase.lock().map_err(|_| {
-            Error::new(BUSY, "Language model mutex poisoned")
-        })?;
+        let guard = self
+            .phase
+            .lock()
+            .map_err(|_| Error::new(BUSY, "Language model mutex poisoned"))?;
         match *guard {
             ModelInitPhase::Initializing => {
-                return Err(Error::new(BUSY, "Language model initialization already in progress"));
+                return Err(Error::new(
+                    BUSY,
+                    "Language model initialization already in progress",
+                ));
             }
-            ModelInitPhase::Ready => return Ok(InitGuard { guard, claimed: false }),
+            ModelInitPhase::Ready => {
+                return Ok(InitGuard {
+                    guard,
+                    claimed: false,
+                })
+            }
             ModelInitPhase::Idle => {}
         }
         drop(guard);
 
-        let mut guard = self.phase.lock().map_err(|_| {
-            Error::new(BUSY, "Language model mutex poisoned")
-        })?;
+        let mut guard = self
+            .phase
+            .lock()
+            .map_err(|_| Error::new(BUSY, "Language model mutex poisoned"))?;
         if *guard == ModelInitPhase::Initializing {
             return Err(Error::new(
                 BUSY,
@@ -66,10 +76,16 @@ impl ModelSlot {
             ));
         }
         if *guard == ModelInitPhase::Ready {
-            return Ok(InitGuard { guard, claimed: false });
+            return Ok(InitGuard {
+                guard,
+                claimed: false,
+            });
         }
         *guard = ModelInitPhase::Initializing;
-        Ok(InitGuard { guard, claimed: true })
+        Ok(InitGuard {
+            guard,
+            claimed: true,
+        })
     }
 }
 
@@ -159,7 +175,9 @@ pub fn embeddings_feature_state(platform_ready: bool) -> FeatureState {
     FeatureState::unavailable(WINRT_BINDINGS_PENDING)
 }
 
-fn extract_generation_input(payload: &serde_json::Value) -> Result<(String, Option<String>), Error> {
+fn extract_generation_input(
+    payload: &serde_json::Value,
+) -> Result<(String, Option<String>), Error> {
     let text = payload
         .get("text")
         .and_then(|v| v.as_str())
@@ -196,9 +214,8 @@ fn extract_prompt(payload: &serde_json::Value) -> Result<String, Error> {
 
 /// Attempt `LimitedAccessFeatures.TryUnlockFeature` when token + attestation are configured.
 pub fn try_unlock_laf_feature() -> Result<bool, Error> {
-    let token = std::env::var(LAF_TOKEN_ENV).map_err(|_| {
-        Error::new(crate::LIMITED_ACCESS_DENIED, "LAF token not configured")
-    })?;
+    let token = std::env::var(LAF_TOKEN_ENV)
+        .map_err(|_| Error::new(crate::LIMITED_ACCESS_DENIED, "LAF token not configured"))?;
     if token.trim().is_empty() {
         return Err(Error::new(
             crate::LIMITED_ACCESS_DENIED,
@@ -222,7 +239,7 @@ pub fn try_unlock_laf_feature() -> Result<bool, Error> {
             "LAF unlock requires the Phi Silica C++/WinRT bridge",
         ));
     }
-  match native_bridge::try_unlock_laf(&feature_id, token.trim(), attestation.trim()) {
+    match native_bridge::try_unlock_laf(&feature_id, token.trim(), attestation.trim()) {
         Some(0) => Ok(true),
         Some(status) => Err(Error::new(
             crate::LIMITED_ACCESS_DENIED,
@@ -304,7 +321,7 @@ pub fn generate_stream(
 }
 
 pub fn cancel(_payload: serde_json::Value) -> Result<serde_json::Value, Error> {
-  Ok(serde_json::json!({ "ok": true }))
+    Ok(serde_json::json!({ "ok": true }))
 }
 
 pub fn warmup(_payload: serde_json::Value) -> Result<serde_json::Value, Error> {

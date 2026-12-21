@@ -193,9 +193,11 @@ pub fn build_provider_catalog(
     if !ctx.healthkit_entitlement_enabled {
         items.retain(|item| item.id != HealthProviderId::AppleHealthkit);
         for item in &mut items {
-            item.bridged_via.retain(|id| *id != HealthProviderId::AppleHealthkit);
+            item.bridged_via
+                .retain(|id| *id != HealthProviderId::AppleHealthkit);
             if item.category == ProviderCategory::AggregatorBridged {
-                item.readiness_reason = "Direct sync is unavailable. Import a supported export file.".into();
+                item.readiness_reason =
+                    "Direct sync is unavailable. Import a supported export file.".into();
             }
         }
     }
@@ -250,8 +252,9 @@ fn native_healthkit_info(
         documentation_url: "https://developer.apple.com/documentation/healthkit".to_string(),
         limitations: vec![
             "Apple Health HRV uses SDNN rather than RMSSD".to_string(),
-            "HealthKit data is strictly excluded from iCloud backup & Plethora Cloud sync (Guideline 5.1.3)".to_string(),
-            "Apple Health read denial appears identically to empty data to preserve privacy".to_string(),
+            "HealthKit data is strictly excluded from iCloud backup (Guideline 5.1.3)".to_string(),
+            "Apple Health read denial appears identically to empty data to preserve privacy"
+                .to_string(),
         ],
     }
 }
@@ -319,9 +322,8 @@ fn cloud_provider_info(
     conn: Option<&HealthConnection>,
 ) -> HealthProviderInfo {
     let id_str = id.as_str();
-    let broker_configured = ctx.oauth_broker_url.is_some()
-        && ctx.broker_configured_providers.iter().any(|p| p == id_str);
-    let approved = !requires_approval || ctx.broker_approved_providers.iter().any(|p| p == id_str);
+    let configured = ctx.configured_providers.iter().any(|p| p == id_str);
+    let approved = !requires_approval || ctx.approved_providers.iter().any(|p| p == id_str);
 
     let (readiness_state, readiness_reason) = if let Some(c) = conn {
         (
@@ -336,11 +338,11 @@ fn cloud_provider_info(
                 id.display_name()
             ),
         )
-    } else if !broker_configured {
+    } else if !configured {
         (
             ProviderReadinessState::NotConfigured,
             format!(
-                "OAuth broker credentials for {} are not configured on this Plethora build (PLETHORA_HEALTH_OAUTH_BROKER_URL / server client credentials required).",
+                "Configure a public OAuth client ID and HTTPS token endpoint for {}.",
                 id.display_name()
             ),
         )

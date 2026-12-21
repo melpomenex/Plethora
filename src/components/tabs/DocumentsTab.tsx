@@ -1,9 +1,10 @@
 import { DocumentsView } from "../documents/DocumentsView";
 import { useTabsStore } from "../../stores";
-import { DocumentExtractsTab, DocumentViewer } from "./TabRegistry";
+import { DocumentExtractsTab } from "./TabRegistry";
+import { openDocumentAtLocation } from "../../utils/openDocumentAtLocation";
 import type { Document } from "../../types/document";
 import type { CaptureListingSource } from "../../api/capture-activity";
-import { BookOpen, ImageSquare, TextT, YoutubeLogo } from "@phosphor-icons/react";
+import { BookOpen } from "@phosphor-icons/react";
 import { AudiobookEpubSyncView } from "../viewer/AudiobookEpubSyncView";
 
 export interface DocumentsTabProps {
@@ -16,18 +17,14 @@ export function DocumentsTab({ initialCaptureSource, libraryScope, captureViewRe
   const { addTab } = useTabsStore();
 
   const handleOpenDocument = (doc: Document) => {
-    addTab({
-      title: doc.title,
-      icon: doc.fileType === "pdf" ? <TextT className="w-4 h-4 text-red-500" />
-        : doc.fileType === "epub" ? <BookOpen className="w-4 h-4 text-blue-500" />
-        : doc.fileType === "youtube" ? <YoutubeLogo className="w-4 h-4 text-red-600" />
-        : doc.fileType === "image" ? <ImageSquare className="w-4 h-4 text-rose-500" />
-        : <TextT className="w-4 h-4 text-muted-foreground" />,
-      type: "document-viewer",
-      content: DocumentViewer,
-      closable: true,
-      data: { documentId: doc.id, openedFrom: "documents" },
-    });
+    void openDocumentAtLocation(
+      doc.id,
+      {
+        resolvedDocument: doc,
+        openedFrom: "documents",
+      },
+      addTab
+    );
   };
 
   const handleViewExtracts = (doc: Document) => {

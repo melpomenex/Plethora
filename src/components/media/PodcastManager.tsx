@@ -61,7 +61,6 @@ import { isTauri, isNativeMobile, listen } from "../../lib/tauri";
 import { useCollectionStore } from "../../stores/collectionStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useQueueStore } from "../../stores/queueStore";
-import { useAccountStore } from "../../stores/accountStore";
 import { useTabsStore } from "../../stores";
 import {
   useContextMenu,
@@ -74,6 +73,10 @@ import { useMobileShell } from "../../hooks/useMobileShell";
 import { useLongPress } from "../../hooks/useLongPress";
 import { useSwipeGestures } from "../../hooks/useSwipeGestures";
 import { AudiobookViewer } from "../viewer/AudiobookViewer";
+import { ReadingStopActions, ReadingStopUnavailable } from "../viewer/ReadingStopActions";
+import { useReaderStopSession } from "../../lib/readingContinuation/useReaderStopSession";
+import { videoReadingCheckpoint } from "../../lib/readingContinuation/videoCheckpoint";
+import { usePriorityPopup } from "../documents/usePriorityPopup";
 import { GLOBAL_AUDIO_PLAYBACK_ENABLED } from "../../services/audio/audioPlaybackRollout";
 import { useAudioPlaybackStore } from "../../stores/audioPlaybackStore";
 import { useDocumentStore } from "../../stores/documentStore";
@@ -115,7 +118,7 @@ export function PodcastManager({ onPlayEpisode }: PodcastManagerProps) {
   const { t } = useI18n();
   const isMobile = useMobileShell();
   const toast = useToast();
-  const ownerProfileId = useAccountStore((state) => state.user?.id ?? "local");
+  const ownerProfileId = "local";
   const configuredTranscriptionResolution = useTranscriptionResolution();
   const configuredEngine = describeResolution(configuredTranscriptionResolution);
 
@@ -199,13 +202,19 @@ export function PodcastManager({ onPlayEpisode }: PodcastManagerProps) {
         state.snapshot.state === "playing",
     ),
   );
-  const promotedPodcastDocId = useDocumentStore((state) =>
+  const promotedPodcastDoc = useDocumentStore((state) =>
     playingEpisode
       ? state.documents.find(
           (doc) => doc.fileType === "audio" && doc.metadata?.source === `podcast:${playingEpisode.episode.id}`,
-        )?.id
+        )
       : undefined,
   );
+  const promotedPodcastDocId = promotedPodcastDoc?.id;
+  const readingStopHost = useReaderStopSession(promotedPodcastDocId);
+  const readingSession = readingStopHost.session;
+  const readingTimeRef = useRef<{ documentId: string; seconds: number } | null>(null);
+  const updateDocument = useDocumentStore((state) => state.updateDocument);
+  const priorityPopup = usePriorityPopup({ updateDocument });
   const [playerWidth, setPlayerWidth] = useState(() => {
     const saved = localStorage.getItem("podcast-player-width");
     return saved ? parseInt(saved, 10) : 320;
@@ -2117,11 +2126,29 @@ export function PodcastManager({ onPlayEpisode }: PodcastManagerProps) {
             queueKeys={podcastQueueKeys}
             onEpisodeEnded={handleEpisodeEnded}
             autoPlayOnOpen={true}
-            initialSeekTime={playerInitialSeekTime}
+            initialSeekTime={playerInitialSeekTime ?? (readingSession?.priorPosition?.type === "time"
+              ? readingSession.priorPosition.seconds : undefined)}
+            onTimeUpdate={(seconds) => {
+              if (promotedPodcastDocId) readingTimeRef.current = { documentId: promotedPodcastDocId, seconds };
+            }}
             onBack={() => requestApplicationBackIntent("hierarchy")}
             hideTitleHeader={true}
           />
           </div>
+          {promotedPodcastDoc && (readingSession || readingStopHost.failed) && (
+            <div data-reading-controls-dock data-edge="bottom"
+              className="max-h-[45%] shrink-0 overflow-auto overscroll-contain border-t border-border bg-background px-2 py-1 text-sm">
+              {readingSession
+                ? <ReadingStopActions key={promotedPodcastDoc.id} {...readingSession}
+                  compact={isMobile}
+                  onOpenPriority={() => void priorityPopup.open([promotedPodcastDoc.id], [promotedPodcastDoc])}
+                  commit={(request, action) => readingSession.commit(request, action, () => isPodcastTabActive
+                    ? videoReadingCheckpoint(promotedPodcastDoc.id, readingTimeRef.current, playerInitialSeekTime,
+                      readingSession.priorPosition)
+                    : null)} />
+                : <ReadingStopUnavailable onRetry={readingStopHost.refresh} />}
+            </div>
+          )}
         </div>
       )}
 

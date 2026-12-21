@@ -477,13 +477,12 @@ impl LayaSystemOneLlm {
                 (best, None)
             }
         };
-        let summary_opt = if !snapshot.summary_text.is_empty()
-            && snapshot.summary_text != primary_content
-        {
-            Some(snapshot.summary_text.as_str())
-        } else {
-            None
-        };
+        let summary_opt =
+            if !snapshot.summary_text.is_empty() && snapshot.summary_text != primary_content {
+                Some(snapshot.summary_text.as_str())
+            } else {
+                None
+            };
         let budgeted = build_token_safe_state(
             tok,
             &qset,
@@ -504,7 +503,9 @@ impl LayaSystemOneLlm {
         (body, budgeted)
     }
 
-    pub fn parse_raw_judgment(raw_body: &serde_json::Value) -> Result<LayaPassageJudgment, LlmAdjudicationError> {
+    pub fn parse_raw_judgment(
+        raw_body: &serde_json::Value,
+    ) -> Result<LayaPassageJudgment, LlmAdjudicationError> {
         let unwrapped = crate::commands::daqe_probe::unwrap_envelope(raw_body.clone());
         let answers = unwrapped
             .get("answers")
@@ -514,13 +515,17 @@ impl LayaSystemOneLlm {
             })?;
 
         let decision_ans = answers.get("decision").ok_or_else(|| {
-            LlmAdjudicationError::InvalidOutput("Laya response missing 'decision' answer".to_string())
+            LlmAdjudicationError::InvalidOutput(
+                "Laya response missing 'decision' answer".to_string(),
+            )
         })?;
         let choice_str = decision_ans
             .get("choice")
             .and_then(|v| v.as_str())
             .ok_or_else(|| {
-                LlmAdjudicationError::InvalidOutput("Laya 'decision' answer missing 'choice'".to_string())
+                LlmAdjudicationError::InvalidOutput(
+                    "Laya 'decision' answer missing 'choice'".to_string(),
+                )
             })?;
 
         let decision = match choice_str.trim().to_uppercase().as_str() {
@@ -642,7 +647,10 @@ impl LayaSystemOneLlm {
         evidence.push(format!("relevance: {:.2}", j.relevance_score));
         evidence.push(format!("match probability: {:.0}%", j.noul_prob * 100.0));
         if j.truncated {
-            evidence.push(format!("truncated: {} state tokens dropped", j.state_tokens_dropped));
+            evidence.push(format!(
+                "truncated: {} state tokens dropped",
+                j.state_tokens_dropped
+            ));
         }
 
         let decision_reason = format!(
@@ -685,7 +693,10 @@ impl LayaSystemOneLlm {
         })
     }
 
-    async fn post_systemone(&self, body: &serde_json::Value) -> Result<serde_json::Value, LlmAdjudicationError> {
+    async fn post_systemone(
+        &self,
+        body: &serde_json::Value,
+    ) -> Result<serde_json::Value, LlmAdjudicationError> {
         let url = format!("{}/v1/systemone", self.base_url);
         let send_fut = self.client.post(&url).json(body).send();
         let resp = match tokio::time::timeout(self.timeout, send_fut).await {
@@ -877,7 +888,9 @@ impl LayaSystemOneLlm {
                     model_id: Some(self.budget.model_name.clone()),
                     pipeline_version: CLASSIFIER_VERSION.to_string(),
                     primary_centrality: Some(j_b.centrality),
-                    supporting_passages: if j_b.decision == MatchDecision::INCLUDE && !excerpt.is_empty() {
+                    supporting_passages: if j_b.decision == MatchDecision::INCLUDE
+                        && !excerpt.is_empty()
+                    {
                         vec![excerpt]
                     } else {
                         Vec::new()
@@ -1049,7 +1062,8 @@ pub fn aggregate_passage_decisions(
                 }
             }
             MatchDecision::UNCERTAIN | MatchDecision::PENDING => {
-                if j.relevance_score >= 0.55 && !excerpt.is_empty() && supporting_excerpts.len() < 3 {
+                if j.relevance_score >= 0.55 && !excerpt.is_empty() && supporting_excerpts.len() < 3
+                {
                     supporting_excerpts.push(excerpt);
                 }
             }
@@ -1087,7 +1101,9 @@ pub fn aggregate_passage_decisions(
 
     let mut decision = if !has_substantive_centrality && incidental_count > 0 {
         // Topical centrality gate: incidental-only mentions cannot be INCLUDE in Balanced/Strict
-        if feed.curation_strictness == CurationStrictness::Broad && agg_score >= effective_include_floor + 0.08 {
+        if feed.curation_strictness == CurationStrictness::Broad
+            && agg_score >= effective_include_floor + 0.08
+        {
             MatchDecision::INCLUDE
         } else if agg_score >= uncertain_floor {
             MatchDecision::UNCERTAIN
@@ -1118,8 +1134,16 @@ pub fn aggregate_passage_decisions(
     };
 
     let mut evidence = vec![
-        format!("laya: {} ({} centrality)", decision.as_str(), primary_centrality.to_lowercase()),
-        format!("passages: {}/{} evaluated", passages.len(), total_passages.max(passages.len())),
+        format!(
+            "laya: {} ({} centrality)",
+            decision.as_str(),
+            primary_centrality.to_lowercase()
+        ),
+        format!(
+            "passages: {}/{} evaluated",
+            passages.len(),
+            total_passages.max(passages.len())
+        ),
     ];
     for s in &supporting_excerpts {
         evidence.push(format!("support: \"{}\"", s));

@@ -181,16 +181,19 @@ import { projectSnapshot, type TermBreakdown } from "../lib/daqe/snapshot";
 import type { DaqeKnobs } from "../lib/daqe/knobs";
 import { coerceDaqeKnobs } from "../lib/daqe/knobs";
 import { coerceSessionGoal } from "../lib/daqe/sessionGoal";
-import { daqueHttpProviderFor } from "../api/ai";
-import { LAYA_DEFAULT_BASE_URL } from "../lib/daqe/decisionModelOptions";
+import {
+  canUseContextDecisionRoute, contextDecisionRouteKey,
+  getQueueContextGrant, isOnDeviceDecisionRoute, queueDecisionConfig, setQueueContextGrant,
+} from "../lib/daqe/queueDecisionContext";
 import { recordDecisionObservation } from "../lib/daqe/decisionModelProbe";
+import { LAYA_VEGA_PROVIDER_ID, QWEN_RERANK_PROVIDER_ID } from "../lib/daqe/decisionModelOptions";
+import { getLayaServerStatus, isManagedVegaReady, isManagedQwenReady } from "../api/layaRuntime";
 import {
   DECISION_RERANK_DEBOUNCE_MS,
   decisionModelAvailability,
   isSnapshotCurrent,
   rankQueue,
   rankQueueWithDecision,
-  type DecisionProviderConfig,
 } from "./daqeRankingClient";
 
 interface QueueState {
@@ -594,11 +597,30 @@ export const useQueueStore = create<QueueState>((set, get) => ({
 
     const timer = setTimeout(() => {
       void (async () => {
-        const daqe = useSettingsStore.getState().settings.daqe;
+        const settings = useSettingsStore.getState().settings;
+        const daqe = settings.daqe;
+        const strict = settings.ai.strictLocalOnly === true;
         if (getQueueOrderingMode() === "strict_manual" || !daqe.rankingEnabled) return;
-        const config = decisionConfigFrom(daqe);
-        if (!config) return;
-        if (!(await decisionModelAvailability(config)) || getQueueOrderingMode() === "strict_manual") return;
+        const grant = getQueueContextGrant();
+        const config = queueDecisionConfig(daqe);
+        if (!config || (strict && !isOnDeviceDecisionRoute(config))) return;
+        const allowDocumentContext = grant !== null && grant.key === contextDecisionRouteKey(daqe) &&
+          canUseContextDecisionRoute(config, strict);
+        const current = () => {
+          const active = useSettingsStore.getState().settings;
+          return active.daqe === daqe && (active.ai.strictLocalOnly === true) === strict &&
+            getQueueContextGrant() === grant && getQueueOrderingMode() !== "strict_manual" &&
+            get().decisionRerankTimer === timer && revision === get().queryRevision &&
+            collectionId === useCollectionStore.getState().activeCollectionId;
+        };
+        if (daqe.decisionModelProviderId === QWEN_RERANK_PROVIDER_ID) {
+          if (!allowDocumentContext || !coerceSessionGoal(daqe.sessionGoal)) return;
+          const status = await getLayaServerStatus("qwen").catch(() => null);
+          if (!isManagedQwenReady(status) || !current()) return;
+        }
+        if (daqe.decisionModelProviderId === LAYA_VEGA_PROVIDER_ID &&
+            (!isManagedVegaReady(await getLayaServerStatus("vega").catch(() => null)) || !current())) return;
+        if (!(await decisionModelAvailability(config)) || !current()) return;
 
         const snapshot = await rankQueueWithDecision(
           knobs,
@@ -610,7 +632,9 @@ export const useQueueStore = create<QueueState>((set, get) => ({
           collectionId,
           undefined,
           getQueueOrderingMode(),
+          allowDocumentContext,
         );
+        if (!current()) return;
         if (daqe.decisionModelProviderId) {
           if (snapshot) {
             recordDecisionObservation(daqe.decisionModelProviderId, {
@@ -1425,54 +1449,14 @@ export const useQueueStore = create<QueueState>((set, get) => ({
   clearBulkResult: () => set({ bulkOperationResult: null }),
 }));
 
-/**
- * The provider configuration the second pass needs, or `null` when none is set.
- *
- * Read from settings at call time rather than cached: the picker writes provider ids
- * and the opt-in directly, and a mirror here would drift. Note what is *absent* — no
- * API key, because settings hold only `decisionApiKeySet` and the secret lives in the
- * OS keychain, which the backend reads at call time.
- */
-function decisionConfigFrom(
-  daqe: ReturnType<typeof useSettingsStore.getState>["settings"]["daqe"],
-): DecisionProviderConfig | null {
-  const providerId = daqe.decisionModelProviderId;
-  if (!providerId) return null;
-  const provider = daqueHttpProviderFor(providerId);
-  if (!provider) return null;
-
-  // Each provider keeps its model in its own setting, so picking one up is a matter
-  // of naming it rather than of a shared `model` field.
-  const model =
-    providerId === "clef"
-      ? daqe.clefDecisionModelId
-      : providerId === "openai-decisions"
-        ? daqe.openaiDecisionModelId
-        : providerId === "gemini-decisions"
-          ? daqe.geminiDecisionModelId
-          : providerId === "openrouter-decisions"
-            ? daqe.openrouterDecisionModelId
-            : providerId === "laya"
-              ? "typed-decisions"
-              : undefined;
-
-  const baseUrl =
-    daqe.decisionEngine?.baseUrl?.trim() ||
-    (provider === "system-one" ? LAYA_DEFAULT_BASE_URL : undefined);
-
-  return {
-    provider,
-    baseUrl,
-    model: model ?? daqe.decisionEngine?.model ?? undefined,
-    cloudflareAccountId: daqe.cloudflareAccountId,
-    allowRemote: daqe.allowRemoteDecisionModel,
-    timeoutMs: daqe.decisionEngine?.timeoutMs,
-  };
-}
-
 useSettingsStore.subscribe?.((current, previous) => {
   const wasStrict = previous.settings.smartQueue?.queueOrderingMode === "strict_manual";
   const isStrict = current.settings.smartQueue?.queueOrderingMode === "strict_manual";
+  if (getQueueContextGrant() && (
+    contextDecisionRouteKey(current.settings.daqe) !== contextDecisionRouteKey(previous.settings.daqe) ||
+    current.settings.daqe.allowRemoteDecisionModel !== previous.settings.daqe.allowRemoteDecisionModel ||
+    current.settings.ai.strictLocalOnly !== previous.settings.ai.strictLocalOnly
+  )) setQueueContextGrant(null);
   if (wasStrict === isStrict) return;
 
   const queue = useQueueStore.getState();

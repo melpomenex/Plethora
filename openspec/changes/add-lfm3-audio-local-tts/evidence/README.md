@@ -44,7 +44,7 @@ a small TERM-ignoring child fixture was killed/reaped in 1.801 s. These exercise
 native lifecycle behavior, not an app's audible-silence or UI-latency measurement.
 
 The probe and raw logs/weights live in
-`/home/ubuntu/.cache/plethora/lfm3-spike/`. Source is under `spike/`. CPU results
+`<checkout>/lfm3-spike/`. Source is under `spike/`. CPU results
 preceding and during static analysis are retained separately; they are not p95
 or isolated hardware benchmark measurements.
 

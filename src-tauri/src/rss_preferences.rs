@@ -748,7 +748,10 @@ mod tests {
             .unwrap();
 
         rebuild(&repo).await.unwrap();
-        let clusters = repo.get_rss_preference_clusters(Some("like")).await.unwrap();
+        let clusters = repo
+            .get_rss_preference_clusters(Some("like"))
+            .await
+            .unwrap();
         assert_eq!(clusters.len(), 1);
         assert_eq!(clusters[0].exemplar_article_id, "art-1");
         assert_eq!(clusters[0].model, "nomic-embed-text");

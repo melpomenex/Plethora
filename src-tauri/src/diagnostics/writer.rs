@@ -102,7 +102,8 @@ impl DiagnosticWriter {
     }
 
     pub fn set_max_log_bytes(&self, bytes: u64) {
-        self.max_log_bytes.store(bytes.max(1024 * 1024), Ordering::Relaxed);
+        self.max_log_bytes
+            .store(bytes.max(1024 * 1024), Ordering::Relaxed);
     }
 
     pub fn record(&self, mut event: DiagnosticEvent) {
@@ -153,10 +154,9 @@ impl DiagnosticWriter {
         if let Ok(mut ring) = self.ring.try_lock() {
             if ring.len() >= IN_MEMORY_EVENT_CAP {
                 // Try evicting an older low-priority event first.
-                if let Some(pos) = ring
-                    .iter()
-                    .position(|e| matches!(e.level, DiagnosticLevel::Trace | DiagnosticLevel::Debug))
-                {
+                if let Some(pos) = ring.iter().position(|e| {
+                    matches!(e.level, DiagnosticLevel::Trace | DiagnosticLevel::Debug)
+                }) {
                     ring.remove(pos);
                 } else {
                     ring.pop_front();
@@ -255,8 +255,7 @@ impl DiagnosticWriter {
         let total_matched = filtered.len();
         let offset = q.offset.unwrap_or(0);
         let limit = q.limit.unwrap_or(100).min(500);
-        let page: Vec<DiagnosticEvent> =
-            filtered.into_iter().skip(offset).take(limit).collect();
+        let page: Vec<DiagnosticEvent> = filtered.into_iter().skip(offset).take(limit).collect();
         let has_more = offset + page.len() < total_matched;
         EventQueryResult {
             events: page,

@@ -49,9 +49,7 @@ import { openFolderPicker, isTauri } from "../../lib/tauri";
 import { useI18n } from "../../lib/i18n";
 import { SettingsSearchTarget } from "./search/SettingsSearchNavigation";
 import { useToast } from "../common/Toast";
-import { useApiTokensStore } from "../../stores/apiTokensStore";
 import { usePlatformCapability } from "../../hooks/usePlatformCapability";
-import { isPlethoraCloudAvailable } from "../../config/product";
 
 const HealthWearablesSettings = lazy(() => import("./HealthWearablesSettings").then((module) => ({
   default: module.HealthWearablesSettings,
@@ -64,7 +62,6 @@ type IntegrationType =
   | "notebooklm"
   | "youtube"
   | "sponsorblock"
-  | "api-tokens"
   | "health";
 
 
@@ -287,7 +284,6 @@ export function IntegrationSettings() {
       id: "sync",
       items: [
         { id: "extension", label: t("integrations.browserExtension"), icon: Globe, visible: extensionServerAvailable },
-        { id: "api-tokens", label: t("i18nAudit.ui.api-webhooks.cf5ae9f7"), icon: Key, visible: isPlethoraCloudAvailable() },
       ],
     },
   ];
@@ -347,7 +343,6 @@ export function IntegrationSettings() {
         <SettingsSearchTarget id="integrations.reveal.extension" reveal={() => setActiveTab("extension")} />
         <SettingsSearchTarget id="integrations.reveal.youtube" reveal={() => setActiveTab("youtube")} />
         <SettingsSearchTarget id="integrations.reveal.notebooklm" reveal={() => setActiveTab("notebooklm")} />
-        <SettingsSearchTarget id="integrations.reveal.api-tokens" reveal={() => setActiveTab("api-tokens")} />
       </div>
 
       {/* Master-detail layout: vertical navigation list on desktop, scrollable single-row tablist on narrow viewports */}
@@ -889,263 +884,7 @@ export function IntegrationSettings() {
         </SettingsSearchTarget>
       )}
 
-      {/* Public API Tokens & Webhooks Settings (Plethora Cloud) */}
-      {activeTab === "api-tokens" && isPlethoraCloudAvailable() && (
-        <SettingsSearchTarget id="integrations.publicApi" label={t("i18nAudit.ui.pro-public-api-webhooks.bbad437b")}>
-          <ApiTokensIntegrationPanel />
-        </SettingsSearchTarget>
-      )}
         </div>
-      </div>
-    </div>
-  );
-}
-
-function ApiTokensIntegrationPanel() {
-  const { t } = useI18n();
-  const { tokens, webhooks, createToken, revokeToken, registerWebhook, deleteWebhook } = useApiTokensStore();
-  const [tokenName, setTokenName] = useState("");
-  const [selectedScopes, setSelectedScopes] = useState<string[]>(["read:library", "write:inbox"]);
-  const [newlyCreatedSecret, setNewlyCreatedSecret] = useState<string | null>(null);
-  const [webhookUrl, setWebhookUrl] = useState("");
-  const [webhookEvents, setWebhookEvents] = useState<string[]>(["document.created", "item.reviewed"]);
-  const [newWebhookSecret, setNewWebhookSecret] = useState<string | null>(null);
-  const toast = useToast();
-
-  const handleCreateToken = async () => {
-    if (!tokenName.trim()) {
-      toast.warning(t("i18nAudit.ui.please-enter-a-token-name.623a9f27"));
-      return;
-    }
-    try {
-      const token = await createToken(tokenName.trim(), selectedScopes);
-      setNewlyCreatedSecret(token.secretToken || null);
-      setTokenName("");
-      toast.success(t("i18nAudit.ui.api-bearer-token-created-suc.5fa1c5c2"));
-    } catch (err) {
-      toast.error(t("i18nAudit.ui.token-creation-failed.c74790c5"), err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleRegisterWebhook = async () => {
-    if (!webhookUrl.trim() || !webhookUrl.startsWith("http")) {
-      toast.warning(t("i18nAudit.ui.please-enter-a-valid-http-ht.f7b9f7a6"));
-      return;
-    }
-    try {
-      const wh = await registerWebhook(webhookUrl.trim(), webhookEvents);
-      setNewWebhookSecret(wh.secret);
-      setWebhookUrl("");
-      toast.success(t("i18nAudit.ui.webhook-registered-with-hmac.68b449d4"));
-    } catch (err) {
-      toast.error(t("i18nAudit.ui.webhook-registration-failed.e958343b"), err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const availableScopes = [
-    { id: "read:library", label: t("i18nAudit.ui.read-library-documents.0c28a2ef") },
-    { id: "write:inbox", label: t("i18nAudit.ui.write-to-remote-inbox.227e5454") },
-    { id: "read:notes", label: t("i18nAudit.ui.read-annotations-notes.6c00bac2") },
-    { id: "write:cards", label: t("i18nAudit.ui.create-update-flashcards.ef10b79c") },
-    { id: "admin:webhooks", label: t("i18nAudit.ui.manage-webhook-subscriptions.4ad16366") },
-  ];
-
-  return (
-    <div className="space-y-6">
-      {/* Overview Card */}
-      <div className="p-6 bg-card border rounded-lg space-y-2">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-            <Key className="w-5 h-5 text-primary" />
-          </div>
-          <div>
-            <SettingsSearchTarget id="integrations.publicApi" label={t("i18nAudit.ui.pro-public-api-webhooks.bbad437b")}>
-<h3 className="text-lg font-semibold text-foreground">{t("i18nAudit.ui.pro-public-api-webhooks.bbad437b")}</h3>
-              </SettingsSearchTarget>
-            <p className="text-sm text-muted-foreground">{t("i18nAudit.ui.automate-document-ingest-cap.8aa9a43b")}</p>
-          </div>
-        </div>
-        <p className="text-sm text-muted-foreground pt-2">
-          {t("i18nAudit.ui.use-scoped-bearer-tokens-to-.a1b7a739")}</p>
-      </div>
-
-      {/* Token Generator */}
-      <div className="p-6 bg-card border rounded-lg space-y-4">
-        <h4 className="text-base font-semibold text-foreground">{t("i18nAudit.ui.generate-scoped-api-token.b1976131")}</h4>
-        <div className="space-y-3">
-          <div>
-            <label className="block text-xs font-medium text-muted-foreground mb-1">{t("i18nAudit.ui.token-name-client-descriptio.74a90e3c")}</label>
-            <input
-              type="text"
-              value={tokenName}
-              onChange={(e) => setTokenName(e.target.value)}
-              placeholder={t("i18nAudit.ui.e-g-raycast-extension-obsidi.b5da80c3")}
-              className="w-full px-3 py-2 bg-background border rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-muted-foreground mb-2">{t("i18nAudit.ui.granted-scopes.a48572fa")}</label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {availableScopes.map((scope) => (
-                <label key={scope.id} className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={selectedScopes.includes(scope.id)}
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        setSelectedScopes([...selectedScopes, scope.id]);
-                      } else {
-                        setSelectedScopes(selectedScopes.filter((s) => s !== scope.id));
-                      }
-                    }}
-                    className="rounded border-border"
-                  />
-                  <span>{scope.label}</span>
-                </label>
-              ))}
-            </div>
-          </div>
-
-          <button
-            onClick={handleCreateToken}
-            className="px-4 py-2 bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg text-sm font-medium transition-colors"
-          >
-            {t("i18nAudit.ui.generate-token.e7a2819e")}</button>
-        </div>
-
-        {newlyCreatedSecret && (
-          <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-lg space-y-2">
-            <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-              {t("i18nAudit.ui.secret-token-copy-now-this-w.6087418d")}</p>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                readOnly
-                value={newlyCreatedSecret}
-                className="flex-1 font-mono text-xs px-3 py-2 bg-background border rounded-lg text-foreground select-all"
-              />
-              <button
-                onClick={() => {
-                  navigator.clipboard.writeText(newlyCreatedSecret);
-                  toast.success(t("i18nAudit.ui.secret-token-copied-to-clipb.d1155252"));
-                }}
-                className="px-3 py-2 bg-secondary text-secondary-foreground hover:opacity-90 rounded-lg text-xs font-medium"
-              >
-                {t("i18nAudit.ui.copy.6ffc193a")}</button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Active Tokens Table */}
-      <div className="p-6 bg-card border rounded-lg space-y-4">
-        <h4 className="text-base font-semibold text-foreground">{t("i18nAudit.ui.active-tokens.a85f364a")}{tokens.filter((t) => !t.revokedAt).length})</h4>
-        {tokens.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("i18nAudit.ui.no-api-tokens-created-yet.e7512102")}</p>
-        ) : (
-          <div className="divide-y border rounded-lg overflow-hidden">
-            {tokens.map((token) => (
-              <div key={token.id} className="p-4 flex items-center justify-between gap-4">
-                <div>
-                  <p className={`text-sm font-medium ${token.revokedAt ? "line-through text-muted-foreground" : "text-foreground"}`}>
-                    {token.name}
-                  </p>
-                  <p className="text-xs font-mono text-muted-foreground mt-0.5">
-                    {token.prefix}{t("i18nAudit.ui.created.0b7903f8") + " "}{new Date(token.createdAt).toLocaleDateString()}
-                  </p>
-                  <div className="flex flex-wrap gap-1 mt-1.5">
-                    {token.scopes.map((s) => (
-                      <span key={s} className="px-1.5 py-0.5 bg-muted text-muted-foreground rounded text-[10px] font-mono">
-                        {s}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                {!token.revokedAt && (
-                  <button
-                    onClick={() => {
-                      void revokeToken(token.id)
-                        .then(() => toast.info(t("i18nAudit.ui.token-revoked.b6bca964")))
-                        .catch((err: unknown) => toast.error(t("i18nAudit.ui.revoke-failed.f29bc491"), err instanceof Error ? err.message : String(err)));
-                    }}
-                    className="px-3 py-1.5 text-xs text-destructive hover:bg-destructive/10 rounded-lg transition-colors"
-                  >
-                    {t("i18nAudit.ui.revoke.0bb59119")}</button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Webhook Registration */}
-      <div className="p-6 bg-card border rounded-lg space-y-4">
-        <h4 className="text-base font-semibold text-foreground">{t("i18nAudit.ui.webhook-subscriptions.d32c7313")}</h4>
-        <div className="space-y-3">
-          <div>
-            <label className="block text-xs font-medium text-muted-foreground mb-1">{t("i18nAudit.ui.webhook-endpoint-url.583d4a82")}</label>
-            <input
-              type="text"
-              value={webhookUrl}
-              onChange={(e) => setWebhookUrl(e.target.value)}
-              placeholder="https://your-server.com/api/plethora-webhook"
-              className="w-full px-3 py-2 bg-background border rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-            />
-          </div>
-          <button
-            onClick={handleRegisterWebhook}
-            className="px-4 py-2 bg-secondary text-secondary-foreground hover:opacity-90 rounded-lg text-sm font-medium transition-colors"
-          >
-            {t("i18nAudit.ui.register-webhook.02df83fb")}</button>
-        </div>
-
-        {newWebhookSecret && (
-          <div className="p-4 bg-amber-500/10 border border-amber-500/20 rounded-lg space-y-2">
-            <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">
-              {t("i18nAudit.ui.webhook-hmac-secret-for-sign.876fffed")}</p>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                readOnly
-                value={newWebhookSecret}
-                className="flex-1 font-mono text-xs px-3 py-2 bg-background border rounded-lg text-foreground select-all"
-              />
-              <button
-                onClick={() => {
-                  navigator.clipboard.writeText(newWebhookSecret);
-                  toast.success(t("i18nAudit.ui.hmac-secret-copied.7bd052ad"));
-                }}
-                className="px-3 py-2 bg-secondary text-secondary-foreground hover:opacity-90 rounded-lg text-xs font-medium"
-              >
-                {t("i18nAudit.ui.copy.6ffc193a")}</button>
-            </div>
-          </div>
-        )}
-
-        {webhooks.length > 0 && (
-          <div className="divide-y border rounded-lg overflow-hidden mt-4">
-            {webhooks.map((wh) => (
-              <div key={wh.id} className="p-4 flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-sm font-mono text-foreground break-all">{wh.url}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {t("i18nAudit.ui.events.29d9485e") + " "}{wh.events.join(", ")} {t("i18nAudit.ui.added.14a880ff") + " "}{new Date(wh.createdAt).toLocaleDateString()}
-                  </p>
-                </div>
-                <button
-                  onClick={() => {
-                    void deleteWebhook(wh.id)
-                      .then(() => toast.info(t("i18nAudit.ui.webhook-removed.6033276b")))
-                      .catch((err: unknown) => toast.error(t("i18nAudit.ui.delete-failed.6acb82fa"), err instanceof Error ? err.message : String(err)));
-                  }}
-                  className="px-3 py-1.5 text-xs text-destructive hover:bg-destructive/10 rounded-lg transition-colors"
-                >
-                  {t("i18nAudit.ui.delete.0501158d")}</button>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
     </div>
   );

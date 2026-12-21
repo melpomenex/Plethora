@@ -74,7 +74,9 @@ impl WearableImportAdapter for PolarExportAdapter {
         }
 
         if inspection.extension == "json"
-            && inspection.text_sample.contains("\"meanNightlyRecoveryRmssd\"")
+            && inspection
+                .text_sample
+                .contains("\"meanNightlyRecoveryRmssd\"")
         {
             return Some(DetectionCandidate {
                 provider_id: HealthProviderId::Polar,

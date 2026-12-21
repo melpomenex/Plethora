@@ -1,3 +1,8 @@
+import { beforeEach } from "vitest";
+import { setCloudAiDisclosurePresenter } from "../../../privacy/cloudAiDisclosure";
+
+beforeEach(() => setCloudAiDisclosurePresenter(async () => true));
+
 import { describe, expect, it, vi } from "vitest";
 import { runAssistantTurn, type AssistantTurnRequest } from "../orchestrator";
 
@@ -413,5 +418,58 @@ describe("runAssistantTurn (Unified Assistant Orchestrator)", () => {
     expect(chatExecutor).toHaveBeenCalledTimes(1);
     const context = chatExecutor.mock.calls[0][0].context;
     expect(context.content).toContain("UNIQUE_ANSWER_SENTINEL");
+  });
+
+  it("retries once with higher maxTokens when a reasoning model returns reasoning-only", async () => {
+    const { setCloudAiDisclosurePresenter, resetCloudAiDisclosure } = await import("../../../privacy/cloudAiDisclosure");
+    setCloudAiDisclosurePresenter(async () => true);
+    try {
+      const chatExecutor = vi
+        .fn<(...args: [ChatExecutorArgs]) => Promise<{ content: string; responseKind?: "reasoning-only" | "final-text"; finishReason?: string }>>()
+        .mockResolvedValueOnce({ content: "", responseKind: "reasoning-only", finishReason: "length" })
+        .mockResolvedValueOnce({ content: "Final answer after headroom.", responseKind: "final-text" });
+
+      const res = await runAssistantTurn({
+        scope: "chat",
+        userQuestion: "Draw a Diels-Alder diagram",
+        provider: "openrouter",
+        maxOutputTokens: 2000,
+        configuredContextTokens: 65536,
+        chatExecutor,
+      });
+
+      expect(chatExecutor).toHaveBeenCalledTimes(2);
+      expect(chatExecutor.mock.calls[1][0].maxTokens).toBeGreaterThan(2000);
+      expect(res.answer).toBe("Final answer after headroom.");
+    } finally {
+      setCloudAiDisclosurePresenter(null);
+      resetCloudAiDisclosure();
+    }
+  });
+
+  it("throws a clear error instead of returning an empty answer on persistent reasoning-only", async () => {
+    const { setCloudAiDisclosurePresenter, resetCloudAiDisclosure } = await import("../../../privacy/cloudAiDisclosure");
+    setCloudAiDisclosurePresenter(async () => true);
+    try {
+      const chatExecutor = vi.fn(async () => ({
+        content: "",
+        responseKind: "reasoning-only" as const,
+        finishReason: "length",
+      }));
+
+      await expect(
+        runAssistantTurn({
+          scope: "chat",
+          userQuestion: "redraw it please",
+          provider: "openrouter",
+          maxOutputTokens: 2000,
+          configuredContextTokens: 65536,
+          chatExecutor,
+        }),
+      ).rejects.toThrow(/reasoning/i);
+    } finally {
+      setCloudAiDisclosurePresenter(null);
+      resetCloudAiDisclosure();
+    }
   });
 });

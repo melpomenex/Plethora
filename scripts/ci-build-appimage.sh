@@ -22,11 +22,18 @@ case "$APPIMAGE_CARGO_PROFILE" in
     ;;
 esac
 
-APPIMAGE_DIR="src-tauri/target/$APPIMAGE_CARGO_PROFILE/bundle/appimage"
+if [[ -n "${PLETHORA_APPIMAGE_TARGET_DIR:-}" ]]; then
+  export CARGO_TARGET_DIR="$PLETHORA_APPIMAGE_TARGET_DIR"
+fi
+APPIMAGE_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT_DIR/src-tauri/target}"
+mkdir -p "$APPIMAGE_TARGET_DIR"
+APPIMAGE_TARGET_DIR="$(cd "$APPIMAGE_TARGET_DIR" && pwd -P)"
+export CARGO_TARGET_DIR="$APPIMAGE_TARGET_DIR"
+APPIMAGE_DIR="$APPIMAGE_TARGET_DIR/$APPIMAGE_CARGO_PROFILE/bundle/appimage"
 APPDIR="$APPIMAGE_DIR/Plethora.AppDir"
 NOTEBOOKLM_RUNTIME_SRC="src-tauri/bin/notebooklm-runtime"
 NOTEBOOKLM_RUNTIME_DST="$APPDIR/usr/bin/notebooklm-runtime"
-WORK_DIR="/tmp/appimagetool-work"
+WORK_DIR="${PLETHORA_APPIMAGETOOL_WORK_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/plethora/appimagetool}"
 APPIMAGETOOL_APPIMAGE="$WORK_DIR/appimagetool.AppImage"
 APPIMAGETOOL_BIN="$WORK_DIR/squashfs-root/AppRun"
 RUNTIME_FILE="$WORK_DIR/runtime-x86_64"
@@ -310,15 +317,6 @@ find "$APPDIR" -type l | while read -r link; do
 done
 echo "Absolute symlinks in AppDir cleaned up"
 
-# appimagetool refuses to package an AppDir containing files other users cannot
-# read (or executables they cannot run). Two bundled inputs carry restrictive
-# modes: Playwright unpacks chrome-linux64/*.deps as 0600 and linuxdeploy writes
-# AppRun as 0770. Normalize the finished tree right before packaging so those
-# upstream modes cannot abort the build.
-echo "Normalizing AppDir permissions for appimagetool..."
-chmod -R a+rX "$APPDIR"
-chmod a+rx "$APPDIR/AppRun"
-
 mkdir -p "$WORK_DIR"
 if [[ ! -x "$APPIMAGETOOL_BIN" ]]; then
   curl -fsSL -o "$APPIMAGETOOL_APPIMAGE" \
@@ -346,10 +344,19 @@ if [[ -n "$desktop_file" ]]; then
   fi
 fi
 
+# appimagetool refuses to package an AppDir containing files other users cannot
+# read (or executables they cannot run). Two bundled inputs carry restrictive
+# modes: Playwright unpacks chrome-linux64/*.deps as 0600 and linuxdeploy writes
+# AppRun as 0770. Normalize the finished tree right before packaging so those
+# upstream modes cannot abort the build.
+echo "Normalizing AppDir permissions for appimagetool..."
+chmod -R a+rX "$APPDIR"
+chmod a+rx "$APPDIR/AppRun"
+
 PACKAGE_OUT_DIR="$(mktemp -d "$APPIMAGE_DIR/.appimage-package.XXXXXX")"
 (
   cd "$PACKAGE_OUT_DIR"
-  ARCH=x86_64 "$APPIMAGETOOL_BIN" --runtime-file "$RUNTIME_FILE" "$ROOT_DIR/$APPDIR"
+  ARCH=x86_64 "$APPIMAGETOOL_BIN" --runtime-file "$RUNTIME_FILE" "$APPDIR"
 )
 
 PACKAGED_APPIMAGE="$PACKAGE_OUT_DIR/Plethora-x86_64.AppImage"
@@ -368,5 +375,5 @@ fi
 
 echo "Final AppImage:"
 ls -lh "$EXPECTED_APPIMAGE"
-echo "AppImage path: $ROOT_DIR/$EXPECTED_APPIMAGE"
+echo "AppImage path: $EXPECTED_APPIMAGE"
 build_succeeded=1

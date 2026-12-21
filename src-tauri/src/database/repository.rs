@@ -11,12 +11,6 @@ use crate::models::{
     ImageAssetWithUsage, ItemState, ItemType, LearningItem, StartupDocumentSummary,
     TranscriptionJobStatus, TranscriptionQueueEntry, TranscriptionQueueEntryWithDoc, VideoExtract,
 };
-use crate::sync::bootstrap;
-use crate::sync::journal::{journal_entity, notify_after_commit};
-use crate::sync::outbox::{self, learning_item_revision};
-use crate::sync::payload::{self, delete_payload, timestamp_revision};
-use crate::sync::settings::is_syncable_setting_key;
-use crate::sync::types::{EntityType, SyncOperation};
 use chrono::Utc;
 use sqlx::{sqlite::SqliteRow, Pool, Row, Sqlite};
 use std::collections::HashMap;
@@ -344,6 +338,29 @@ fn row_to_image_asset(row: &SqliteRow) -> ImageAsset {
     }
 }
 
+// The scheduler's civil date is authoritative. Temporary Skip holds are
+// intentionally not calendar appointments. Never fall back to stale legacy
+// dates once the active scheduler owns the library.
+const DOCUMENT_SCHEDULE_DATES: &str = r"WITH schedule_owner AS (
+    SELECT owner FROM reading_owners WHERE epoch=2 AND writable=1 ORDER BY rowid LIMIT 1
+), document_schedule_dates AS (
+    SELECT d.id, o.owner IS NOT NULL AS projected,
+        CASE WHEN o.owner IS NULL THEN DATE(d.next_reading_date)
+             WHEN COALESCE(p.deleted, 1) = 0 AND json_valid(p.state) THEN
+                CASE WHEN json_extract(p.state, '$.version') = 2
+                    AND json_extract(p.state, '$.done') = 0
+                    AND json_extract(p.state, '$.archived') = 0
+                    AND json_extract(p.state, '$.dismissed') = 0
+                    AND json_extract(p.state, '$.suspended') = 0
+                    AND json_extract(p.state, '$.removed') = 0
+                THEN DATE(json_extract(p.state, '$.intent.gate.day'), '+0 days') END
+        END AS day
+    FROM documents d
+    LEFT JOIN schedule_owner o ON 1 = 1
+    LEFT JOIN reading_projection p ON p.owner=o.owner AND p.document=d.id
+    WHERE COALESCE(d.is_archived, 0)=0 AND COALESCE(d.is_dismissed, 0)=0
+)";
+
 impl Repository {
     pub fn new(pool: Pool<Sqlite>) -> Self {
         Self { pool }
@@ -616,10 +633,9 @@ impl Repository {
         })
     }
 
-    pub(crate) async fn journal_document_fields(
+    pub(crate) async fn document_in_tx(
         tx: &mut sqlx::Transaction<'_, Sqlite>,
         id: &str,
-        fields: &[&str],
     ) -> Result<Document> {
         let row = sqlx::query("SELECT * FROM documents WHERE id = ?1")
             .bind(id)
@@ -627,42 +643,18 @@ impl Repository {
             .await?
             .ok_or_else(|| PlethoraError::NotFound(format!("Document {}", id)))?;
         let document = Self::row_to_document(&row)?;
-        let payload = payload::document_payload_with_fields(&document, fields)
-            .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            tx,
-            EntityType::Document,
-            id,
-            SyncOperation::Update,
-            None,
-            payload,
-        )
-        .await?;
+
         Ok(document)
     }
 
-    async fn journal_extract_fields(
-        tx: &mut sqlx::Transaction<'_, Sqlite>,
-        id: &str,
-        fields: &[&str],
-    ) -> Result<Extract> {
+    async fn extract_in_tx(tx: &mut sqlx::Transaction<'_, Sqlite>, id: &str) -> Result<Extract> {
         let row = sqlx::query("SELECT * FROM extracts WHERE id = ?1")
             .bind(id)
             .fetch_optional(&mut **tx)
             .await?
             .ok_or_else(|| PlethoraError::NotFound(format!("Extract {}", id)))?;
         let extract = Self::row_to_extract(&row)?;
-        let payload = payload::extract_payload_with_fields(&extract, fields)
-            .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            tx,
-            EntityType::Extract,
-            id,
-            SyncOperation::Update,
-            None,
-            payload,
-        )
-        .await?;
+
         Ok(extract)
     }
 
@@ -731,19 +723,8 @@ impl Repository {
         .bind(now)
         .execute(&mut *tx)
         .await?;
-        let item_payload = payload::collection_payload(&collection)
-            .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            &mut tx,
-            EntityType::Collection,
-            &collection.id,
-            SyncOperation::Create,
-            Some(0),
-            item_payload,
-        )
-        .await?;
+
         tx.commit().await?;
-        notify_after_commit();
         Ok(collection)
     }
 
@@ -821,19 +802,8 @@ impl Repository {
             updated_at: now,
             ..existing
         };
-        let item_payload = payload::collection_payload(&updated)
-            .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            &mut tx,
-            EntityType::Collection,
-            id,
-            SyncOperation::Update,
-            Some(timestamp_revision(existing.updated_at)),
-            item_payload,
-        )
-        .await?;
+
         tx.commit().await?;
-        notify_after_commit();
 
         self.get_collection(id)
             .await?
@@ -874,25 +844,12 @@ impl Repository {
             .await?;
         }
 
-        let delete_payload = delete_payload("collection", id)
-            .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            &mut tx,
-            EntityType::Collection,
-            id,
-            SyncOperation::Delete,
-            Some(timestamp_revision(collection.updated_at)),
-            delete_payload,
-        )
-        .await?;
-
         sqlx::query("DELETE FROM collections WHERE id = ?1")
             .bind(id)
             .execute(&mut *tx)
             .await?;
 
         tx.commit().await?;
-        notify_after_commit();
         Ok(())
     }
 
@@ -925,12 +882,11 @@ impl Repository {
         let mut tx = self.pool.begin().await?;
         Self::create_document_tx(&mut tx, document).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(document.clone())
     }
 
     /// Transaction-scoped document creation: INSERT + element-tree root
-    /// registration + sync journaling, without committing. Lets callers group
+    /// registration, without committing. Lets callers group
     /// additional writes (e.g. a multi-file audiobook's audio edition and
     /// sections) into the same atomic transaction as the document row.
     pub async fn create_document_tx(
@@ -1000,18 +956,6 @@ impl Repository {
             ELEMENT_TYPE_TOPIC,
             None,
             &created_at,
-        )
-        .await?;
-
-        let item_payload = payload::document_payload(document)
-            .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            tx,
-            EntityType::Document,
-            &document.id,
-            SyncOperation::Create,
-            Some(0),
-            item_payload,
         )
         .await?;
 
@@ -1692,7 +1636,8 @@ impl Repository {
         before: &chrono::DateTime<chrono::Utc>,
         collection_id: Option<&str>,
     ) -> Result<Vec<Document>> {
-        self.list_due_documents_for_queue_at(before, before, collection_id).await
+        self.list_due_documents_for_queue_at(before, before, collection_id)
+            .await
     }
 
     /// Legacy callers may include all of Today; migrated documents use an
@@ -1711,9 +1656,8 @@ impl Repository {
              next_reading_date, reading_count, stability, difficulty, reps, total_time_spent, consecutive_count, \
              collection_id";
 
-        let default_scope = collection_id.is_some_and(|cid| {
-            cid.is_empty() || cid == "default" || cid == DEFAULT_COLLECTION_ID
-        });
+        let default_scope = collection_id
+            .is_some_and(|cid| cid.is_empty() || cid == "default" || cid == DEFAULT_COLLECTION_ID);
         // One SQLite snapshot supplies both legacy and migrated eligibility.
         // Only metadata joins the projection; a paused/conflicting owner must
         // not fall through to the stale legacy date.
@@ -1758,7 +1702,9 @@ impl Repository {
 
         let mut docs = Vec::new();
         for row in rows {
-            let migrated = row.try_get::<Option<i64>, _>("continuation_copies")?.is_some();
+            let migrated = row
+                .try_get::<Option<i64>, _>("continuation_copies")?
+                .is_some();
             let continuation_release = row.try_get::<Option<i64>, _>("continuation_release")?;
             let file_type: String = row.get("file_type");
             let tags_json: String = row.get("tags");
@@ -1808,7 +1754,8 @@ impl Repository {
                 cover_image_url: None,
                 cover_image_source: None,
                 next_reading_date: if migrated {
-                    continuation_release.and_then(chrono::DateTime::<chrono::Utc>::from_timestamp_millis)
+                    continuation_release
+                        .and_then(chrono::DateTime::<chrono::Utc>::from_timestamp_millis)
                 } else {
                     row.try_get("next_reading_date").ok()
                 },
@@ -1868,11 +1815,13 @@ impl Repository {
         .bind(id)
         .bind(updates.effective_local_only())
         .bind(updates.effective_ai_excluded())
-        .bind(if updates.interval_modifier.is_finite() && updates.interval_modifier > 0.0 {
-            updates.interval_modifier
-        } else {
-            1.0
-        })
+        .bind(
+            if updates.interval_modifier.is_finite() && updates.interval_modifier > 0.0 {
+                updates.interval_modifier
+            } else {
+                1.0
+            },
+        )
         .execute(&mut *tx)
         .await?
         .rows_affected();
@@ -1881,14 +1830,8 @@ impl Repository {
             return Err(PlethoraError::NotFound(format!("Document {}", id)));
         }
 
-        let updated = Self::journal_document_fields(
-            &mut tx,
-            id,
-            &["content", "position", "tags", "priority", "flags", "schedule"],
-        )
-        .await?;
+        let updated = Self::document_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(updated)
     }
 
@@ -1995,9 +1938,8 @@ impl Repository {
             .bind(id)
             .execute(&mut *tx)
             .await?;
-        let updated = Self::journal_document_fields(&mut tx, id, &["metadata"]).await?;
+        let updated = Self::document_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(updated)
     }
 
@@ -2014,9 +1956,8 @@ impl Repository {
             tx.rollback().await?;
             return Err(PlethoraError::NotFound(format!("Document {}", id)));
         }
-        let updated = Self::journal_document_fields(&mut tx, id, &["tags"]).await?;
+        let updated = Self::document_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(updated)
     }
 
@@ -2047,9 +1988,8 @@ impl Repository {
             tx.rollback().await?;
             return Ok(false);
         }
-        Self::journal_document_fields(&mut tx, id, &["collection"]).await?;
+        Self::document_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(true)
     }
 
@@ -2080,9 +2020,8 @@ impl Repository {
             tx.rollback().await?;
             return Err(PlethoraError::NotFound(format!("Document {}", id)));
         }
-        Self::journal_document_fields(&mut tx, id, &["content"]).await?;
+        Self::document_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(())
     }
 
@@ -2128,9 +2067,8 @@ impl Repository {
             tx.rollback().await?;
             return Err(PlethoraError::NotFound(format!("Document {}", id)));
         }
-        Self::journal_document_fields(&mut tx, id, &["content"]).await?;
+        Self::document_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(())
     }
 
@@ -2230,9 +2168,8 @@ impl Repository {
             tx.rollback().await?;
             return Ok(false);
         }
-        Self::journal_document_fields(&mut tx, id, &["content"]).await?;
+        Self::document_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(true)
     }
 
@@ -2268,9 +2205,8 @@ impl Repository {
             tx.rollback().await?;
             return Err(PlethoraError::NotFound(format!("Document {}", id)));
         }
-        let updated = Self::journal_document_fields(&mut tx, id, &["priority"]).await?;
+        let updated = Self::document_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(updated)
     }
 
@@ -2295,9 +2231,8 @@ impl Repository {
             tx.rollback().await?;
             return Err(PlethoraError::NotFound(format!("Document {}", id)));
         }
-        let updated = Self::journal_document_fields(&mut tx, id, &["flags"]).await?;
+        let updated = Self::document_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(updated)
     }
 
@@ -2329,9 +2264,8 @@ impl Repository {
             tx.rollback().await?;
             return Err(PlethoraError::NotFound(format!("Document {}", id)));
         }
-        let updated = Self::journal_document_fields(&mut tx, id, &["flags"]).await?;
+        let updated = Self::document_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(updated)
     }
 
@@ -2369,9 +2303,8 @@ impl Repository {
             tx.rollback().await?;
             return Err(PlethoraError::NotFound(format!("Document {}", id)));
         }
-        let updated = Self::journal_document_fields(&mut tx, id, &["position"]).await?;
+        let updated = Self::document_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(updated)
     }
 
@@ -2414,9 +2347,8 @@ impl Repository {
             tx.rollback().await?;
             return Err(PlethoraError::NotFound(format!("Document {}", id)));
         }
-        Self::journal_document_fields(&mut tx, id, &["schedule", "activity"]).await?;
+        Self::document_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(())
     }
 
@@ -2464,9 +2396,8 @@ impl Repository {
             tx.rollback().await?;
             return Err(PlethoraError::NotFound(format!("Document {}", id)));
         }
-        Self::journal_document_fields(&mut tx, id, &["schedule", "activity"]).await?;
+        Self::document_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(())
     }
 
@@ -2514,9 +2445,8 @@ impl Repository {
             tx.rollback().await?;
             return Err(PlethoraError::NotFound(format!("Document {}", id)));
         }
-        Self::journal_document_fields(&mut tx, id, &["schedule", "activity"]).await?;
+        Self::document_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(())
     }
 
@@ -2556,12 +2486,10 @@ impl Repository {
         .bind(id)
         .execute(&mut *tx)
         .await?;
-        sqlx::query(
-            "DELETE FROM language_recommendation_candidates WHERE source_id = ?1",
-        )
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+        sqlx::query("DELETE FROM language_recommendation_candidates WHERE source_id = ?1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query(
             "UPDATE language_audio_alignments SET status = 'stale', updated_at = ?1 WHERE source_id = ?2",
         )
@@ -2570,25 +2498,12 @@ impl Repository {
         .execute(&mut *tx)
         .await?;
 
-        let delete_payload = delete_payload("document", id)
-            .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            &mut tx,
-            EntityType::Document,
-            id,
-            SyncOperation::Delete,
-            None,
-            delete_payload,
-        )
-        .await?;
-
         sqlx::query("DELETE FROM documents WHERE id = ?1")
             .bind(id)
             .execute(&mut *tx)
             .await?;
 
         tx.commit().await?;
-        notify_after_commit();
         Ok(())
     }
 
@@ -2717,8 +2632,8 @@ impl Repository {
         // element_tree node, in the same transaction so a failure rolls both
         // back. Documents register a root node on import (see create_document),
         // so the parent always exists for a real extract.
-        let doc_node = find_node_id_in_tx(&mut tx, ElementKind::Document, &extract.document_id)
-            .await?;
+        let doc_node =
+            find_node_id_in_tx(&mut tx, ElementKind::Document, &extract.document_id).await?;
         if let Some(parent_id) = doc_node {
             let created_at = extract.date_created.to_rfc3339();
             register_node_in_tx(
@@ -2731,18 +2646,6 @@ impl Repository {
             )
             .await?;
         }
-
-        let item_payload = payload::extract_payload(extract)
-            .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            &mut tx,
-            EntityType::Extract,
-            &extract.id,
-            SyncOperation::Create,
-            Some(0),
-            item_payload,
-        )
-        .await?;
 
         if let Some((doc_id, session_id, evidence_json, evidence_hash)) =
             &session_evidence_to_record
@@ -2769,7 +2672,6 @@ impl Repository {
         }
 
         tx.commit().await?;
-        notify_after_commit();
 
         Ok(extract.clone())
     }
@@ -2966,11 +2868,8 @@ impl Repository {
             return Err(PlethoraError::NotFound(format!("Extract {}", extract.id)));
         }
 
-        let updated =
-            Self::journal_extract_fields(&mut tx, &extract.id, &["content", "tags", "schedule"])
-                .await?;
+        let updated = Self::extract_in_tx(&mut tx, &extract.id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(updated)
     }
 
@@ -2990,7 +2889,9 @@ impl Repository {
         .ok_or_else(|| PlethoraError::NotFound("PDF annotation".into()))?;
         let modified: chrono::DateTime<Utc> = row.try_get("date_modified")?;
         if modified != patch.expected_modified_at {
-            return Err(PlethoraError::Validation("The annotation changed. Reopen it and try again.".into()));
+            return Err(PlethoraError::Validation(
+                "The annotation changed. Reopen it and try again.".into(),
+            ));
         }
         let raw: Option<String> = row.try_get("selection_context")?;
         let context = patch.update_context(raw.as_deref())?;
@@ -3005,9 +2906,8 @@ impl Repository {
         .bind(&patch.document_id)
         .execute(&mut *tx)
         .await?;
-        let updated = Self::journal_extract_fields(&mut tx, &patch.id, &["content"]).await?;
+        let updated = Self::extract_in_tx(&mut tx, &patch.id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(updated)
     }
 
@@ -3031,9 +2931,8 @@ impl Repository {
             tx.rollback().await?;
             return Err(PlethoraError::NotFound(format!("Extract {}", id)));
         }
-        Self::journal_extract_fields(&mut tx, id, &["content"]).await?;
+        Self::extract_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(())
     }
 
@@ -3055,25 +2954,12 @@ impl Repository {
             unlink_node_in_tx(&mut tx, node_id).await?;
         }
 
-        let delete_payload = delete_payload("extract", id)
-            .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            &mut tx,
-            EntityType::Extract,
-            id,
-            SyncOperation::Delete,
-            None,
-            delete_payload,
-        )
-        .await?;
-
         sqlx::query("DELETE FROM extracts WHERE id = ?1")
             .bind(id)
             .execute(&mut *tx)
             .await?;
 
         tx.commit().await?;
-        notify_after_commit();
         Ok(())
     }
 
@@ -3244,9 +3130,8 @@ impl Repository {
             tx.rollback().await?;
             return Err(PlethoraError::NotFound(format!("Extract {}", id)));
         }
-        Self::journal_extract_fields(&mut tx, id, &["schedule"]).await?;
+        Self::extract_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(())
     }
 
@@ -3275,9 +3160,8 @@ impl Repository {
             tx.rollback().await?;
             return Err(PlethoraError::NotFound(format!("Extract {}", id)));
         }
-        Self::journal_extract_fields(&mut tx, id, &["priority"]).await?;
+        Self::extract_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(())
     }
 
@@ -3301,9 +3185,8 @@ impl Repository {
             tx.rollback().await?;
             return Err(PlethoraError::NotFound(format!("Extract {}", id)));
         }
-        Self::journal_extract_fields(&mut tx, id, &["priority"]).await?;
+        Self::extract_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(())
     }
 
@@ -3331,9 +3214,8 @@ impl Repository {
             tx.rollback().await?;
             return Err(PlethoraError::NotFound(format!("Extract {}", id)));
         }
-        Self::journal_extract_fields(&mut tx, id, &["schedule"]).await?;
+        Self::extract_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(())
     }
 
@@ -3362,9 +3244,8 @@ impl Repository {
             tx.rollback().await?;
             return Err(PlethoraError::NotFound(format!("Extract {}", id)));
         }
-        Self::journal_extract_fields(&mut tx, id, &["schedule"]).await?;
+        Self::extract_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(())
     }
 
@@ -3409,10 +3290,9 @@ impl Repository {
         .await?;
 
         for id in &ids {
-            Self::journal_extract_fields(&mut tx, id, &["priority"]).await?;
+            Self::extract_in_tx(&mut tx, id).await?;
         }
         tx.commit().await?;
-        notify_after_commit();
         Ok(ids.len() as u64)
     }
 
@@ -3597,20 +3477,7 @@ impl Repository {
             .await?;
         }
 
-        let item_payload = payload::learning_item_payload_with_fields(item, &["schedule"])
-            .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            &mut tx,
-            EntityType::LearningItem,
-            &item.id,
-            SyncOperation::Create,
-            Some(0),
-            item_payload,
-        )
-        .await?;
-
         tx.commit().await?;
-        notify_after_commit();
 
         Ok(item.clone())
     }
@@ -3734,22 +3601,9 @@ impl Repository {
                 )
                 .await?;
             }
-
-            let item_payload = payload::learning_item_payload(item)
-                .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-            journal_entity(
-                &mut tx,
-                EntityType::LearningItem,
-                &item.id,
-                SyncOperation::Create,
-                Some(0),
-                item_payload,
-            )
-            .await?;
         }
 
         tx.commit().await?;
-        notify_after_commit();
         Ok(canonical_items)
     }
 
@@ -3843,10 +3697,6 @@ impl Repository {
         let (stability, difficulty, stability_fast) =
             Self::memory_state_columns(&item.memory_state);
 
-        let base_revision = learning_item_revision(item.updated_at.as_deref());
-        let item_payload = payload::learning_item_payload(item)
-            .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-
         let mut tx = self.pool.begin().await?;
 
         sqlx::query(
@@ -3885,18 +3735,7 @@ impl Repository {
         .execute(&mut *tx)
         .await?;
 
-        journal_entity(
-            &mut tx,
-            EntityType::LearningItem,
-            &item.id,
-            SyncOperation::Update,
-            base_revision,
-            item_payload,
-        )
-        .await?;
-
         tx.commit().await?;
-        notify_after_commit();
 
         Ok(item.clone())
     }
@@ -4011,26 +3850,8 @@ impl Repository {
             .await?;
         let updated = Self::row_to_learning_item(&row)?;
 
-        // 5. Write sync journal entry
-        let mut sync_fields = vec!["content"];
-        if tags.is_some() {
-            sync_fields.push("tags");
-        }
-        let item_payload = payload::learning_item_payload_with_fields(&updated, &sync_fields)
-            .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            &mut tx,
-            EntityType::LearningItem,
-            id,
-            SyncOperation::Update,
-            learning_item_revision(updated.updated_at.as_deref()),
-            item_payload,
-        )
-        .await?;
-
         // 6. Commit transaction
         tx.commit().await?;
-        notify_after_commit();
         Ok(Some(updated))
     }
 
@@ -4091,25 +3912,8 @@ impl Repository {
             .fetch_one(&mut *tx)
             .await?;
         let updated = Self::row_to_learning_item(&row)?;
-        let fields: &[&str] = if interaction_metadata.is_some() {
-            &["tags", "media"]
-        } else {
-            &["tags"]
-        };
-        let item_payload = payload::learning_item_payload_with_fields(&updated, fields)
-            .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            &mut tx,
-            EntityType::LearningItem,
-            id,
-            SyncOperation::Update,
-            learning_item_revision(updated.updated_at.as_deref()),
-            item_payload,
-        )
-        .await?;
 
         tx.commit().await?;
-        notify_after_commit();
         Ok(updated)
     }
 
@@ -4157,20 +3961,8 @@ impl Repository {
             .fetch_one(&mut *tx)
             .await?;
         let updated = Self::row_to_learning_item(&row)?;
-        let item_payload = payload::learning_item_payload_with_fields(&updated, &["priority"])
-            .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            &mut tx,
-            EntityType::LearningItem,
-            id,
-            SyncOperation::Update,
-            learning_item_revision(updated.updated_at.as_deref()),
-            item_payload,
-        )
-        .await?;
 
         tx.commit().await?;
-        notify_after_commit();
         Ok(updated)
     }
 
@@ -4258,18 +4050,8 @@ impl Repository {
         .bind(now)
         .execute(&mut *tx)
         .await?;
-        let sync_payload = crate::sync::image_sync::local_payload(&asset)?;
-        journal_entity(
-            &mut tx,
-            EntityType::ImageAsset,
-            &asset.id,
-            SyncOperation::Create,
-            Some(0),
-            sync_payload,
-        )
-        .await?;
+
         tx.commit().await?;
-        notify_after_commit();
 
         Ok(asset)
     }
@@ -4364,18 +4146,8 @@ impl Repository {
             .fetch_one(&mut *tx)
             .await?;
         let asset = row_to_image_asset(&row);
-        let sync_payload = crate::sync::image_sync::local_payload(&asset)?;
-        journal_entity(
-            &mut tx,
-            EntityType::ImageAsset,
-            id,
-            SyncOperation::Update,
-            None,
-            sync_payload,
-        )
-        .await?;
+
         tx.commit().await?;
-        notify_after_commit();
         Ok(true)
     }
 
@@ -4409,18 +4181,8 @@ impl Repository {
             .fetch_one(&mut *tx)
             .await?;
         let asset = row_to_image_asset(&row);
-        let sync_payload = crate::sync::image_sync::local_payload(&asset)?;
-        journal_entity(
-            &mut tx,
-            EntityType::ImageAsset,
-            id,
-            SyncOperation::Update,
-            None,
-            sync_payload,
-        )
-        .await?;
+
         tx.commit().await?;
-        notify_after_commit();
         Ok(true)
     }
 
@@ -4458,19 +4220,8 @@ impl Repository {
             .bind(id)
             .execute(&mut *tx)
             .await?;
-        let sync_payload = delete_payload("image_asset", id)
-            .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            &mut tx,
-            EntityType::ImageAsset,
-            id,
-            SyncOperation::Delete,
-            None,
-            sync_payload,
-        )
-        .await?;
+
         tx.commit().await?;
-        notify_after_commit();
         Ok(result.rows_affected() > 0)
     }
 
@@ -4594,7 +4345,7 @@ impl Repository {
         .await
     }
 
-    /// Atomically persist a standard (non-Arena) review, scheduling update, and sync journal rows.
+    /// Atomically persist a standard (non-Arena) review and scheduling update.
     #[allow(clippy::too_many_arguments)]
     pub async fn commit_standard_review(
         &self,
@@ -4617,18 +4368,14 @@ impl Repository {
         let reviewed_at_ms = reviewed_at.timestamp_millis();
 
         let mut tx = self.pool.begin().await?;
-        let device_id = crate::sync::device::ensure_device_id(&mut tx).await?;
-        let post_item_json = serde_json::to_string(item).map_err(|e| {
-            PlethoraError::Internal(format!("Review schedule snapshot encode failed: {e}"))
-        })?;
 
         sqlx::query(
             r#"
             INSERT INTO review_results (
                 id, collection_id, session_id, item_id, rating, time_taken,
                 new_due_date, new_interval, new_ease_factor, timestamp,
-                device_id, reviewed_at_ms, sync_post_item_json
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                reviewed_at_ms
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
             "#,
         )
         .bind(review_result_id)
@@ -4641,9 +4388,7 @@ impl Repository {
         .bind(item.interval)
         .bind(item.ease_factor)
         .bind(reviewed_at)
-        .bind(&device_id)
         .bind(reviewed_at_ms)
-        .bind(&post_item_json)
         .execute(&mut *tx)
         .await?;
 
@@ -4683,42 +4428,6 @@ impl Repository {
         .execute(&mut *tx)
         .await?;
 
-        let review_payload = payload::review_result_payload_with_item(
-            review_result_id,
-            &item.id,
-            &item.collection_id,
-            rating,
-            time_taken,
-            &item.due_date,
-            item.interval,
-            item.ease_factor,
-            reviewed_at_ms,
-            &device_id,
-            session_id,
-            Some(item),
-        )
-        .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            &mut tx,
-            EntityType::ReviewResult,
-            review_result_id,
-            SyncOperation::AppendEvent,
-            None,
-            review_payload,
-        )
-        .await?;
-
-        let review_clock = format!("{reviewed_at_ms}:0");
-        crate::sync::full_state::record_field_groups(
-            &mut tx,
-            "learning_item",
-            &item.id,
-            &review_clock,
-            &device_id,
-            &["schedule".to_string()],
-        )
-        .await?;
-
         let learning_event_input = crate::models::learning_event::AppendLearningEventInput {
             idempotency_key: format!("review_committed:{}", review_result_id),
             event_type: crate::models::learning_event::LearningEventType::ReviewCommitted,
@@ -4751,7 +4460,6 @@ impl Repository {
         .await?;
 
         tx.commit().await?;
-        notify_after_commit();
         Ok(())
     }
 
@@ -5066,12 +4774,8 @@ impl Repository {
         review_cards: i32,
     ) -> Result<bool> {
         let mut tx = self.pool.begin().await?;
-        let device_id = crate::sync::device::ensure_device_id(&mut tx).await?;
         let reviewed_at = Utc::now();
         let reviewed_at_ms = reviewed_at.timestamp_millis();
-        let post_item_json = serde_json::to_string(item).map_err(|e| {
-            PlethoraError::Internal(format!("Review schedule snapshot encode failed: {e}"))
-        })?;
 
         if let Some(existing_item_id) = sqlx::query_scalar::<_, String>(
             "SELECT item_id FROM review_results WHERE arena_commit_id = ?1 LIMIT 1",
@@ -5096,10 +4800,10 @@ impl Repository {
                 new_due_date, new_interval, new_ease_factor, timestamp,
                 schedule_source, schedule_model_id, arena_commit_id,
                 arena_recommended_interval, arena_decision_time_ms, arena_snapshot,
-                device_id, reviewed_at_ms, sync_post_item_json
+                reviewed_at_ms
             ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
-                ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19
+                ?11, ?12, ?13, ?14, ?15, ?16, ?17
             )
             "#,
         )
@@ -5119,9 +4823,7 @@ impl Repository {
         .bind(provenance.recommended_interval)
         .bind(provenance.decision_time_ms as i64)
         .bind(provenance.snapshot)
-        .bind(&device_id)
         .bind(reviewed_at_ms)
-        .bind(&post_item_json)
         .execute(&mut *tx)
         .await;
         if let Err(error) = inserted {
@@ -5291,42 +4993,6 @@ impl Repository {
             .await?;
         }
 
-        let review_payload = payload::review_result_payload_with_item(
-            review_result_id,
-            &item.id,
-            &item.collection_id,
-            rating,
-            time_taken,
-            &item.due_date,
-            item.interval,
-            item.ease_factor,
-            reviewed_at_ms,
-            &device_id,
-            session_id,
-            Some(item),
-        )
-        .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            &mut tx,
-            EntityType::ReviewResult,
-            review_result_id,
-            SyncOperation::AppendEvent,
-            None,
-            review_payload,
-        )
-        .await?;
-
-        let review_clock = format!("{reviewed_at_ms}:0");
-        crate::sync::full_state::record_field_groups(
-            &mut tx,
-            "learning_item",
-            &item.id,
-            &review_clock,
-            &device_id,
-            &["schedule".to_string()],
-        )
-        .await?;
-
         let learning_event_input = crate::models::learning_event::AppendLearningEventInput {
             idempotency_key: format!("review_committed:{}", review_result_id),
             event_type: crate::models::learning_event::LearningEventType::ReviewCommitted,
@@ -5360,7 +5026,6 @@ impl Repository {
         .await?;
 
         tx.commit().await?;
-        notify_after_commit();
         Ok(true)
     }
 
@@ -7644,6 +7309,25 @@ impl Repository {
         Ok(map)
     }
 
+    /// Dates from the active reading scheduler, keyed by document.
+    /// None means the library is still using the legacy scheduler.
+    pub async fn projected_document_schedule(
+        &self,
+    ) -> Result<Option<std::collections::HashMap<String, String>>> {
+        if super::reading_offer_preview::active_writable_owner(&self.pool)
+            .await?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        let dates: Vec<(String, String)> = sqlx::query_as(&format!(
+            "{DOCUMENT_SCHEDULE_DATES} SELECT id, day FROM document_schedule_dates WHERE projected AND day IS NOT NULL"
+        ))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(Some(dates.into_iter().collect()))
+    }
+
     /// Get workload forecast using GROUP BY aggregation (replaces per-day loop).
     ///
     /// Counts the same item types the Due All queue serves — learning items,
@@ -7675,11 +7359,11 @@ impl Repository {
         .await
         .map_err(PlethoraError::Database)?;
 
-        let doc_rows: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT DATE(next_reading_date) as day, COUNT(*) as count FROM documents WHERE next_reading_date >= ?1 AND next_reading_date <= ?2 AND is_archived = false GROUP BY DATE(next_reading_date)"
-        )
-        .bind(day_start)
-        .bind(day_end)
+        let doc_rows: Vec<(String, i64)> = sqlx::query_as(&format!(
+            "{DOCUMENT_SCHEDULE_DATES} SELECT day, COUNT(*) FROM document_schedule_dates WHERE day BETWEEN ?1 AND ?2 GROUP BY day"
+        ))
+        .bind(start_date.to_string())
+        .bind(end_date.to_string())
         .fetch_all(&self.pool)
         .await
         .map_err(PlethoraError::Database)?;
@@ -7709,10 +7393,10 @@ impl Repository {
         .fetch_one(&self.pool)
         .await
         .map_err(PlethoraError::Database)?;
-        let overdue_documents: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM documents WHERE next_reading_date IS NOT NULL AND next_reading_date < ?1 AND is_archived = false",
-        )
-        .bind(day_start)
+        let overdue_documents: i64 = sqlx::query_scalar(&format!(
+            "{DOCUMENT_SCHEDULE_DATES} SELECT COUNT(*) FROM document_schedule_dates WHERE day < ?1"
+        ))
+        .bind(start_date.to_string())
         .fetch_one(&self.pool)
         .await
         .map_err(PlethoraError::Database)?;
@@ -8555,13 +8239,12 @@ impl Repository {
     pub async fn delete_podcast_feed(&self, id: &str) -> Result<()> {
         let now_ts = Utc::now().timestamp();
         let retention_ts = now_ts + 30 * 24 * 3600;
-        let episode_ids: Vec<String> = sqlx::query_scalar::<_, String>(
-            "SELECT id FROM podcast_episodes WHERE feed_id = ?1",
-        )
-        .bind(id)
-        .fetch_all(self.pool())
-        .await
-        .unwrap_or_default();
+        let episode_ids: Vec<String> =
+            sqlx::query_scalar::<_, String>("SELECT id FROM podcast_episodes WHERE feed_id = ?1")
+                .bind(id)
+                .fetch_all(self.pool())
+                .await
+                .unwrap_or_default();
         for media_id in &episode_ids {
             let _ = sqlx::query(
                 "UPDATE language_occurrences
@@ -9372,19 +9055,8 @@ impl Repository {
         .fetch_one(&mut *tx)
         .await?;
         let tag = Self::row_to_tag(&row)?;
-        let payload = payload::tag_payload(&tag)
-            .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            &mut tx,
-            EntityType::Tag,
-            tag_id,
-            SyncOperation::Update,
-            None,
-            payload,
-        )
-        .await?;
+
         tx.commit().await?;
-        notify_after_commit();
         Ok(tag)
     }
 
@@ -9428,19 +9100,8 @@ impl Repository {
             .fetch_one(&mut *tx)
             .await?;
             let tag = Self::row_to_tag(&row)?;
-            let item_payload = payload::tag_payload(&tag)
-                .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-            journal_entity(
-                &mut tx,
-                EntityType::Tag,
-                &id,
-                SyncOperation::Update,
-                bootstrap::revision_from_rfc3339(&tag.date_modified),
-                item_payload,
-            )
-            .await?;
+
             tx.commit().await?;
-            notify_after_commit();
             Ok(tag)
         } else {
             // Create new
@@ -9474,19 +9135,8 @@ impl Repository {
                 date_created: now.clone(),
                 date_modified: now,
             };
-            let item_payload = payload::tag_payload(&tag)
-                .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-            journal_entity(
-                &mut tx,
-                EntityType::Tag,
-                &id,
-                SyncOperation::Create,
-                Some(0),
-                item_payload,
-            )
-            .await?;
+
             tx.commit().await?;
-            notify_after_commit();
             Ok(tag)
         }
     }
@@ -9495,17 +9145,6 @@ impl Repository {
         let tag = self.get_tag(tag_id).await?;
 
         let mut tx = self.pool.begin().await?;
-        let delete_payload = delete_payload("tag", tag_id)
-            .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            &mut tx,
-            EntityType::Tag,
-            tag_id,
-            SyncOperation::Delete,
-            bootstrap::revision_from_rfc3339(&tag.date_modified),
-            delete_payload,
-        )
-        .await?;
 
         let rows = sqlx::query("DELETE FROM tags WHERE id = ?")
             .bind(tag_id)
@@ -9518,7 +9157,6 @@ impl Repository {
         }
 
         tx.commit().await?;
-        notify_after_commit();
         Ok(())
     }
 
@@ -9532,7 +9170,6 @@ impl Repository {
         .fetch_all(&mut *tx)
         .await?;
         let now = Utc::now().to_rfc3339();
-        let mut changed = false;
 
         for row in rows {
             let mut tag = Self::row_to_tag(&row)?;
@@ -9555,24 +9192,9 @@ impl Repository {
                 .bind(&tag.id)
                 .execute(&mut *tx)
                 .await?;
-            let payload = payload::tag_payload(&tag)
-                .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-            journal_entity(
-                &mut tx,
-                EntityType::Tag,
-                &tag.id,
-                SyncOperation::Update,
-                None,
-                payload,
-            )
-            .await?;
-            changed = true;
         }
 
         tx.commit().await?;
-        if changed {
-            notify_after_commit();
-        }
         Ok(())
     }
 
@@ -9600,20 +9222,6 @@ impl Repository {
 
     /// Generic setting setter (key-value store)
     pub async fn set_setting(&self, key: &str, value: &str) -> Result<()> {
-        if !is_syncable_setting_key(key) {
-            let now = Utc::now().to_rfc3339();
-            sqlx::query(
-                "INSERT INTO settings (key, value, date_modified) VALUES (?, ?, ?)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, date_modified = excluded.date_modified"
-            )
-            .bind(key)
-            .bind(value)
-            .bind(&now)
-            .execute(&self.pool)
-            .await?;
-            return Ok(());
-        }
-
         let now = Utc::now().to_rfc3339();
         let mut tx = self.pool.begin().await?;
         sqlx::query(
@@ -9626,19 +9234,7 @@ impl Repository {
         .execute(&mut *tx)
         .await?;
 
-        let item_payload = payload::setting_payload(key, value)
-            .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            &mut tx,
-            EntityType::Setting,
-            key,
-            SyncOperation::Update,
-            None,
-            item_payload,
-        )
-        .await?;
         tx.commit().await?;
-        notify_after_commit();
         Ok(())
     }
 
@@ -10003,12 +9599,19 @@ mod tests {
         let repo = setup_repo().await;
         let now = chrono::DateTime::<Utc>::from_timestamp_millis(1797076800000).unwrap();
         let release = now + chrono::Duration::milliseconds(1);
-        let document = repo.create_document(&Document::new(
-            "Migrated fixture".to_string(), "/tmp/reading-fixture.pdf".to_string(), FileType::Pdf,
-        )).await.unwrap();
+        let document = repo
+            .create_document(&Document::new(
+                "Migrated fixture".to_string(),
+                "/tmp/reading-fixture.pdf".to_string(),
+                FileType::Pdf,
+            ))
+            .await
+            .unwrap();
         let mut state = crate::algorithms::reading_continuation::State::default();
         state.intent.gate = Some(crate::algorithms::reading_continuation::calendar::Gate {
-            at: release.timestamp_millis(), day: "2026-12-12".into(), zone: "UTC".into(),
+            at: release.timestamp_millis(),
+            day: "2026-12-12".into(),
+            zone: "UTC".into(),
         });
         sqlx::query("INSERT INTO reading_owners(owner,actor,epoch,writable) VALUES ('test-user','device',2,1)")
             .execute(repo.pool()).await.unwrap();
@@ -10016,13 +9619,27 @@ mod tests {
             .bind(&document.id).bind(serde_json::to_string(&state).unwrap()).bind(release.timestamp_millis())
             .execute(repo.pool()).await.unwrap();
         let tomorrow = now + chrono::Duration::days(1);
-        assert!(repo.list_due_documents_for_queue_at(&tomorrow, &now, None).await.unwrap().is_empty());
-        let ready = repo.list_due_documents_for_queue_at(&tomorrow, &release, None).await.unwrap();
+        assert!(repo
+            .list_due_documents_for_queue_at(&tomorrow, &now, None)
+            .await
+            .unwrap()
+            .is_empty());
+        let ready = repo
+            .list_due_documents_for_queue_at(&tomorrow, &release, None)
+            .await
+            .unwrap();
         assert_eq!(ready.len(), 1);
         assert_eq!(ready[0].id, document.id);
         assert_eq!(ready[0].next_reading_date, Some(release));
-        sqlx::query("UPDATE reading_owners SET writable = 0").execute(repo.pool()).await.unwrap();
-        assert!(repo.list_due_documents_for_queue_at(&tomorrow, &release, None).await.unwrap().is_empty());
+        sqlx::query("UPDATE reading_owners SET writable = 0")
+            .execute(repo.pool())
+            .await
+            .unwrap();
+        assert!(repo
+            .list_due_documents_for_queue_at(&tomorrow, &release, None)
+            .await
+            .unwrap()
+            .is_empty());
     }
 
     #[tokio::test]
@@ -10181,6 +9798,52 @@ mod tests {
             .as_deref()
             .unwrap_or_default()
             .contains("data:image/png;base64,FULL"));
+    }
+
+    #[tokio::test]
+    async fn workload_forecast_and_schedule_use_continuation_dates_not_skip_holds() {
+        let repo = setup_repo().await;
+        let start = chrono::NaiveDate::from_ymd_opt(2026, 4, 21).unwrap();
+        for id in ["continue", "skip", "done", "overdue", "missing"] {
+            let mut doc = Document::new(id.into(), format!("/tmp/{id}.pdf"), FileType::Pdf);
+            doc.id = id.into();
+            doc.next_reading_date = Some(start.and_hms_opt(12, 0, 0).unwrap().and_utc());
+            repo.create_document(&doc).await.unwrap();
+        }
+        assert!(repo.projected_document_schedule().await.unwrap().is_none());
+        let before = repo.get_workload_forecast_grouped(start, 7).await.unwrap();
+        assert_eq!(before.document_rows, vec![("2026-04-21".into(), 5)]);
+
+        sqlx::query("INSERT INTO reading_owners(owner,actor,epoch,writable) VALUES('local','test',2,1)")
+            .execute(repo.pool()).await.unwrap();
+        for (id, gate_day, done, temporary_skip) in [
+            ("continue", Some("2026-04-22"), false, None),
+            ("skip", None, false, Some(1_776_800_000_000i64)),
+            ("done", Some("2026-04-22"), true, None),
+            ("overdue", Some("2026-04-20"), false, None),
+        ] {
+            use crate::algorithms::reading_continuation::State;
+            let mut state = serde_json::to_value(State::default()).unwrap();
+            state["done"] = done.into();
+            state["intent"]["skip"] = serde_json::json!(temporary_skip);
+            if let Some(day) = gate_day {
+                // Deliberately different from the UTC day of the timestamp.
+                state["intent"]["gate"] = serde_json::json!({
+                    "day": day, "zone": "America/Denver", "at": 1_776_800_000_000i64,
+                });
+            }
+            sqlx::query("INSERT INTO reading_projection(owner,document,generation,state,heads,ticket,release_ms)
+                        VALUES('local',?,'g',?,'{}','[\"0\",\"seed\",\"1\"]',?)")
+                .bind(id).bind(state.to_string()).bind(1_776_800_000_000i64)
+                .execute(repo.pool()).await.unwrap();
+        }
+        let dates = repo.projected_document_schedule().await.unwrap().unwrap();
+        assert_eq!(dates.len(), 2);
+        assert_eq!(dates["continue"], "2026-04-22");
+        assert_eq!(dates["overdue"], "2026-04-20");
+        let forecast = repo.get_workload_forecast_grouped(start, 7).await.unwrap();
+        assert_eq!(forecast.document_rows, vec![("2026-04-22".into(), 1)]);
+        assert_eq!(forecast.overdue_documents, 1);
     }
 
     #[tokio::test]

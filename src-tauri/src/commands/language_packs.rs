@@ -33,9 +33,14 @@ pub async fn lookup_language_pack_dictionary(
     limit: Option<i64>,
     repo: State<'_, Repository>,
 ) -> Result<Vec<LanguageDictionaryEntryRecord>, String> {
-    repo.lookup_language_pack_dictionary(&language_tag, &query, lemma.as_deref(), limit.unwrap_or(20))
-        .await
-        .map_err(|e| e.to_string())
+    repo.lookup_language_pack_dictionary(
+        &language_tag,
+        &query,
+        lemma.as_deref(),
+        limit.unwrap_or(20),
+    )
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

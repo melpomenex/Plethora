@@ -1087,7 +1087,12 @@ fn build_chunk(
         anchor_id: ctx.source_id.map(str::to_string),
         ..Default::default()
     };
-    let original_id = chunk_id(ctx.document_id, ctx.source_type, ctx.source_id, &content_hash);
+    let original_id = chunk_id(
+        ctx.document_id,
+        ctx.source_type,
+        ctx.source_id,
+        &content_hash,
+    );
     let id = match page {
         Some(page) if ctx.source_type == SOURCE_TYPE_DOCUMENT && location_source_type == "pdf" => {
             location.pdf_evidence = Some(PdfChunkEvidence {
@@ -1098,7 +1103,9 @@ fn build_chunk(
                 confidence: None,
                 source_regions: Vec::new(),
             });
-            chunk_content_hash(&format!("pdf:{PDF_PROJECTION_VERSION}:{original_id}:{page}:{start_offset}:{end_offset}"))
+            chunk_content_hash(&format!(
+                "pdf:{PDF_PROJECTION_VERSION}:{original_id}:{page}:{start_offset}:{end_offset}"
+            ))
         }
         _ => original_id,
     };
@@ -1160,10 +1167,12 @@ pub(crate) fn chunk_projected_pdf_page(
         };
         offset += count + 2;
         for mut chunk in pack_blocks(ctx, &[block], &ChunkOptions::default(), "pdf") {
-            let Ok(mut location) = serde_json::from_str::<ChunkLocation>(&chunk.location_json) else {
+            let Ok(mut location) = serde_json::from_str::<ChunkLocation>(&chunk.location_json)
+            else {
                 continue;
             };
-            chunk.id = chunk_content_hash(&format!("{}:{revision}:{}", chunk.id, evidence_block.id));
+            chunk.id =
+                chunk_content_hash(&format!("{}:{revision}:{}", chunk.id, evidence_block.id));
             location.pdf_evidence = Some(PdfChunkEvidence {
                 version: PDF_PROJECTION_VERSION,
                 source_revision: Some(revision.to_owned()),

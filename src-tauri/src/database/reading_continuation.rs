@@ -247,6 +247,27 @@ mod tests {
     use super::*;
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
     #[tokio::test]
+    async fn missing_reading_projection_does_not_offer_legacy_controls_after_upgrade() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        super::super::migrations::run_migrations(&pool)
+            .await
+            .unwrap();
+        assert!(reader_context(&pool, "absent").await.unwrap().is_none());
+        sqlx::query("INSERT INTO reading_owners(owner, actor, epoch) VALUES('fixture-owner', 'fixture-device', 2)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        match reader_context(&pool, "absent").await {
+            Err(error) => assert!(error.to_string().contains("Reading schedule is unavailable")),
+            Ok(_) => panic!("upgraded profiles must not fall back to legacy controls"),
+        }
+    }
+
+    #[tokio::test]
     async fn reading_continuation_atomic_restart() {
         let dir = tempfile::tempdir().unwrap();
         let options = SqliteConnectOptions::new()
@@ -412,7 +433,17 @@ pub async fn reader_context(pool: &SqlitePool, document: &str) -> Result<Option<
          WHERE p.document=? AND p.deleted=0 AND o.epoch=2 LIMIT 2"
     ).bind(document).fetch_all(pool).await?;
     let row = match rows.as_slice() {
-        [] => return Ok(None),
+        [] => {
+            let upgraded: bool =
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM reading_owners WHERE epoch <> 1)")
+                    .fetch_one(pool)
+                    .await?;
+            return if upgraded {
+                Err(invalid("Reading schedule is unavailable"))
+            } else {
+                Ok(None)
+            };
+        }
         [row] => row,
         _ => return Err(invalid("Conflicting reading generations")),
     };

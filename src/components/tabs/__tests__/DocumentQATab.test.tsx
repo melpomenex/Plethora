@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { useLibraryAskHandoffStore } from "../../../commandPalette/libraryAskHandoff";
 import { askLibrary } from "../../../lib/ai/tasks/definitions/libraryTask";
 import { AIError } from "../../../lib/ai/errors";
+import { setCloudAiDisclosurePresenter } from "../../../lib/privacy/cloudAiDisclosure";
 vi.mock("../../../lib/ai/tasks/definitions/libraryTask", () => ({ askLibrary: vi.fn() }));
 vi.mock("../../../lib/ai/resolveLibraryRag", () => ({ resolveLibraryRagComposition: vi.fn().mockResolvedValue({ retrieverId: "ai_learning", generatorKind: "ondevice", namespace: "library" }) }));
 vi.mock("../../assistant/ragConfig", () => ({ resolveEmbeddingConfigForRag: vi.fn().mockResolvedValue(undefined) }));
@@ -113,6 +114,12 @@ function mockStreamReply(content: string) {
   });
 }
 
+const groundedResult = () => ({
+  answer: { answer: "Cells share a common structure [1].", sourceRefs: [{ refId: "chunk-1", quote: "Cells share a common structure." }], evidenceLevel: "supported" },
+  sources: [{ chunkId: "chunk-1", documentId: "doc-1", documentTitle: "Biology Textbook", sourceType: "document", text: "Cells share a common structure.", location: { ordinal: 0 }, score: 1 }],
+  retrievalOnly: false, mode: "semantic",
+});
+
 import { DocumentQATab } from "../DocumentQATab";
 import {
   STORAGE_KEYS,
@@ -134,6 +141,7 @@ const userMsg = (content: string, id = "m1"): QAMessage => ({
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  setCloudAiDisclosurePresenter(null);
 });
 
 // --- Helpers ---------------------------------------------------------------
@@ -144,6 +152,10 @@ const waitForSave = () => waitFor(() => expect(loadSessions().length).toBeGreate
 function selectFocusDocument() {
   fireEvent.click(screen.getByRole("button", { name: "Choose sources" }));
   fireEvent.click(screen.getByRole("button", { name: useDocumentStore.getState().documents.find((doc) => doc.id === "doc-1")!.title }));
+}
+
+function allowCloudAiDisclosureForTest() {
+  setCloudAiDisclosurePresenter(async () => true);
 }
 
 // --- Tests -----------------------------------------------------------------
@@ -522,6 +534,8 @@ describe("DocumentQATab audiobook section parity", () => {
       }],
     });
     mockStreamReply("Created cards.");
+    vi.mocked(askLibrary).mockResolvedValue(groundedResult() as never);
+    allowCloudAiDisclosureForTest();
 
     render(<DocumentQATab />);
     selectFocusDocument();
@@ -563,6 +577,8 @@ describe("DocumentQATab audiobook section parity", () => {
       }],
     });
     mockStreamReply("Created cards.");
+    vi.mocked(askLibrary).mockResolvedValue(groundedResult() as never);
+    allowCloudAiDisclosureForTest();
 
     render(<DocumentQATab />);
     const composer = screen.getByRole("textbox", { name: "Your question" });
@@ -609,6 +625,8 @@ describe("DocumentQATab audiobook section parity", () => {
       }],
     });
     mockStreamReply("Created atomic cards.");
+    vi.mocked(askLibrary).mockResolvedValue(groundedResult() as never);
+    allowCloudAiDisclosureForTest();
 
     render(<DocumentQATab />);
     selectFocusDocument();
@@ -665,6 +683,8 @@ describe("DocumentQATab audiobook section parity", () => {
       }],
     });
     mockStreamReply("ok");
+    vi.mocked(askLibrary).mockResolvedValue(groundedResult() as never);
+    allowCloudAiDisclosureForTest();
 
     render(<DocumentQATab />);
     selectFocusDocument();
@@ -693,11 +713,6 @@ describe("DocumentQATab audiobook section parity", () => {
 });
 
 
-const groundedResult = () => ({
-  answer: { answer: "Cells share a common structure [1].", sourceRefs: [{ refId: "chunk-1", quote: "Cells share a common structure." }], evidenceLevel: "supported" },
-  sources: [{ chunkId: "chunk-1", documentId: "doc-1", documentTitle: "Biology Textbook", sourceType: "document", text: "Cells share a common structure.", location: { ordinal: 0 }, score: 1 }],
-  retrievalOnly: false, mode: "semantic",
-});
 const questionInput = () => screen.getByRole("textbox", { name: "Your question" }) as HTMLTextAreaElement;
 
 describe("Document Q&A workspace entry", () => {

@@ -248,7 +248,7 @@ export interface SessionTranscriptionPlan {
 
 export interface SessionTranscriptionAuthorization {
   sessionId: string;
-  providerClass: "local" | "plethora-hosted" | "byo-key";
+  providerClass: "local" | "byo-key";
   provider: string;
   endpoint: string;
   sourceKind: string;

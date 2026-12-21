@@ -1,7 +1,7 @@
 //! Isolated SQLite Health Vault (`<app_data_dir>/health/health.db`).
 //!
 //! Physically isolated from `plethora.db` so cloud backups (`BackupManager`),
-//! E2EE library sync (`sync_outbox`), semantic indexes (`semantic_chunks`),
+//! semantic indexes (`semantic_chunks`),
 //! and `MEMORY.md` can never ingest wearable records.
 
 use std::collections::HashMap;
@@ -1009,7 +1009,9 @@ impl HealthVault {
         Ok(count)
     }
 
-    pub(crate) async fn reconcile_sleep_transaction(tx: &mut SqliteConnection) -> Result<usize, String> {
+    pub(crate) async fn reconcile_sleep_transaction(
+        tx: &mut SqliteConnection,
+    ) -> Result<usize, String> {
         sqlx::query("DELETE FROM health_sleep_episode_members")
             .execute(&mut *tx)
             .await

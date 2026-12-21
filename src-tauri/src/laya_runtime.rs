@@ -9,7 +9,10 @@ use crate::models::hf::laya_catalog::{
 use crate::models::hf::manager::{registry_list, InstalledHfModel};
 use crate::ocr::nougat_runtime::ensure_managed_uv;
 use futures_util::StreamExt;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+pub(crate) mod qwen;
+pub(crate) mod vega;
 use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -30,16 +33,36 @@ const LAYA_SUPPORT_FILE_LIMIT: u64 = 8 * 1024 * 1024;
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LayaServerStatus {
+    pub variant: Option<LayaVariant>,
     pub phase: String,
     pub running: bool,
     pub managed: bool,
     pub endpoint: String,
     pub detail: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device: Option<ComputeDevice>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ComputeDevice {
+    Gpu,
+    Cpu,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LayaVariant {
+    Classic,
+    Vega,
+    Qwen,
 }
 
 impl Default for LayaServerStatus {
     fn default() -> Self {
         Self {
+            variant: Some(LayaVariant::Classic),
+            device: None,
             phase: "stopped".to_string(),
             running: false,
             managed: false,
@@ -74,6 +97,8 @@ fn publish_status(
     detail: Option<String>,
 ) {
     let status = LayaServerStatus {
+        variant: Some(LayaVariant::Classic),
+        device: None,
         phase: phase.to_string(),
         running,
         managed,
@@ -511,7 +536,16 @@ async fn ensure_laya_package(app: &AppHandle, root: &Path) -> Result<PathBuf> {
 }
 
 #[tauri::command]
-pub async fn laya_server_status(_app: AppHandle) -> Result<LayaServerStatus> {
+pub async fn laya_server_status(
+    _app: AppHandle,
+    variant: Option<LayaVariant>,
+) -> Result<LayaServerStatus> {
+    if variant == Some(LayaVariant::Qwen) {
+        return Ok(qwen::status());
+    }
+    if variant == Some(LayaVariant::Vega) {
+        return Ok(vega::status());
+    }
     let client = reqwest::Client::new();
     let managed_running = {
         let mut current = state().lock().unwrap_or_else(|error| error.into_inner());
@@ -531,6 +565,8 @@ pub async fn laya_server_status(_app: AppHandle) -> Result<LayaServerStatus> {
             .map(|current| current.child.is_some())
             .unwrap_or(false);
         let status = LayaServerStatus {
+            variant: Some(LayaVariant::Classic),
+            device: None,
             phase: "running".to_string(),
             running: true,
             managed,
@@ -553,7 +589,18 @@ pub async fn laya_server_status(_app: AppHandle) -> Result<LayaServerStatus> {
 pub async fn laya_server_start(
     app: AppHandle,
     repo: State<'_, Repository>,
+    variant: Option<LayaVariant>,
 ) -> Result<LayaServerStatus> {
+    if variant == Some(LayaVariant::Qwen) {
+        let _operation = operation_lock().lock().await;
+        return qwen::start(&app).await;
+    }
+    if variant == Some(LayaVariant::Vega) {
+        // Both variants share the managed Python environment. Serialize setup
+        // so two first-run installs cannot race in that environment.
+        let _operation = operation_lock().lock().await;
+        return vega::start(&app).await;
+    }
     let _operation = operation_lock().lock().await;
     let client = reqwest::Client::new();
     if endpoint_is_healthy(&client).await {
@@ -565,6 +612,8 @@ pub async fn laya_server_start(
             Some("Connected to the local Laya server.".to_string()),
         );
         return Ok(LayaServerStatus {
+            variant: Some(LayaVariant::Classic),
+            device: None,
             phase: "running".to_string(),
             running: true,
             managed: false,
@@ -661,6 +710,8 @@ pub async fn laya_server_start(
     loop {
         if endpoint_is_healthy(&client).await {
             let status = LayaServerStatus {
+                variant: Some(LayaVariant::Classic),
+                device: None,
                 phase: "running".to_string(),
                 running: true,
                 managed: true,
@@ -719,7 +770,26 @@ async fn read_log_tail(path: &Path) -> String {
 }
 
 #[tauri::command]
-pub async fn laya_server_stop(app: AppHandle) -> Result<LayaServerStatus> {
+pub async fn laya_server_stop(
+    app: AppHandle,
+    variant: Option<LayaVariant>,
+) -> Result<LayaServerStatus> {
+    if variant == Some(LayaVariant::Qwen) {
+        let _operation = operation_lock().try_lock().map_err(|_| {
+            PlethoraError::Validation(
+                "Model setup is still running. Try stopping after setup completes.".into(),
+            )
+        })?;
+        return qwen::stop(&app).await;
+    }
+    if variant == Some(LayaVariant::Vega) {
+        let _operation = operation_lock().try_lock().map_err(|_| {
+            PlethoraError::Validation(
+                "Model setup is still running. Try stopping after setup completes.".into(),
+            )
+        })?;
+        return vega::stop(&app).await;
+    }
     let mut child = {
         let mut current = state().lock().unwrap_or_else(|error| error.into_inner());
         current.child.take()
@@ -738,6 +808,8 @@ pub async fn laya_server_stop(app: AppHandle) -> Result<LayaServerStatus> {
 
 /// Kill the managed server when Plethora exits. External servers are untouched.
 pub fn stop_on_exit() {
+    qwen::stop_on_exit();
+    vega::stop_on_exit();
     if let Ok(mut current) = state().try_lock() {
         if let Some(child) = current.child.as_mut() {
             let _ = child.start_kill();

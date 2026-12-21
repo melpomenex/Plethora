@@ -1,3 +1,4 @@
+import { spatialInstruction } from "../../../visuals/three/inlineCatalog";
 import { wrapUntrustedBlock, UNTRUSTED_CONTAINMENT_CLAUSE } from '../containment';
 import { runTask } from '../runTask';
 import type { AITaskDefinition, AITaskRunOptions } from '../types';
@@ -36,7 +37,8 @@ export const lessonSideTask:AITaskDefinition<LessonSideInput,LessonSideOutput>={
   ].join('\n'),
   buildInput:(i)=>({text:[
     i.sourceBacked?'Authority: only verified passages.':'Authority: unverified model knowledge.',
-    i.hintOnly?'The main exercise is unanswered. Give a hint, never the solution.':'The explanation is already visible.',
+    i.hintOnly?'The main exercise is unanswered. Give a hint, never the solution or a 3D scene.':
+      'The explanation is already visible. For a simple 3D scene only, put the fence in the reply string (900 characters total, including the prose): ' + spatialInstruction(i.question),
     wrapUntrustedBlock('visible step',i.context.slice(0,850)),
     wrapUntrustedBlock('earlier side question exchanges',JSON.stringify(i.history.slice(-2))),
     wrapUntrustedBlock('verified numbered passages',JSON.stringify(i.excerpts.map((excerpt,source)=>({source,excerpt})))),

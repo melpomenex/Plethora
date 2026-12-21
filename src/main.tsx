@@ -10,18 +10,20 @@ import { recordError } from "./diagnostics/errorRecorder";
 import { startHapticsService } from "./lib/feedback/haptics/service";
 
 if (typeof window !== 'undefined') {
-  // Check for PWA Share Target redirect before React starts bootstrapping
+  // Check for legacy GET PWA Share Target redirect before React starts bootstrapping;
+  // preserve title, text, and URL without dropping non-URL text.
   if (window.location.pathname === '/share-target') {
     const params = new URLSearchParams(window.location.search);
-    const sharedText = params.get('url') || params.get('text') || params.get('title') || '';
-    const urlRegex = /https?:\/\/[^\s]+/g;
-    const match = sharedText.match(urlRegex);
-    const extractedUrl = match ? match[0] : null;
-    if (extractedUrl) {
-      window.location.replace(`/#/?shared_url=${encodeURIComponent(extractedUrl)}`);
-    } else {
-      window.location.replace('/#/');
-    }
+    const title = params.get('title') || '';
+    const text = params.get('text') || '';
+    const rawUrl = params.get('url') || '';
+    const urlMatch = (rawUrl || text).match(/https?:\/\/[^\s]+/);
+    const nextParams = new URLSearchParams();
+    if (urlMatch) nextParams.set('shared_url', urlMatch[0]);
+    if (text && text.trim() !== urlMatch?.[0]) nextParams.set('shared_text', text);
+    if (title) nextParams.set('title', title);
+    const qs = nextParams.toString();
+    window.location.replace(qs ? `/#/?${qs}` : '/#/');
   }
 
   // PDF.js uses newer Promise helpers that are missing in older WebView2 builds on Windows.
@@ -31,14 +33,16 @@ if (typeof window !== 'undefined') {
   // This method was added in Chromium 130 (late 2024); older WebView2 runtimes don't have it.
   installUint8ArrayCompat(window);
 
-  // Polyfill crypto.randomUUID for non-secure contexts (HTTP / Tailscale).
-  // crypto.randomUUID() is only available in secure contexts (HTTPS or localhost).
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID !== 'function') {
+  // Polyfill crypto.randomUUID using cryptographic randomness (crypto.getRandomValues) only.
+  // Never use non-cryptographic randomness for UUID generation.
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID !== 'function' && typeof crypto.getRandomValues === 'function') {
     const randomUUID = function () {
-      const s = '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c: string) =>
-        ((Number(c) ^ (Math.random() * 256)) & 15 >> (Number(c) >> 4)).toString(16)
-      );
-      return s as `${string}-${string}-${string}-${string}-${string}`;
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      bytes[6] = (bytes[6] & 0x0f) | 0x40;
+      bytes[8] = (bytes[8] & 0x3f) | 0x80;
+      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}` as `${string}-${string}-${string}-${string}-${string}`;
     };
 
     // WebKit can expose Crypto.randomUUID as a readonly native property even
@@ -159,7 +163,6 @@ const Modal = lazy(() => import("./components/common/Modal").then(({ Modal: moda
 const KindleImportDialogHost = lazy(() => import("./components/import/KindleImportDialogHost").then(({ KindleImportDialogHost: host }) => ({ default: host })));
 const StartupExperience = lazy(() => import("./components/startup/StartupExperience").then(({ StartupExperience: experience }) => ({ default: experience })));
 const CompanionHost = lazy(() => import("./components/companion/CompanionHost"));
-const Analytics = lazy(() => import("@vercel/analytics/react").then(({ Analytics: analytics }) => ({ default: analytics })));
 import { BatteryProvider } from "./contexts/BatteryContext";
 import { PresentationProvider } from "./contexts/PresentationContext";
 import { LanguageProfileProvider } from "./contexts/LanguageProfileContext";
@@ -316,11 +319,6 @@ try {
   // Settings not yet available — CSS falls through to system-ui.
 }
 
-function StartupAnalytics() {
-  const [ready, setReady] = useState(false);
-  useEffect(() => afterLocalStartupReady(() => setReady(true)), []);
-  return ready ? <Analytics /> : null;
-}
 
 // Mount React before optional startup integrations. These integrations are
 // deliberately best-effort, but a synchronous Tauri/WebKit failure in one of
@@ -372,15 +370,9 @@ if (typeof window !== "undefined") {
     import("./stores")
       .then((stores) => {
         (window as unknown as { plethora: { stores: Record<string, unknown> } }).plethora.stores = {
-          paywall: stores.usePaywallStore,
-          sync: stores.useSyncStore,
-          billing: stores.useBillingStore,
-          entitlements: stores.useEntitlementStore,
-          account: stores.useAccountStore,
           inbox: stores.useInboxStore,
           learningPaths: stores.useLearningPathsStore,
           knowledgeHealth: stores.useKnowledgeHealthStore,
-          apiTokens: stores.useApiTokensStore,
           cardOptimizer: stores.useCardOptimizerStore,
           knowledgeGaps: stores.useKnowledgeGapsStore,
         };
@@ -408,9 +400,10 @@ if (isTauri()) {
     afterLocalStartupReady(() => {
       void import("./stores/settingsStore")
         .then(async ({ useSettingsStore }) => {
-          const autoStart = useSettingsStore.getState().settings.daqe?.autoStartLaya;
-          if (!autoStart) return;
-          const { startLayaServer } = await import("./api/layaRuntime");
+          const daqe = useSettingsStore.getState().settings.daqe;
+          if (!daqe?.autoStartLaya) return;
+          const { shouldAutoStartClassicLaya, startLayaServer } = await import("./api/layaRuntime");
+          if (!shouldAutoStartClassicLaya(daqe)) return;
           await startLayaServer();
           const { useSmartFeedsStore } = await import("./stores/smartFeedsStore");
           await useSmartFeedsStore.getState().loadCapabilities();
@@ -448,54 +441,6 @@ afterLocalStartupReady(() => {
     .catch((error) => console.error("[transcription] config mirror failed to load:", error));
 });
 
-// Restore account/auth + refresh entitlements after zustand rehydrates
-// persisted tokens. This MUST register BEFORE billing init below: account
-// identity (including access-token validity) is established first, so any
-// billing-triggered entitlement refresh resolves against a mirrored session
-// or is safely superseded by the generation guard in entitlementStore.
-afterLocalStartupReady(() => {
-  import("./stores/accountStore")
-    .then(({ useAccountStore }) => {
-      const bootstrapAccount = () => {
-        void useAccountStore.getState().init();
-        // PWA: accountStore.init early-returns (no native session), so the
-        // entitlement store fetches the authoritative server snapshot itself
-        // — otherwise a Pro PWA reload would keep a stale local snapshot
-        // while online.
-        if (!isTauri()) {
-          void import("./stores/entitlementStore")
-            .then(({ useEntitlementStore }) => useEntitlementStore.getState().init())
-            .catch((error) =>
-              console.error("[entitlements] PWA startup refresh failed:", error),
-            );
-        }
-      };
-      if (useAccountStore.persist.hasHydrated()) {
-        bootstrapAccount();
-      } else {
-        useAccountStore.persist.onFinishHydration(bootstrapAccount);
-      }
-    })
-    .catch((error) => console.error("[account] startup init failed:", error));
-});
-
-// Billing provider selection at startup (openspec change
-// implement-native-ios-storekit2-billing §3.4): iOS → AppStoreBillingProvider
-// (native StoreKit 2); other platforms → dev-only mock. Also performs relaunch
-// reconciliation of any pending transaction JWS payloads.
-afterLocalStartupReady(() => {
-  import("./stores/billingStore")
-    .then(({ useBillingStore }) => useBillingStore.getState().init())
-    .catch((error) => console.error('[billing] startup init failed:', error));
-});
-
-// One-time removal of real-time-sync residue (y-indexeddb databases, stale
-// localStorage keys) on installs that predate the sync removal.
-afterLocalStartupReady(() => {
-  void import("./lib/syncResidueCleanup")
-    .then(({ runSyncResidueCleanup }) => runSyncResidueCleanup())
-    .catch((error) => console.warn("[startup] Sync cleanup unavailable:", error));
-});
 
 // Idempotent legacy-audiobook → Audio Edition migration (openspec change
 // add-audio-editions-and-hands-free-study-mode, task 1.5). Guarded by a
@@ -527,16 +472,9 @@ if ((import.meta.env.DEV || isTauri()) && "caches" in window) {
   });
 }
 
-// Initialize demo content for web/PWA (only in browser mode, not Tauri)
+// Browser mode starts directly in Instant Reader / local library without
+// unsolicited demo seeding or background uploads.
 if (!isTauri()) {
-  import('./lib/demoContent').then(({ checkAndImportDemoContent }) => {
-    checkAndImportDemoContent(null, null).catch((error) => {
-      console.error('[Demo Content] Auto-import check failed or skipped:', error);
-    });
-  }).catch(() => {
-    // Module may not be available in all build configurations
-  });
-
   import('./lib/extension-bridge').then(({ initExtensionBridge }) => {
     initExtensionBridge();
   }).catch((error) => {
@@ -571,19 +509,17 @@ import('./lib/paidConsent/registerPaidConsentHandler')
 Promise.all([
   import('./lib/privacy/cloudAiDisclosureUi'),
   import('./lib/privacy/cloudAiDisclosure'),
-  import('./stores/accountStore'),
   import('./stores/settingsStore'),
-]).then(([ui, gate, account, settings]) => {
+]).then(([ui, gate, settings]) => {
   if (isTauri()) {
     gate.setNativeRevocationHandler(() => {
       void import("./lib/tauri").then(({ invokeCommand }) => invokeCommand("llm_revoke_dispatches")).catch(() => {});
     });
   }
   gate.setCloudAiDisclosurePresenter(ui.defaultCloudAiDisclosurePresenter, () => {
-    const id = account.useAccountStore.getState().user?.id;
     return {
-      profile: id ? `account:${id}` : "local",
-      strictLocalOnly: !account.useAccountStore.persist.hasHydrated() ||
+      profile: "local",
+      strictLocalOnly:
         !settings.useSettingsStore.persist.hasHydrated() ||
         settings.useSettingsStore.getState().settings.ai.strictLocalOnly === true,
     };
@@ -639,8 +575,6 @@ reactRoot.render(
                   openKindleImportDialog(path). See kindleImportDialogStore. */}
               <KindleImportDialogHost />
             </Suspense>
-            {/* Only load Vercel Analytics in web/PWA mode, not in Tauri desktop */}
-            {!isTauri() && !marketingCaptureActive && <StartupAnalytics />}
             {/* Knowledge Peck branded startup overlay (openspec change
                 knowledge-peck-startup-animation). Statically imported — it
                 must render before lazy routes resolve — and mounted as the

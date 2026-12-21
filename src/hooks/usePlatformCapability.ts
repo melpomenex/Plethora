@@ -7,7 +7,7 @@ import {
 
 /**
  * Hook to inspect the platform availability of a specific surface.
- * Mirrors `useCapability` (entitlements) on the platform axis. Platform
+ * Platform
  * detection is synchronous and immutable for the app's lifetime, so a
  * memoized read is sufficient (no reactive re-resolution needed).
  */

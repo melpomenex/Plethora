@@ -568,7 +568,8 @@ async fn build_document_chunks(
     } else {
         None
     };
-    let mut chunks = match build_rich_text_chunks(repo, &ctx, &doc.file_path, html.as_deref()).await {
+    let mut chunks = match build_rich_text_chunks(repo, &ctx, &doc.file_path, html.as_deref()).await
+    {
         Some(chunks) => chunks,
         None => {
             let input = match doc.file_type {
@@ -940,9 +941,11 @@ async fn build_pdf_page_chunks(
     let revision = registered_pdf_revision(path);
     let native_pages = crate::processor::pdf::extract_pdf_pages_text(file_path).await;
     let projected = match &revision {
-        Some(revision) => crate::pdf::semantic_projection::load_pages(repo, ctx.document_id, revision)
-            .await
-            .unwrap_or_default(),
+        Some(revision) => {
+            crate::pdf::semantic_projection::load_pages(repo, ctx.document_id, revision)
+                .await
+                .unwrap_or_default()
+        }
         None => Vec::new(),
     };
     if registered_pdf_revision(path) != revision {
@@ -953,32 +956,51 @@ async fn build_pdf_page_chunks(
     }
     let pages = native_pages.unwrap_or_default();
     let mut by_page = BTreeMap::<u32, Vec<(ChunkModel, ChunkLocation)>>::new();
-    for chunk in chunk_document(ctx, ChunkInput::Paged { pages: &pages }, &ChunkOptions::default()) {
+    for chunk in chunk_document(
+        ctx,
+        ChunkInput::Paged { pages: &pages },
+        &ChunkOptions::default(),
+    ) {
         if let Ok(mut location) = serde_json::from_str::<ChunkLocation>(&chunk.location_json) {
             if let Some(evidence) = &mut location.pdf_evidence {
                 evidence.source_revision.clone_from(&revision);
             }
-            if let Some(page) = location.page_number.and_then(|number| u32::try_from(number).ok()) {
+            if let Some(page) = location
+                .page_number
+                .and_then(|number| u32::try_from(number).ok())
+            {
                 by_page.entry(page).or_default().push((chunk, location));
             }
         }
     }
     let revision = revision.as_deref().unwrap_or_default();
     for (page, evidence) in projected {
-        let chunks: Vec<_> = crate::ai_learning::chunker::chunk_projected_pdf_page(ctx, page, revision, &evidence)
-            .into_iter()
-            .filter_map(|chunk| serde_json::from_str(&chunk.location_json).ok().map(|loc| (chunk, loc)))
-            .collect();
+        let chunks: Vec<_> =
+            crate::ai_learning::chunker::chunk_projected_pdf_page(ctx, page, revision, &evidence)
+                .into_iter()
+                .filter_map(|chunk| {
+                    serde_json::from_str(&chunk.location_json)
+                        .ok()
+                        .map(|loc| (chunk, loc))
+                })
+                .collect();
         if !chunks.is_empty() {
             by_page.insert(page, chunks);
         }
     }
-    Some(by_page.into_values().flatten().enumerate().map(|(ordinal, (mut chunk, mut location))| {
-        chunk.ordinal = ordinal as i64;
-        location.ordinal = chunk.ordinal;
-        chunk.location_json = serde_json::to_string(&location).unwrap_or_default();
-        chunk
-    }).collect())
+    Some(
+        by_page
+            .into_values()
+            .flatten()
+            .enumerate()
+            .map(|(ordinal, (mut chunk, mut location))| {
+                chunk.ordinal = ordinal as i64;
+                location.ordinal = chunk.ordinal;
+                chunk.location_json = serde_json::to_string(&location).unwrap_or_default();
+                chunk
+            })
+            .collect(),
+    )
 }
 
 async fn load_html_content(repo: &Repository, document_id: &str) -> Option<String> {
@@ -1348,7 +1370,9 @@ async fn embed_chunks(
                                     }
                                 }
                             }
-                            Err(EmbeddingUnavailable { reason: item_reason }) => {
+                            Err(EmbeddingUnavailable {
+                                reason: item_reason,
+                            }) => {
                                 any_failed = true;
                                 last_reason = item_reason;
                             }
@@ -1821,7 +1845,9 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"),
             "/tests/fixtures/pdf-baseline/blank-middle-page.pdf"
         );
-        let and_blank = build_rich_text_chunks(&repo, &ctx, path, None).await.unwrap();
+        let and_blank = build_rich_text_chunks(&repo, &ctx, path, None)
+            .await
+            .unwrap();
         let page_of = |chunk: &ChunkModel| {
             serde_json::from_str::<crate::ai_learning::models::ChunkLocation>(&chunk.location_json)
                 .unwrap()

@@ -59,7 +59,9 @@ impl WearableImportAdapter for RingConnExportAdapter {
         if inspection.is_zip {
             let has_ringconn = inspection.zip_samples.iter().any(|(path, sample)| {
                 let l = path.to_ascii_lowercase();
-                (l.ends_with("sleep.csv") && sample.contains("Time Asleep") && sample.contains("Deep Sleep"))
+                (l.ends_with("sleep.csv")
+                    && sample.contains("Time Asleep")
+                    && sample.contains("Deep Sleep"))
                     || (l.ends_with("vitals.csv") && sample.contains("Average HRV"))
             });
             if has_ringconn {
@@ -82,7 +84,9 @@ impl WearableImportAdapter for RingConnExportAdapter {
             .map(|h| h.trim().to_ascii_lowercase())
             .collect();
         if headers_lower.iter().any(|h| h == "date")
-            && headers_lower.iter().any(|h| h == "time asleep" || h == "total sleep time")
+            && headers_lower
+                .iter()
+                .any(|h| h == "time asleep" || h == "total sleep time")
             && headers_lower.iter().any(|h| h == "deep sleep")
         {
             return Some(DetectionCandidate {
@@ -123,12 +127,22 @@ impl WearableImportAdapter for RingConnExportAdapter {
             let sleep_idx = archive
                 .entries()
                 .iter()
-                .find(|e| !e.is_dir && e.normalized_path.to_ascii_lowercase().ends_with("sleep.csv"))
+                .find(|e| {
+                    !e.is_dir
+                        && e.normalized_path
+                            .to_ascii_lowercase()
+                            .ends_with("sleep.csv")
+                })
                 .map(|e| e.index);
             let vitals_idx = archive
                 .entries()
                 .iter()
-                .find(|e| !e.is_dir && e.normalized_path.to_ascii_lowercase().ends_with("vitals.csv"))
+                .find(|e| {
+                    !e.is_dir
+                        && e.normalized_path
+                            .to_ascii_lowercase()
+                            .ends_with("vitals.csv")
+                })
                 .map(|e| e.index);
 
             if sleep_idx.is_none() && vitals_idx.is_none() {
@@ -139,7 +153,15 @@ impl WearableImportAdapter for RingConnExportAdapter {
 
             if let Some(idx) = sleep_idx {
                 archive.stream_entry(idx, cancel, |r| {
-                    parse_ringconn_sleep_csv(r, streaming_limits, cancel, now, &mut batch, &mut invalid_records, &mut tz_assumptions)
+                    parse_ringconn_sleep_csv(
+                        r,
+                        streaming_limits,
+                        cancel,
+                        now,
+                        &mut batch,
+                        &mut invalid_records,
+                        &mut tz_assumptions,
+                    )
                 })?;
             }
             if let Some(idx) = vitals_idx {
@@ -189,7 +211,9 @@ fn parse_ringconn_sleep_csv<R: Read>(
 ) -> Result<(), ImportError> {
     let mut csv = CsvStreamReader::new(reader, ',', *limits);
     let Some(headers) = csv.next_row()? else {
-        return Err(ImportError::InvalidInput("RingConn sleep.csv is empty".into()));
+        return Err(ImportError::InvalidInput(
+            "RingConn sleep.csv is empty".into(),
+        ));
     };
     let col: HashMap<String, usize> = headers
         .iter()
@@ -197,7 +221,9 @@ fn parse_ringconn_sleep_csv<R: Read>(
         .map(|(i, h)| (h.trim().to_ascii_lowercase(), i))
         .collect();
     let Some(&date_idx) = col.get("date") else {
-        return Err(ImportError::InvalidInput("RingConn sleep.csv missing Date".into()));
+        return Err(ImportError::InvalidInput(
+            "RingConn sleep.csv missing Date".into(),
+        ));
     };
 
     let mut noted = false;
@@ -206,7 +232,11 @@ fn parse_ringconn_sleep_csv<R: Read>(
         let get = |name: &str| -> Option<&str> {
             col.get(name).and_then(|&i| row.get(i)).map(|s| s.trim())
         };
-        let Some(date_str) = row.get(date_idx).map(|s| s.trim()).filter(|s| !s.is_empty()) else {
+        let Some(date_str) = row
+            .get(date_idx)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        else {
             *invalid_records += 1;
             continue;
         };
@@ -249,12 +279,17 @@ fn parse_ringconn_sleep_csv<R: Read>(
             end_tz_offset_secs: None,
             duration_mins: total_mins,
             time_in_bed_mins: awake_mins.map(|a| total_mins + a),
-            sleep_efficiency_pct: awake_mins.map(|a| ((total_mins / (total_mins + a)) * 100.0).clamp(0.0, 100.0)),
+            sleep_efficiency_pct: awake_mins
+                .map(|a| ((total_mins / (total_mins + a)) * 100.0).clamp(0.0, 100.0)),
             awake_mins,
             light_mins,
             deep_mins,
             rem_mins,
-            sleep_kind: if total_mins < 180.0 { SleepKind::Nap } else { SleepKind::MainSleep },
+            sleep_kind: if total_mins < 180.0 {
+                SleepKind::Nap
+            } else {
+                SleepKind::MainSleep
+            },
             provider_sleep_kind: None,
             quality_flags: vec![
                 SleepQualityFlag::AggregateStageDurationsOnly,
@@ -298,14 +333,21 @@ fn parse_ringconn_vitals_csv<R: Read>(
         let get = |name: &str| -> Option<&str> {
             col.get(name).and_then(|&i| row.get(i)).map(|s| s.trim())
         };
-        let Some(date_str) = row.get(date_idx).map(|s| s.trim()).filter(|s| !s.is_empty()) else {
+        let Some(date_str) = row
+            .get(date_idx)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        else {
             continue;
         };
         let Ok((ts, _)) = parse_timestamp_with_offset(&format!("{date_str}T07:00:00Z")) else {
             continue;
         };
 
-        if let Some(hrv) = get("average hrv").and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0) {
+        if let Some(hrv) = get("average hrv")
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+        {
             let ext = format!("ringconn_hrv_{date_str}");
             batch.physio_observations.push(PhysiologicalObservation {
                 id: format!("obs_{ext}"),
@@ -357,7 +399,10 @@ fn parse_ringconn_vitals_csv<R: Read>(
             });
         }
 
-        if let Some(spo2) = get("spo2").and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0) {
+        if let Some(spo2) = get("spo2")
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+        {
             let ext = format!("ringconn_spo2_{date_str}");
             batch.physio_observations.push(PhysiologicalObservation {
                 id: format!("obs_{ext}"),

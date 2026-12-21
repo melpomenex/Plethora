@@ -77,6 +77,8 @@ export interface LLMProviderConfig {
   enabled: boolean;
   // Store pricing information for cost calculations
   modelPricing?: Record<string, ModelInfo>;
+  /** Combined ChatGPT assignment, scoped to the saved plan model. */
+  diagramReviewModel?: string;
   temperature: number;
   maxTokens: number;
   systemPrompt?: string;
@@ -89,6 +91,7 @@ export interface LLMProviderConfig {
 
 interface LLMProvidersState {
   providers: LLMProviderConfig[];
+  defaultProviderId?: string;
   defaultSubscription?: SubscriptionProvider;
   diagramSubscription?: SubscriptionProvider;
   diagramSubscriptionModel?: string;
@@ -194,7 +197,7 @@ export async function syncPrimaryProviderToNativeAI(
   return succeeded;
 }
 
-type SavedProviders = Pick<LLMProvidersState, "providers" | "defaultSubscription" | "diagramSubscription" | "diagramSubscriptionModel">;
+type SavedProviders = Pick<LLMProvidersState, "providers" | "defaultProviderId" | "defaultSubscription" | "diagramSubscription" | "diagramSubscriptionModel">;
 
 export const useLLMProvidersStore = create<LLMProvidersState>()(
   persist<LLMProvidersState, [], [], SavedProviders>(
@@ -221,6 +224,9 @@ export const useLLMProvidersStore = create<LLMProvidersState>()(
           providers: state.providers.map((p) =>
             p.id === id ? { ...p, ...updates } : p
           ),
+          ...(updates.enabled === false && (state.defaultProviderId === id ||
+            (!state.defaultProviderId && state.providers.some(p => p.id === id && p.provider === state.defaultSubscription)))
+            ? { defaultProviderId: undefined, defaultSubscription: undefined } : {}),
         }));
         const all = get().providers;
         void persistProviderKeysToVault(all);
@@ -230,6 +236,9 @@ export const useLLMProvidersStore = create<LLMProvidersState>()(
       removeProvider: (id) => {
         set((state) => ({
           providers: state.providers.filter((p) => p.id !== id),
+          ...(state.defaultProviderId === id ||
+            (!state.defaultProviderId && state.providers.some(p => p.id === id && p.provider === state.defaultSubscription))
+            ? { defaultProviderId: undefined, defaultSubscription: undefined } : {}),
         }));
         const all = get().providers;
         void persistProviderKeysToVault(all);
@@ -275,6 +284,7 @@ export const useLLMProvidersStore = create<LLMProvidersState>()(
         providers: (vaultBackedKeys || isNativeMobile())
           ? state.providers.map((p) => (p.apiKey ? { ...p, apiKey: '' } : p))
           : state.providers,
+        defaultProviderId: state.defaultProviderId,
         defaultSubscription: state.defaultSubscription,
         diagramSubscription: state.diagramSubscription,
         diagramSubscriptionModel: state.diagramSubscriptionModel,
@@ -299,6 +309,7 @@ export const useLLMProvidersStore = create<LLMProvidersState>()(
         return {
           ...currentState,
           providers: cleanedProviders,
+          defaultProviderId: persisted.defaultProviderId,
           defaultSubscription: persisted.defaultSubscription,
           diagramSubscription: persisted.diagramSubscription,
           diagramSubscriptionModel: persisted.diagramSubscriptionModel,

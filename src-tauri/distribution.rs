@@ -153,7 +153,7 @@ pub fn configure() -> (&'static str, Vec<&'static str>) {
                 match name {
                     "plethora-healthkit" => env::var_os("CARGO_FEATURE_NATIVE_HEALTHKIT").is_some(),
                     "updater" | "process" => !matches!(os.as_str(), "ios" | "android"),
-                    "plethora-playbilling" | "plethora-storekit" | "shell" => !store,
+                    "shell" => !store,
                     _ => true,
                 }
             });

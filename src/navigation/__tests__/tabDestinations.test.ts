@@ -18,6 +18,15 @@ describe("navigation destinations ↔ router drift", () => {
     }
   });
 
+  it("renames the workspace to Ask without breaking the old route", () => {
+    const ask = NAVIGATION_DESTINATIONS.find((destination) => destination.id === "doc-qa")!;
+    expect(en[ask.labelKey]).toBe("Ask");
+    expect(resolveTabType("/doc-qa")).toBe("doc-qa");
+    expect(resolveTabType("ask")).toBe("doc-qa");
+    expect(resolveTabType("qa")).toBe("doc-qa");
+    expect(ask.aliases).toContain("document q&a");
+  });
+
   it("declares label and description keys that exist in the en dictionary", () => {
     for (const destination of NAVIGATION_DESTINATIONS) {
       expect(

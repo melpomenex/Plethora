@@ -652,16 +652,17 @@ export function LocalVideoPlayer({
     try {
       const doc = await getDocumentAuto(documentId);
       setDocumentFilePath(doc?.filePath ?? null);
-      let savedTime = doc?.currentPage ?? doc?.current_page ?? 0;
-      if (savedTime < 3 && isTauri()) {
-        try {
-          const pos = await getDocumentPosition(documentId);
-          if (pos?.type === "time" && typeof pos.seconds === "number" && pos.seconds >= 3) {
-            savedTime = pos.seconds;
-          }
-        } catch {
-          // Ignore fallback position lookup failure
+      let savedTime = 0;
+      try {
+        const pos = await getDocumentPosition(documentId);
+        if (pos?.type === "time" && typeof pos.seconds === "number" && pos.seconds > 0) {
+          savedTime = pos.seconds;
         }
+      } catch {
+        // Ignore position lookup failure
+      }
+      if (savedTime <= 0) {
+        savedTime = doc?.currentPage ?? doc?.current_page ?? 0;
       }
       if (savedTime >= 3) {
         startTimeRef.current = savedTime;

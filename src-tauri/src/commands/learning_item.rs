@@ -5,8 +5,6 @@ use crate::database::{find_node_id_in_tx, unlink_node_in_tx, ElementKind, Reposi
 use crate::error::{PlethoraError, Result};
 use crate::generator::LearningItemGenerator;
 use crate::models::{ItemState, ItemType, LearningItem};
-use crate::sync::journal::journal_entity;
-use crate::sync::types::{EntityType, SyncOperation};
 use sqlx::Row;
 use std::collections::{HashMap, HashSet};
 use tauri::State;
@@ -599,23 +597,6 @@ pub async fn delete_learning_item_in_repo(repo: &Repository, item_id: &str) -> R
     {
         unlink_node_in_tx(&mut transaction, node_id).await?;
     }
-
-    let delete_payload = serde_json::json!({
-        "schema_version": 1,
-        "entity_type": "learning_item",
-        "id": item_id,
-        "deleted_at": chrono::Utc::now().to_rfc3339(),
-    });
-    journal_entity(
-        &mut transaction,
-        EntityType::LearningItem,
-        item_id,
-        SyncOperation::Delete,
-        crate::sync::outbox::learning_item_revision(item.updated_at.as_deref()),
-        serde_json::to_vec(&delete_payload)
-            .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?,
-    )
-    .await?;
 
     let deleted = sqlx::query("DELETE FROM learning_items WHERE id = ?1")
         .bind(item_id)

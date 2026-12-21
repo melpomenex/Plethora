@@ -30,7 +30,7 @@ As a result, Audiobooks and Podcasts still default to Groq (or fail with missing
 - **Alternatives Considered**: Replacing `resolveTranscription` entirely with `TranscriptionRouter.selectProvider`. However, `resolveTranscription` performs platform-specific checks (e.g. Apple Speech, Android on-device) and returns rich failure structures (`missing-groq-key`, `model-not-installed`) consumed by UI dialogs. Augmenting `resolveTranscription` preserves those contracts.
 
 ### Decision 2: Model identifier normalization in Rust HF manager
-- **Rationale**: The frontend settings define `LOGICAL_STT_MODEL_KEYS.NEMOTRON = "nemotron-3.5-asr-0.6b"`, while HF registry entries use `hf:nemotron-asr:nvidia/nemotron-3.5-asr-0.6b@main` and catalog entries use `nvidia/nemotron-3.5-asr-0.6b`. Normalizing these variants in `resolve_installed_path`, `resolve_run_contract`, and `stt_route_for_model` enables all parts of the Rust backend (`auto_queue`, `podcast.rs`, `audiobook.rs`) to resolve the installed GGUF path and contract transparently.
+- **Rationale**: Frontend settings, the Hugging Face registry, and the catalog use different identifiers for the same model. Normalize them in the Rust model manager so the speech and transcription paths resolve the same installed GGUF artifact and runtime contract.
 - **Alternatives Considered**: Forcing every frontend component to convert logical keys to full HF tags before calling backend commands. This would be brittle and prone to regressions whenever new entry points invoke transcription.
 
 ### Decision 3: Standardize Rust podcast & audiobook runners on `engine.transcribe_route(...)`

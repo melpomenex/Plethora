@@ -22,6 +22,7 @@ export function splitInlineVisuals(text: string): InlineVisualPart[] {
       parts.push(part);
       continue;
     }
+    if (part.type === "spatial-demo") continue;
     if (visualCount >= MAX_LEGACY_INLINE_VISUALS) continue;
     visualCount++;
     if (part.type === "visual") {

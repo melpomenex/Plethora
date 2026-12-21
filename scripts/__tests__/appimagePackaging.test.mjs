@@ -32,7 +32,9 @@ test("AppImage packages a validated GStreamer plugin manifest and required asset
 });
 
 test("AppImage builder reports its local output without writing to /opt", () => {
-  assert.match(script, /AppImage path: \$ROOT_DIR\/\$EXPECTED_APPIMAGE/);
+  assert.match(script, /APPIMAGE_TARGET_DIR="\$\(cd "\$APPIMAGE_TARGET_DIR" && pwd -P\)"/);
+  assert.match(script, /APPIMAGE_DIR="\$APPIMAGE_TARGET_DIR\/\$APPIMAGE_CARGO_PROFILE\//);
+  assert.match(script, /AppImage path: \$EXPECTED_APPIMAGE/);
   assert.doesNotMatch(script, /\/opt\/plethora\/Plethora\.AppImage/);
 });
 

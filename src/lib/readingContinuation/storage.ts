@@ -406,7 +406,7 @@ async function transact(
   // Notifications contain no private source data. Delivery failure must never
   // convert a successful commit into an apparent failed write.
   try {
-    const channel = new BroadcastChannel("plethora-reading-v2");
+    const channel = new BroadcastChannel("plethora-reading-local");
     channel.postMessage("invalidate");
     channel.close();
   } catch {
@@ -437,7 +437,10 @@ export async function readerContext(db: IDBDatabase, document: string): Promise<
     account, row: await read<Current>(projections, [account.key, document]),
   })));
   const live = candidates.filter(({ row }) => Boolean(row && !row.deleted));
-  if (!live.length) return null;
+  if (!live.length) {
+    if (owners.some(({ epoch }) => epoch !== 1)) throw Error("Reading schedule is unavailable");
+    return null;
+  }
   if (live.length !== 1) throw Error("Conflicting reading generations");
   const { account, row } = live[0];
   const owner = account.key;

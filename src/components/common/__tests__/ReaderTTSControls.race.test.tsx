@@ -94,6 +94,29 @@ describe("ReaderTTSControls session races", () => {
     vi.restoreAllMocks();
   });
 
+  it("starts Kokoro on Play with the saved voice and recovers after a failed request", async () => {
+    generateSpeechMock.mockReset()
+      .mockRejectedValueOnce(new Error("Model unavailable"))
+      .mockResolvedValue({ audioUrl: "blob:michael", durationSec: 5 });
+    useSettingsStore.setState(({ settings }) => ({
+      settings: {
+        ...settings,
+        tts: { ...settings.tts, provider: "kokoro", defaultVoiceId: "kokoro-builtin-am_michael" },
+      },
+    }));
+    render(<ReaderTTSControls text={TEXT.repeat(10)} />);
+    const play = screen.getByRole("button", { name: /play/i });
+    expect(play).toBeEnabled();
+    expect(generateSpeechMock).not.toHaveBeenCalled();
+    fireEvent.click(play);
+    await waitFor(() => expect(generateSpeechMock).toHaveBeenCalledTimes(1));
+    expect(generateSpeechMock.mock.calls[0][1].voiceId).toBe("kokoro-builtin-am_michael");
+    expect(generateSpeechMock.mock.calls[0][1].text.length).toBeLessThanOrEqual(160);
+    await waitFor(() => expect(play).toBeEnabled());
+    fireEvent.click(play);
+    await waitFor(() => expect(played.some(a => a.url === "blob:michael" && a.played)).toBe(true));
+  });
+
   it("audio generated for an old location completing after a retarget never plays", async () => {
     // Fully controllable deferred queue; identify requests by their text.
     const pending: Array<{ text: string; resolve: (value: unknown) => void }> = [];

@@ -26,6 +26,13 @@ interface UseVimReadingOptions {
   isModalOpen?: boolean;
   epubRuntime?: EpubVimRuntime | null;
   pdfRuntime?: PdfVimRuntime | null;
+  /**
+   * Optional callback invoked on Escape before Vim handles it. When it returns
+   * `true` while Vim is inactive, the overlay dismissal consumes that Escape
+   * without activating Vim mode; when Vim is active, Vim still handles Escape
+   * normally so modal reading behavior is never interrupted.
+   */
+  onEscapeWithOverlay?: () => boolean;
 }
 
 export function useVimReading({
@@ -41,10 +48,13 @@ export function useVimReading({
   isModalOpen,
   epubRuntime,
   pdfRuntime,
+  onEscapeWithOverlay,
 }: UseVimReadingOptions) {
   const engineRef = useRef<VimCursorEngine | DocumentVimEngine | null>(null);
   const actionContextRef = useRef(actionContext);
   actionContextRef.current = actionContext;
+  const onEscapeWithOverlayRef = useRef(onEscapeWithOverlay);
+  onEscapeWithOverlayRef.current = onEscapeWithOverlay;
 
   const getScrollContainer = useCallback((): HTMLElement | null => {
     if (scrollContainerRef && "current" in scrollContainerRef) {
@@ -105,14 +115,25 @@ export function useVimReading({
   const makeKeyHandler = useCallback(() => {
     return (e: KeyboardEvent) => {
       const target = e.target as Element | null;
-      // A native dialog owns the keyboard, even when focus is briefly on the
-      // body. Do not activate or exit reader Vim mode on that dialog's Escape.
-      if (target?.closest?.('[role="menu"],dialog[open]') ||
+      // Scheduling controls and native dialogs own their keyboard interaction.
+      // Their Escape must not activate or exit reader Vim mode.
+      if (target?.closest?.('[data-reading-controls-dock],[role="menu"],dialog[open]') ||
           (e.key === "Escape" && document.querySelector("dialog[open]"))) return;
       const engine = engineRef.current;
       if (!engine) return;
 
       const mode = useVimModeStore.getState().mode;
+
+      // Dismiss transient reader overlays (like the floating Create Extract
+      // button) on Escape without interfering with Vim mode transitions.
+      if (e.key === "Escape") {
+        const dismissedOverlay = onEscapeWithOverlayRef.current?.() ?? false;
+        if (dismissedOverlay && mode === "inactive") {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return;
+        }
+      }
 
       // Activation: Escape when inactive and no modal open
       if (e.key === "Escape" && mode === "inactive" && canActivateDocumentVim(e, isModalOpen)) {

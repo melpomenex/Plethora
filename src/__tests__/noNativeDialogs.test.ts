@@ -50,7 +50,6 @@ const EXEMPT = [
  * once that file uses `useModal()`, and delete the list when it is empty.
  */
 const PENDING_MIGRATION = [
-  "src/components/auth/LoginModal.tsx",
   "src/components/common/ItemDetailsPopover.tsx",
   "src/components/learning/LearningCardsList.tsx",
   "src/components/media/ClipExtractor.tsx",

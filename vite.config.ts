@@ -9,7 +9,6 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { scanForForbiddenStoreArtifacts } from "./src/lib/storeProfileGuard";
 import { parseBuildProfile } from "./src/lib/buildProfile";
-import { assertStoreProfileApiUrl, resolvePlethoraApiUrl } from "./src/config/apiUrl";
 import { resolveViteBuildTargets, type RuntimeTargetEnv } from "./src/lib/runtimeTarget";
 import { writeFileSync } from "node:fs";
 
@@ -24,11 +23,6 @@ const host = rawHost === "localhost" ? "0.0.0.0" : (rawHost || "127.0.0.1");
 // read-only by src/lib/buildProfile.ts (Proposals B and D import from there).
 // @ts-expect-error process is a nodejs global
 const buildProfile = parseBuildProfile(process.env.PLETHORA_BUILD_PROFILE);
-const resolvedApi = resolvePlethoraApiUrl({
-  VITE_PLETHORA_API_URL: process.env.VITE_PLETHORA_API_URL,
-  VITE_API_URL: process.env.VITE_API_URL,
-});
-assertStoreProfileApiUrl(resolvedApi.url, buildProfile);
 const appVersion = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version as string;
 let gitSha = process.env.VITE_GIT_SHA?.trim();
 if (!gitSha) {
@@ -38,7 +32,7 @@ if (!gitSha) {
     gitSha = "unknown";
   }
 }
-const appBuildId = process.env.VITE_MARKETING_BUILD_ID?.trim() || `${appVersion}+${gitSha}`;
+const appBuildId = `${appVersion}+${gitSha}`;
 
 // https://vite.dev/config/
 export default defineConfig(async ({ mode }) => {
@@ -48,9 +42,6 @@ export default defineConfig(async ({ mode }) => {
   const distribution = resolveDistribution(process.env.PLETHORA_DISTRIBUTION, buildProfile, runtimeTarget,
     env.TAURI_ENV_PLATFORM || env.TAURI_PLATFORM || (buildProfile === "sideload" && !process.env.PLETHORA_DISTRIBUTION
       ? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : process.platform) : undefined));
-  if (buildProfile === "store" && process.env.VITE_PLETHORA_CLOUD_AVAILABLE === "true") {
-    throw new Error("Commercial services are not qualified for this distribution");
-  }
   const plugins = [
     react({ fastRefresh: !isTauriBuild }),
     tailwindcss(),
@@ -97,6 +88,15 @@ export default defineConfig(async ({ mode }) => {
           bundleDigest: hash.digest("hex"),
           builtAt: new Date().toISOString(),
         };
+        if (isPWA) {
+          const assets = Object.keys(bundle)
+            .filter((name) => /^assets\/.*\.(js|css|wasm|woff2?)$/.test(name))
+            .sort().map((name) => JSON.stringify("/" + name) + ",").join("\n");
+          const worker = readFileSync(path.resolve(__dirname, "public/sw.js"), "utf8")
+            .replace("/* built-assets */", () => assets)
+            .replace("plethora-v3", "plethora-" + metadata.bundleDigest);
+          writeFileSync(path.resolve(_options.dir || "dist", "sw.js"), worker);
+        }
         writeFileSync(
           path.resolve(__dirname, "dist/plethora-build-metadata.json"),
           `${JSON.stringify(metadata, null, 2)}\n`,
@@ -125,6 +125,8 @@ export default defineConfig(async ({ mode }) => {
   ];
 
   return {
+    // Only expose named, non-secret application switches to browser code.
+    envPrefix: [],
     plugins,
     // Bundle workers as ES modules. Every `new Worker(...)` in the app already
     // passes { type: "module" }, and the PDF.js bootstrap worker
@@ -139,7 +141,6 @@ export default defineConfig(async ({ mode }) => {
       alias: {
         ...(buildProfile === "store" ? {
           "./MCPServersSettings": path.resolve(__dirname, "src/components/settings/unavailableMcp.ts"),
-          "./devPurchaseProvider": path.resolve(__dirname, "src/lib/billing/unavailablePurchaseProvider.ts"),
         } : {}),
         "@": path.resolve(__dirname, "./src"),
       },
@@ -148,10 +149,20 @@ export default defineConfig(async ({ mode }) => {
 
     // Use relative asset paths so the production build works with
     // Tauri's custom protocol and when opening the file directly.
-    // Always use relative paths to avoid CORS issues with dynamic imports.
-    base: isProd ? "./" : "/",
+    // Web builds use root-relative chunks across nested routes.
+    base: isTauriBuild && isProd ? "./" : "/",
 
     define: {
+      ...Object.fromEntries([
+        "VITE_DEBUG_NETWORK",
+        "VITE_DEMO_CONTENT_URL",
+        "VITE_ENABLE_ANKI_LATEX_NORMALIZATION",
+        "VITE_PLETHORA_ANTIGRAVITY_CHAT_PREVIEW",
+        "VITE_PLETHORA_HAPTIC_DIAGNOSTICS",
+        "VITE_REVIEW_ALGORITHM_ARENA",
+        "VITE_SKIP_DEMO_IMPORT",
+      ].filter(key => process.env[key] !== undefined)
+        .map(key => [`import.meta.env.${key}`, JSON.stringify(process.env[key])])),
       __PWA_MODE__: JSON.stringify(isPWA),
       __PLETHORA_RUNTIME_TARGET__: JSON.stringify(runtimeTarget),
       __PLETHORA_DISTRIBUTION__: JSON.stringify(distribution),
@@ -185,27 +196,14 @@ export default defineConfig(async ({ mode }) => {
         // Keep the watcher set small; this repo contains large non-frontend trees.
         ignored: [
           "**/src-tauri/**",
-          "**/server/**",
           "**/whisper.cpp/**",
           "**/transcript-tester/**",
-          "**/api/**",
           "**/browser_extension/**",
           "**/docs/**",
           "**/dist/**",
           "**/demo/**",
-          "**/vps-service/**",
         ],
       },
-      // Proxy API requests in development
-      proxy: isPWA
-        ? {
-          "/api": {
-            target: "http://localhost:3000",
-            changeOrigin: true,
-            rewrite: (path) => path.replace(/^\/api/, ""),
-          },
-        }
-        : undefined,
     },
 
     // Performance: Code splitting optimization

@@ -23,6 +23,6 @@ describe("mobile Assistant additive contracts", () => {
     const start: DictationStart = { sessionId: "opaque", locale: "en-US", requireOnDevice: true, networkConsent: false };
     const apple: AppleComposerDictationStart = { ...start, purpose: "composer-dictation" };
     expect(apple.purpose).toBe("composer-dictation");
-    expect(DICTATION_LIMITS).toEqual({ initializationMs: 10_000, captureMs: 60_000, finalizationMs: 5_000 });
+    expect(DICTATION_LIMITS).toEqual({ initializationMs: 10_000, captureMs: 60_000, finalizationMs: 5_000, linuxFinalizationMs: 120_000 });
   });
 });

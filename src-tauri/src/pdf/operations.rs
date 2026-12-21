@@ -15,10 +15,19 @@ pub fn rotate_page_copy(source: &Path, destination: &Path, page_number: u32) -> 
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum PdfCopyPlan {
-    Rotate { page_number: u32 },
-    Pages { pages: Vec<u32>, crop_points: Option<f64> },
+    Rotate {
+        page_number: u32,
+    },
+    Pages {
+        pages: Vec<u32>,
+        crop_points: Option<f64>,
+    },
 }
 
 pub fn export_pdf_copy(source: &Path, destination: &Path, plan: PdfCopyPlan) -> Result<(), String> {
@@ -26,14 +35,31 @@ pub fn export_pdf_copy(source: &Path, destination: &Path, plan: PdfCopyPlan) -> 
     let pages = document.get_pages();
     let (expected_order, rotation) = match plan {
         PdfCopyPlan::Rotate { page_number } => {
-            let page_id = *pages.get(&page_number).ok_or("The selected PDF page does not exist.")?;
+            let page_id = *pages
+                .get(&page_number)
+                .ok_or("The selected PDF page does not exist.")?;
             let rotation = (inherited_rotation(&document, page_id)?.rem_euclid(360) + 90) % 360;
-            document.get_dictionary_mut(page_id)
-                .map_err(|_| "Could not update the selected PDF page.")?.set("Rotate", rotation);
-            (pages.into_values().collect::<Vec<_>>(), Some((page_id, rotation)))
+            document
+                .get_dictionary_mut(page_id)
+                .map_err(|_| "Could not update the selected PDF page.")?
+                .set("Rotate", rotation);
+            (
+                pages.into_values().collect::<Vec<_>>(),
+                Some((page_id, rotation)),
+            )
         }
-        PdfCopyPlan::Pages { pages: order, crop_points } => {
-            let ids = order.iter().map(|page| pages.get(page).copied().ok_or("The page list contains a page outside this PDF."))
+        PdfCopyPlan::Pages {
+            pages: order,
+            crop_points,
+        } => {
+            let ids = order
+                .iter()
+                .map(|page| {
+                    pages
+                        .get(page)
+                        .copied()
+                        .ok_or("The page list contains a page outside this PDF.")
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             rewrite_pages(&mut document, &ids, crop_points)?;
             (ids, None)
@@ -60,8 +86,7 @@ fn read_editable_pdf(source: &Path) -> Result<Document, String> {
     if bytes.len() as u64 > MAX_EDIT_BYTES {
         return Err("PDF copy export supports PDFs up to 128 MiB.".into());
     }
-    let document =
-        Document::load_mem(&bytes).map_err(|_| "Could not open the original PDF.")?;
+    let document = Document::load_mem(&bytes).map_err(|_| "Could not open the original PDF.")?;
     drop(bytes);
     if document.is_encrypted() {
         return Err("PDF copy export is unavailable for encrypted PDFs.".into());
@@ -92,14 +117,20 @@ fn write_verified_copy(
     destination: &Path,
     verify: impl FnOnce(&Document) -> Result<(), String>,
 ) -> Result<(), String> {
-    write_new_file(destination, |file| {
-        document.save_to(file).map_err(|_| "Could not write the PDF copy.")?;
-        drop(document);
-        Ok(())
-    }, |path| {
-        let verified = Document::load(path).map_err(|_| "Could not reopen the PDF copy.")?;
-        verify(&verified)
-    })
+    write_new_file(
+        destination,
+        |file| {
+            document
+                .save_to(file)
+                .map_err(|_| "Could not write the PDF copy.")?;
+            drop(document);
+            Ok(())
+        },
+        |path| {
+            let verified = Document::load(path).map_err(|_| "Could not reopen the PDF copy.")?;
+            verify(&verified)
+        },
+    )
 }
 
 fn write_new_file(
@@ -162,53 +193,83 @@ pub fn save_pdf_artifact(
         PdfArtifactFormat::Png if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") => {
             return Err("The exported image is not a PNG.".into());
         }
-        PdfArtifactFormat::Text | PdfArtifactFormat::Html if std::str::from_utf8(bytes).is_err() => {
+        PdfArtifactFormat::Text | PdfArtifactFormat::Html
+            if std::str::from_utf8(bytes).is_err() =>
+        {
             return Err("The exported text is not UTF-8.".into());
         }
         _ => None,
     };
-    write_new_file(destination, |file| {
-        file.write_all(bytes).map_err(|_| "Could not write the exported file.".into())
-    }, |path| {
-        if let Some(expected_pages) = expected_pages {
-            let output = Document::load(path).map_err(|_| "Could not reopen the filled PDF copy.")?;
-            if output.is_encrypted() || output.get_pages().len() != expected_pages {
-                return Err("The filled PDF copy could not be verified.".into());
+    write_new_file(
+        destination,
+        |file| {
+            file.write_all(bytes)
+                .map_err(|_| "Could not write the exported file.".into())
+        },
+        |path| {
+            if let Some(expected_pages) = expected_pages {
+                let output =
+                    Document::load(path).map_err(|_| "Could not reopen the filled PDF copy.")?;
+                if output.is_encrypted() || output.get_pages().len() != expected_pages {
+                    return Err("The filled PDF copy could not be verified.".into());
+                }
             }
-        }
-        Ok(())
-    })
+            Ok(())
+        },
+    )
 }
 
 fn inherited_rotation(document: &Document, node: ObjectId) -> Result<i64, &'static str> {
     match inherited(document, node, b"Rotate")? {
         None => Ok(0),
-        Some(value) => resolve_value(document, &value)?.as_i64().ok().filter(|value| value % 90 == 0)
+        Some(value) => resolve_value(document, &value)?
+            .as_i64()
+            .ok()
+            .filter(|value| value % 90 == 0)
             .ok_or("Invalid PDF page rotation."),
     }
 }
 
-fn resolve_value<'a>(document: &'a Document, value: &'a Object) -> Result<&'a Object, &'static str> {
-    value.as_reference().map_or(Ok(value), |id| document.get_object(id))
+fn resolve_value<'a>(
+    document: &'a Document,
+    value: &'a Object,
+) -> Result<&'a Object, &'static str> {
+    value
+        .as_reference()
+        .map_or(Ok(value), |id| document.get_object(id))
         .map_err(|_| "Invalid PDF object reference.")
 }
 
-fn inherited(document: &Document, mut node: ObjectId, key: &[u8]) -> Result<Option<Object>, &'static str> {
+fn inherited(
+    document: &Document,
+    mut node: ObjectId,
+    key: &[u8],
+) -> Result<Option<Object>, &'static str> {
     let mut visited = HashSet::new();
     while visited.insert(node) {
-        let dictionary = document.get_dictionary(node).map_err(|_| "Invalid PDF page tree.")?;
+        let dictionary = document
+            .get_dictionary(node)
+            .map_err(|_| "Invalid PDF page tree.")?;
         if let Ok(value) = dictionary.get(key) {
             return Ok(Some(value.clone()));
         }
         match dictionary.get(b"Parent") {
-            Ok(parent) => node = parent.as_reference().map_err(|_| "Invalid PDF page tree.")?,
+            Ok(parent) => {
+                node = parent
+                    .as_reference()
+                    .map_err(|_| "Invalid PDF page tree.")?
+            }
             Err(_) => return Ok(None),
         }
     }
     Err("Invalid PDF page tree.")
 }
 
-fn rewrite_pages(document: &mut Document, ids: &[ObjectId], crop_points: Option<f64>) -> Result<(), String> {
+fn rewrite_pages(
+    document: &mut Document,
+    ids: &[ObjectId],
+    crop_points: Option<f64>,
+) -> Result<(), String> {
     let unique = ids.iter().copied().collect::<HashSet<_>>();
     if ids.is_empty() || ids.len() != unique.len() {
         return Err("Choose one or more distinct physical pages.".into());
@@ -220,36 +281,62 @@ fn rewrite_pages(document: &mut Document, ids: &[ObjectId], crop_points: Option<
     }
 
     let catalog = document.catalog().map_err(|_| "Invalid PDF catalog.")?;
-    let pages_root = catalog.get(b"Pages").and_then(Object::as_reference)
+    let pages_root = catalog
+        .get(b"Pages")
+        .and_then(Object::as_reference)
         .map_err(|_| "Invalid PDF page tree root.")?;
-    if !same_order && [b"PageLabels".as_slice(), b"StructTreeRoot", b"Threads"].iter().any(|key| catalog.has(key)) {
+    if !same_order
+        && [b"PageLabels".as_slice(), b"StructTreeRoot", b"Threads"]
+            .iter()
+            .any(|key| catalog.has(key))
+    {
         return Err("Page selection and reordering are unavailable for PDFs with page labels, tags or article threads.".into());
     }
-    let rewritten = ids.iter().map(|page| {
-        let mut dictionary = document.get_dictionary(*page).map_err(|_| "Invalid PDF page.")?.clone();
-        if !same_order {
-            dictionary.set("Parent", pages_root);
-            for key in [b"MediaBox".as_slice(), b"CropBox", b"Resources", b"Rotate"] {
-                if let Some(value) = inherited(document, *page, key)? {
-                    dictionary.set(key.to_vec(), value);
+    let rewritten = ids
+        .iter()
+        .map(|page| {
+            let mut dictionary = document
+                .get_dictionary(*page)
+                .map_err(|_| "Invalid PDF page.")?
+                .clone();
+            if !same_order {
+                dictionary.set("Parent", pages_root);
+                for key in [b"MediaBox".as_slice(), b"CropBox", b"Resources", b"Rotate"] {
+                    if let Some(value) = inherited(document, *page, key)? {
+                        dictionary.set(key.to_vec(), value);
+                    }
                 }
             }
-        }
-        if let Some(points) = crop_points {
-            dictionary.set("CropBox", cropped_box(document, *page, points)?);
-        }
-        Ok::<Dictionary, String>(dictionary)
-    }).collect::<Result<Vec<_>, _>>()?;
+            if let Some(points) = crop_points {
+                dictionary.set("CropBox", cropped_box(document, *page, points)?);
+            }
+            Ok::<Dictionary, String>(dictionary)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
 
     for (id, page) in ids.iter().zip(rewritten) {
         document.objects.insert(*id, Object::Dictionary(page));
     }
     if !same_order {
-        let parent = document.get_dictionary_mut(pages_root).map_err(|_| "Invalid PDF page tree.")?;
-        parent.set("Kids", ids.iter().copied().map(Object::Reference).collect::<Vec<_>>());
+        let parent = document
+            .get_dictionary_mut(pages_root)
+            .map_err(|_| "Invalid PDF page tree.")?;
+        parent.set(
+            "Kids",
+            ids.iter()
+                .copied()
+                .map(Object::Reference)
+                .collect::<Vec<_>>(),
+        );
         parent.set("Count", ids.len() as i64);
-        let reachable = document.traverse_objects(|_| {}).into_iter().collect::<HashSet<_>>();
-        if original_order.into_iter().any(|id| !unique.contains(&id) && reachable.contains(&id)) {
+        let reachable = document
+            .traverse_objects(|_| {})
+            .into_iter()
+            .collect::<HashSet<_>>();
+        if original_order
+            .into_iter()
+            .any(|id| !unique.contains(&id) && reachable.contains(&id))
+        {
             return Err("This page selection leaves a link, outline or form pointing to an omitted page. Keep its destination page in the copy.".into());
         }
         document.objects.retain(|id, _| reachable.contains(id));
@@ -266,14 +353,22 @@ fn cropped_box(document: &Document, page: ObjectId, points: f64) -> Result<Vec<O
         .ok_or("This page has no valid page box.")?;
     let value = resolve_value(document, &value)?;
     let coordinates = value.as_array().map_err(|_| "Invalid PDF page box.")?;
-    let values = coordinates.iter().map(|coordinate| coordinate.as_float().map(f64::from))
-        .collect::<Result<Vec<_>, _>>().map_err(|_| "Invalid PDF page box.")?;
-    let [left, bottom, right, top] = values.as_slice() else { return Err("Invalid PDF page box.".into()); };
+    let values = coordinates
+        .iter()
+        .map(|coordinate| coordinate.as_float().map(f64::from))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| "Invalid PDF page box.")?;
+    let [left, bottom, right, top] = values.as_slice() else {
+        return Err("Invalid PDF page box.".into());
+    };
     let cropped = [left + points, bottom + points, right - points, top - points];
     if cropped[2] <= cropped[0] || cropped[3] <= cropped[1] {
         return Err("The crop margin is too large for at least one page.".into());
     }
-    Ok(cropped.into_iter().map(|value| Object::Real(value as f32)).collect())
+    Ok(cropped
+        .into_iter()
+        .map(|value| Object::Real(value as f32))
+        .collect())
 }
 
 #[cfg(test)]

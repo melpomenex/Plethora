@@ -254,17 +254,13 @@ mod tests {
             .fetch_one(repo.pool())
             .await
             .unwrap();
-        let outbox: i64 = sqlx::query_scalar("SELECT count(*) FROM sync_outbox")
-            .fetch_one(repo.pool())
-            .await
-            .unwrap();
         let baseline = json!({
             "revision": "7d87d811f6db8fcd98da148d22e7f10a46bd747d",
             "fixture_clock": now().to_rfc3339(),
             "origin": "Fresh in-memory SQLite, production migrations and repository",
             "document": document, "extract": extract, "cards": cards,
             "video_extracts": videos, "playlist": playlist, "playlist_settings": settings,
-            "counts": { "documents": 5, "extracts": 1, "cards": 4, "video_extracts": 2, "review_log": review_log, "sync_outbox": outbox }
+            "counts": { "documents": 5, "extracts": 1, "cards": 4, "video_extracts": 2, "review_log": review_log }
         });
         let output = std::env::var("ISSUE6_BASELINE_PATH").expect("explicit baseline path");
         std::fs::write(

@@ -24,7 +24,8 @@ const pdf = makePdf();
 const richImageCapture = new URLSearchParams(location.search).has('articleImages');
 const readerFixtureParams = new URLSearchParams(location.search);
 const readingOffersEnabled = readerFixtureParams.has('readingOffers');
-const readingFixtureEnabled = readerFixtureParams.get('reader') === 'html' && readerFixtureParams.has('readingStop');
+const readingFormat = readerFixtureParams.get('reader');
+const readingFixtureEnabled = (readingFormat === 'html' || readingFormat === 'epub') && readerFixtureParams.has('readingStop');
 const fixtureArticleText = '<p>A quorum can intersect across two majorities.</p>'.repeat(80);
 const capturedArticle = {
   source: 'browser_extension',
@@ -219,7 +220,7 @@ const pane = createTabPane([planTab.id], planTab.id);
 useTabsStore.setState({ tabs: [planTab], rootPane: pane, activeTabHistory: [planTab.id], navigationPaneId: pane.id });
 
 const fixtureReadingSession = readingFixtureEnabled
-  ? await (await import("./fixtures/reading-stop-session")).openReadingStopFixture()
+  ? await (await import("./fixtures/reading-stop-session")).openReadingStopFixture(readingFormat)
   : undefined;
 if (fixtureReadingSession) Object.assign(window, { readingStopFixture: fixtureReadingSession.summary });
 const fixtureReadingOffers = readingOffersEnabled

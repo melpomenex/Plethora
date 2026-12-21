@@ -206,7 +206,7 @@ export function LearningGoalsSection({
                   ) : (
                     <>
                       <Pause className="h-3 w-3" aria-hidden="true" />
-                      Pause
+                      Pause goal
                     </>
                   )}
                 </button>

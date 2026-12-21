@@ -59,7 +59,9 @@ pub fn compute_file_sha256(path: &Path) -> Result<(String, u64), ImportError> {
     let mut buf = [0u8; 64 * 1024];
     let mut total = 0u64;
     loop {
-        let n = file.read(&mut buf).map_err(|e| ImportError::Io(e.to_string()))?;
+        let n = file
+            .read(&mut buf)
+            .map_err(|e| ImportError::Io(e.to_string()))?;
         if n == 0 {
             break;
         }
@@ -123,7 +125,8 @@ pub async fn preview_wearable_import(
         });
     }
 
-    if detection.requires_csv_mapping && mapping_profile.is_none() && override_adapter_id.is_none() {
+    if detection.requires_csv_mapping && mapping_profile.is_none() && override_adapter_id.is_none()
+    {
         return Ok(ImportPreview {
             file_path: path.to_string_lossy().into_owned(),
             file_name: inspection.file_name,
@@ -160,7 +163,14 @@ pub async fn preview_wearable_import(
             .iter()
             .find(|a| a.descriptor().adapter_id == *aid)
             .ok_or_else(|| ImportError::UnsupportedFormat(format!("Unknown adapter: {aid}")))?;
-        adapter.parse_file(path, &archive_limits, &streaming_limits, cancel, None, "preview")?
+        adapter.parse_file(
+            path,
+            &archive_limits,
+            &streaming_limits,
+            cancel,
+            None,
+            "preview",
+        )?
     } else {
         return Ok(ImportPreview {
             file_path: path.to_string_lossy().into_owned(),
@@ -253,7 +263,8 @@ pub async fn preview_wearable_import(
     }
 
     warnings.extend(parsed.batch.warnings.clone());
-    if sleep_sessions_count == 0 && (physio_observations_count > 0 || recovery_observations_count > 0)
+    if sleep_sessions_count == 0
+        && (physio_observations_count > 0 || recovery_observations_count > 0)
     {
         warnings.push(
             "No usable sleep sessions were found in this file; only physiological/recovery observations are available.".to_string(),
@@ -417,19 +428,34 @@ pub async fn commit_wearable_import(
         .batch
         .sleep_sessions
         .iter()
-        .map(|s| (s.provider_id.as_str().to_string(), s.external_record_id.clone()))
+        .map(|s| {
+            (
+                s.provider_id.as_str().to_string(),
+                s.external_record_id.clone(),
+            )
+        })
         .collect();
     let physio_keys: Vec<(String, String)> = parsed
         .batch
         .physio_observations
         .iter()
-        .map(|p| (p.provider_id.as_str().to_string(), p.external_record_id.clone()))
+        .map(|p| {
+            (
+                p.provider_id.as_str().to_string(),
+                p.external_record_id.clone(),
+            )
+        })
         .collect();
     let recovery_keys: Vec<(String, String)> = parsed
         .batch
         .recovery_observations
         .iter()
-        .map(|r| (r.provider_id.as_str().to_string(), r.external_record_id.clone()))
+        .map(|r| {
+            (
+                r.provider_id.as_str().to_string(),
+                r.external_record_id.clone(),
+            )
+        })
         .collect();
 
     let mut tx = vault
@@ -610,8 +636,7 @@ pub async fn list_import_batches(
         let warnings: Vec<String> = serde_json::from_str(&warnings_str).unwrap_or_default();
         out.push(ImportBatchSummary {
             id: r.get("id"),
-            provider_id: HealthProviderId::from_str(&p_str)
-                .unwrap_or(HealthProviderId::FileImport),
+            provider_id: HealthProviderId::from_str(&p_str).unwrap_or(HealthProviderId::FileImport),
             acquisition_method: match acq_str.as_str() {
                 "native_mobile" => AcquisitionMethod::NativeMobile,
                 "cloud_oauth" => AcquisitionMethod::CloudOauth,
@@ -741,7 +766,8 @@ pub async fn save_csv_mapping_profile(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| format!("csvprof_{}", uuid::Uuid::new_v4()));
     profile.id = Some(id.clone());
-    let json = serde_json::to_string(&profile).map_err(|e| ImportError::InvalidInput(e.to_string()))?;
+    let json =
+        serde_json::to_string(&profile).map_err(|e| ImportError::InvalidInput(e.to_string()))?;
 
     sqlx::query(
         "INSERT INTO health_csv_mapping_profiles (id, name, provider_id, profile_json, created_at_ms, updated_at_ms)
@@ -780,10 +806,7 @@ pub async fn list_csv_mapping_profiles(
         .collect())
 }
 
-pub async fn delete_csv_mapping_profile(
-    vault: &HealthVault,
-    id: &str,
-) -> Result<(), ImportError> {
+pub async fn delete_csv_mapping_profile(vault: &HealthVault, id: &str) -> Result<(), ImportError> {
     sqlx::query("DELETE FROM health_csv_mapping_profiles WHERE id = ?1")
         .bind(id)
         .execute(&vault.pool)

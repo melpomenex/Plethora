@@ -1,3 +1,5 @@
+import "./mockAssistantConsent";
+
 import { AIError } from "../../../lib/ai/errors";
 import { askLibrary } from "../../../lib/ai/tasks/definitions/libraryTask";
 vi.mock("../../../lib/ai/tasks/definitions/libraryTask", () => ({ askLibrary: vi.fn() }));

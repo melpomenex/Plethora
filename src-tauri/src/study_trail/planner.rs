@@ -5,7 +5,12 @@ use crate::models::study_trail::{
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 
-fn stable_trail_item_id(version_id: &str, node_id: &str, objective_index: i64, segment_id: Option<&str>) -> String {
+fn stable_trail_item_id(
+    version_id: &str,
+    node_id: &str,
+    objective_index: i64,
+    segment_id: Option<&str>,
+) -> String {
     let mut hasher = Sha256::new();
     hasher.update(version_id.as_bytes());
     hasher.update(b"|");
@@ -75,7 +80,11 @@ pub fn topological_concept_order(
     // Fallback for any cycle: append remaining nodes deterministically
     if ordered.len() < included.len() {
         let seen: HashSet<&str> = ordered.iter().map(String::as_str).collect();
-        let mut rest: Vec<&str> = included.keys().copied().filter(|id| !seen.contains(id)).collect();
+        let mut rest: Vec<&str> = included
+            .keys()
+            .copied()
+            .filter(|id| !seen.contains(id))
+            .collect();
         sort_ready(&mut rest);
         ordered.extend(rest.into_iter().map(str::to_string));
     }
@@ -161,10 +170,11 @@ pub fn plan_study_trail(
                 .get(&(node_id.as_str(), b as i64))
                 .and_then(|l| segment_map.get(l.segment_id.as_str()));
             match (sa, sb) {
-                (Some(la), Some(lb)) => la
-                    .document_id
-                    .cmp(&lb.document_id)
-                    .then_with(|| la.start_offset.unwrap_or(0).cmp(&lb.start_offset.unwrap_or(0))),
+                (Some(la), Some(lb)) => la.document_id.cmp(&lb.document_id).then_with(|| {
+                    la.start_offset
+                        .unwrap_or(0)
+                        .cmp(&lb.start_offset.unwrap_or(0))
+                }),
                 (Some(_), None) => std::cmp::Ordering::Less,
                 (None, Some(_)) => std::cmp::Ordering::Greater,
                 (None, None) => a.cmp(&b),
@@ -175,7 +185,9 @@ pub fn plan_study_trail(
             let obj_i64 = obj_idx as i64;
             let prev_item = existing_by_key.get(&(node_id.as_str(), obj_i64));
             let link = primary_links.get(&(node_id.as_str(), obj_i64)).copied();
-            let seg = link.and_then(|l| segment_map.get(l.segment_id.as_str())).copied();
+            let seg = link
+                .and_then(|l| segment_map.get(l.segment_id.as_str()))
+                .copied();
 
             // Deduplicate shared segments: if already scheduled, skip duplicate reading
             // unless user manually overrode it.
@@ -192,7 +204,9 @@ pub fn plan_study_trail(
             let session_group_id = if let Some(s) = seg {
                 let same_doc = last_doc_id.as_deref() == Some(s.document_id.as_str());
                 let adjacent = match (last_end_offset, s.start_offset) {
-                    (Some(prev_end), Some(curr_start)) => curr_start >= prev_end && (curr_start - prev_end) < 2500,
+                    (Some(prev_end), Some(curr_start)) => {
+                        curr_start >= prev_end && (curr_start - prev_end) < 2500
+                    }
                     _ => false,
                 };
                 if !same_doc || !adjacent {
@@ -222,9 +236,9 @@ pub fn plan_study_trail(
                 .unwrap_or(order_counter);
 
             planned.push(StudyTrailItem {
-                id: prev_item
-                    .map(|p| p.id.clone())
-                    .unwrap_or_else(|| stable_trail_item_id(version_id, node_id, obj_i64, seg_id_opt.as_deref())),
+                id: prev_item.map(|p| p.id.clone()).unwrap_or_else(|| {
+                    stable_trail_item_id(version_id, node_id, obj_i64, seg_id_opt.as_deref())
+                }),
                 plan_id: plan_id.to_string(),
                 version_id: version_id.to_string(),
                 node_id: node_id.clone(),
@@ -232,7 +246,9 @@ pub fn plan_study_trail(
                 segment_id: seg_id_opt,
                 trail_order,
                 session_group_id,
-                status: prev_item.map(|p| p.status).unwrap_or(StudyTrailItemStatus::Pending),
+                status: prev_item
+                    .map(|p| p.status)
+                    .unwrap_or(StudyTrailItemStatus::Pending),
                 reading_progress: prev_item.map(|p| p.reading_progress).unwrap_or(0.0),
                 last_locator: prev_item.and_then(|p| p.last_locator.clone()),
                 is_required: link.map(|l| l.is_required).unwrap_or(true),

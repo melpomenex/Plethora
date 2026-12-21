@@ -100,26 +100,6 @@ export interface VideoTranscript {
   segments: VideoTranscriptSegment[];
 }
 
-const API_BASE_URL = import.meta.env.DEV ? (import.meta.env.VITE_API_URL || 'http://localhost:3000') : '';
-
-async function fetchAPI(endpoint: string, options?: RequestInit): Promise<Response> {
-  if (import.meta.env.PROD && isTauri()) throw new Error("Video data requires native storage");
-  const token = import.meta.env.DEV ? localStorage.getItem('auth_token') : null;
-  const headers: HeadersInit = {
-    'Content-Type': 'application/json',
-    ...options?.headers,
-  };
-
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-
-  return fetch(`${API_BASE_URL}${endpoint}`, {
-    ...options,
-    headers,
-  });
-}
-
 /**
  * Get all video extracts for a document
  */
@@ -229,12 +209,8 @@ export async function getVideoChapters(documentId: string): Promise<VideoChapter
     return await invokeCommand<VideoChapter[]>("get_video_chapters", { documentId });
   }
 
-  const response = await fetchAPI(`/api/video-extracts/document/${documentId}/chapters`);
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.error || 'Failed to get video chapters');
-  }
-  return await response.json();
+  const { getSyncState } = await import("../lib/database");
+  return (await getSyncState(`chapters:${documentId}`) as VideoChapter[] | undefined) ?? [];
 }
 
 /**
@@ -257,15 +233,10 @@ export async function setVideoChapters(
     return;
   }
 
-  const response = await fetchAPI(`/api/video-extracts/document/${documentId}/chapters`, {
-    method: 'PUT',
-    body: JSON.stringify({ chapters }),
-  });
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.error || 'Failed to set video chapters');
-  }
+  const { setSyncState } = await import("../lib/database");
+  await setSyncState(`chapters:${documentId}`, chapters.map((chapter, order) => ({
+    ...chapter, id: crypto.randomUUID(), document_id: documentId, order,
+  })));
 }
 
 /**
@@ -276,13 +247,8 @@ export async function getVideoTranscript(documentId: string): Promise<VideoTrans
     return await invokeCommand<VideoTranscript | null>("get_video_transcript", { documentId });
   }
 
-  const response = await fetchAPI(`/api/video-extracts/document/${documentId}/transcript`);
-  if (!response.ok) {
-    if (response.status === 404) return null;
-    const error = await response.json();
-    throw new Error(error.error || 'Failed to get video transcript');
-  }
-  return await response.json();
+  const { getSyncState } = await import("../lib/database");
+  return (await getSyncState(`transcript:${documentId}`) as VideoTranscript | undefined) ?? null;
 }
 
 /**
@@ -302,15 +268,8 @@ export async function setVideoTranscript(
     return;
   }
 
-  const response = await fetchAPI(`/api/video-extracts/document/${documentId}/transcript`, {
-    method: 'PUT',
-    body: JSON.stringify({ transcript, segments }),
-  });
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.error || 'Failed to set video transcript');
-  }
+  const { setSyncState } = await import("../lib/database");
+  await setSyncState(`transcript:${documentId}`, { document_id: documentId, transcript, segments });
 }
 
 /**

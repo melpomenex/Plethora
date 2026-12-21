@@ -126,7 +126,7 @@ export function useDialogFocus(open: boolean, onClose: () => void, initialFocusR
       }
     });
     const handleKey = (event: KeyboardEvent) => {
-      if (options?.priority !== undefined && highestOverlayPriority() > options.priority) return;
+      if (highestOverlayPriority() > (options?.priority ?? 100)) return;
       if (event.key === "Escape") {
         closeRef.current();
         return;

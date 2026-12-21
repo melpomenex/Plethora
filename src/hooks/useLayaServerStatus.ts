@@ -5,6 +5,7 @@ import {
   startLayaServer,
   stopLayaServer,
   type LayaServerStatus,
+  type LayaServerVariant,
 } from "../api/layaRuntime";
 import { LAYA_PROVIDER_ID } from "../lib/daqe/decisionModelOptions";
 import { isNativeMobile, isTauri } from "../lib/tauri";
@@ -28,7 +29,7 @@ export interface UseLayaServerStatusResult {
  * Refreshes Smart Feeds capabilities whenever the server transitions state so
  * RSS View and SmartFeedDialog immediately reflect the live local endpoint.
  */
-export function useLayaServerStatus(enabled = true): UseLayaServerStatusResult {
+export function useLayaServerStatus(enabled = true, variant?: LayaServerVariant): UseLayaServerStatusResult {
   const supported = isTauri() && !isNativeMobile();
   const [status, setStatus] = React.useState<LayaServerStatus | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -37,13 +38,13 @@ export function useLayaServerStatus(enabled = true): UseLayaServerStatusResult {
   const refresh = React.useCallback(async () => {
     if (!supported) return null;
     try {
-      const next = await getLayaServerStatus();
+      const next = await getLayaServerStatus(variant);
       setStatus(next);
       return next;
     } catch {
       return null;
     }
-  }, [supported]);
+  }, [supported, variant]);
 
   React.useEffect(() => {
     if (!supported || !enabled) return;
@@ -51,9 +52,9 @@ export function useLayaServerStatus(enabled = true): UseLayaServerStatusResult {
     let unlisten: (() => void) | undefined;
 
     void listen<LayaServerStatus>("laya://server-status", (event) => {
-      if (!mounted) return;
+      if (!mounted || (event.payload.variant ?? "classic") !== (variant ?? "classic")) return;
       setStatus(event.payload);
-      if (event.payload.phase === "running" || event.payload.phase === "stopped") {
+      if ((variant ?? "classic") === "classic" && (event.payload.phase === "running" || event.payload.phase === "stopped")) {
         void useSmartFeedsStore.getState().loadCapabilities();
       }
     })
@@ -63,7 +64,7 @@ export function useLayaServerStatus(enabled = true): UseLayaServerStatusResult {
       })
       .catch(() => {});
 
-    void getLayaServerStatus()
+    void getLayaServerStatus(variant)
       .then((next) => {
         if (mounted) setStatus(next);
       })
@@ -73,7 +74,7 @@ export function useLayaServerStatus(enabled = true): UseLayaServerStatusResult {
       mounted = false;
       unlisten?.();
     };
-  }, [supported, enabled]);
+  }, [supported, enabled, variant]);
 
   const start = React.useCallback(
     async (options?: { selectProvider?: boolean }) => {
@@ -81,9 +82,9 @@ export function useLayaServerStatus(enabled = true): UseLayaServerStatusResult {
       setBusy(true);
       setError(null);
       try {
-        const next = await startLayaServer();
+        const next = await startLayaServer(variant);
         setStatus(next);
-        if (options?.selectProvider !== false) {
+        if ((variant ?? "classic") === "classic" && options?.selectProvider !== false) {
           const store = useSettingsStore.getState();
           const currentModel = store.settings.daqe?.decisionEngine?.model ?? "";
           store.updateSettingsCategory("daqe", {
@@ -94,7 +95,9 @@ export function useLayaServerStatus(enabled = true): UseLayaServerStatusResult {
             },
           });
         }
-        await useSmartFeedsStore.getState().loadCapabilities();
+        if ((variant ?? "classic") === "classic") {
+          await useSmartFeedsStore.getState().loadCapabilities();
+        }
         return next;
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
@@ -103,7 +106,7 @@ export function useLayaServerStatus(enabled = true): UseLayaServerStatusResult {
         setBusy(false);
       }
     },
-    [supported],
+    [supported, variant],
   );
 
   const stop = React.useCallback(async () => {
@@ -111,9 +114,9 @@ export function useLayaServerStatus(enabled = true): UseLayaServerStatusResult {
     setBusy(true);
     setError(null);
     try {
-      const next = await stopLayaServer();
+      const next = await stopLayaServer(variant);
       setStatus(next);
-      await useSmartFeedsStore.getState().loadCapabilities();
+      if ((variant ?? "classic") === "classic") await useSmartFeedsStore.getState().loadCapabilities();
       return next;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -121,7 +124,7 @@ export function useLayaServerStatus(enabled = true): UseLayaServerStatusResult {
     } finally {
       setBusy(false);
     }
-  }, [supported]);
+  }, [supported, variant]);
 
   const starting =
     busy ||

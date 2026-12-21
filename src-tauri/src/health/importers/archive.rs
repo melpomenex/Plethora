@@ -38,8 +38,9 @@ impl SafeZipArchive {
     pub fn open(path: &Path, limits: ArchiveSecurityLimits) -> Result<Self, ImportError> {
         let file = File::open(path).map_err(|e| ImportError::Io(e.to_string()))?;
         let reader = BufReader::with_capacity(64 * 1024, file);
-        let mut archive = ZipArchive::new(reader)
-            .map_err(|e| ImportError::InvalidInput(format!("Malformed or unreadable ZIP archive: {e}")))?;
+        let mut archive = ZipArchive::new(reader).map_err(|e| {
+            ImportError::InvalidInput(format!("Malformed or unreadable ZIP archive: {e}"))
+        })?;
 
         if archive.len() > limits.max_entries {
             return Err(ImportError::SecurityViolation(format!(
@@ -144,7 +145,9 @@ impl SafeZipArchive {
             .ok_or_else(|| ImportError::InvalidInput("Invalid archive entry index".into()))?
             .clone();
         if info.is_dir {
-            return Err(ImportError::InvalidInput("Cannot read directory entry".into()));
+            return Err(ImportError::InvalidInput(
+                "Cannot read directory entry".into(),
+            ));
         }
 
         let remaining_total = self
@@ -153,10 +156,12 @@ impl SafeZipArchive {
             .saturating_sub(self.cumulative_bytes_read);
         let max_for_entry = self.limits.max_single_entry_bytes.min(remaining_total);
 
-        let entry = self
-            .archive
-            .by_index(index)
-            .map_err(|e| ImportError::InvalidInput(format!("Failed opening ZIP entry '{}': {e}", info.normalized_path)))?;
+        let entry = self.archive.by_index(index).map_err(|e| {
+            ImportError::InvalidInput(format!(
+                "Failed opening ZIP entry '{}': {e}",
+                info.normalized_path
+            ))
+        })?;
 
         let mut bounded = BoundedEntryReader {
             inner: entry,
@@ -172,7 +177,9 @@ impl SafeZipArchive {
         self.cumulative_bytes_read = self
             .cumulative_bytes_read
             .checked_add(bounded.bytes_read)
-            .ok_or_else(|| ImportError::SecurityViolation("Archive byte counter overflow".into()))?;
+            .ok_or_else(|| {
+                ImportError::SecurityViolation("Archive byte counter overflow".into())
+            })?;
         Ok(result)
     }
 
@@ -256,10 +263,7 @@ impl<'a, R: Read> Read for BoundedEntryReader<'a, R> {
     }
 }
 
-pub fn validate_and_normalize_entry_path(
-    raw: &str,
-    max_len: usize,
-) -> Result<String, ImportError> {
+pub fn validate_and_normalize_entry_path(raw: &str, max_len: usize) -> Result<String, ImportError> {
     if raw.is_empty() || raw.len() > max_len {
         return Err(ImportError::SecurityViolation(
             "Archive entry path is empty or exceeds maximum length".into(),

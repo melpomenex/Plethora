@@ -34,3 +34,16 @@ it("leaves the reader open after tab changes or a failed eligibility lookup", as
   const readFailure = async () => { throw Error("Paused"); };
   expect(await nextEligibleReadingSlot(slots, 0, readFailure, () => 0, () => true)).toBeNull();
 });
+
+it("uses the real document ID for promoted podcast slots and skips its duplicate wrapper", async () => {
+  const slots = [
+    { type: "podcast", podcastEpisode: { id: "episode" } },
+    { type: "document", documentId: "promoted-source" },
+    { type: "document", documentId: "next-source" },
+  ];
+  const read = vi.fn(async () => row());
+  expect(await nextEligibleReadingSlot(slots, 0, read, () => 0, () => true, {
+    episode: "promoted-source",
+  })).toBe(2);
+  expect(read).toHaveBeenCalledExactlyOnceWith("next-source");
+});

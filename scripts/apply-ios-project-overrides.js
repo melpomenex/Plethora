@@ -458,6 +458,58 @@ export function syncIcons(appleDir, iconsSourceDir, changes) {
   return synced;
 }
 
+/* ── Native bridge target membership ───────────────────────────────────── */
+
+export function updateBatteryBridgePbx(pbx) {
+  const bridge = "PlethoraBatteryBridge.swift";
+  const bridgeInSources = bridge + " in Sources";
+  const fileRefId = "7EADB24952D14B68803E1530";
+  const buildFileId = "7EADB24952D14B68803E1531";
+
+  // Select the app source phase, not the share extension source phase.
+  const sourceLists = [...pbx.matchAll(/^\t{3}files = \(\n((?:\t{4}[^\n]*\n)*)^\t{3}\);/gm)]
+    .filter((match) => match[1].includes("main.mm in Sources"));
+  const sourceGroups = [...pbx.matchAll(/^\t{3}children = \(\n((?:\t{4}[^\n]*\n)*)^\t{3}\);\n\t{3}path = Sources;/gm)];
+  if (sourceLists.length !== 1 || sourceGroups.length !== 1) {
+    throw new Error("Could not uniquely identify the iOS app Sources phase and group");
+  }
+  const phase = sourceLists[0][0];
+  const group = sourceGroups[0][0];
+  if (phase.includes(bridgeInSources) && group.includes(bridge)) return pbx;
+  if (pbx.includes(bridge) || pbx.includes(fileRefId) || pbx.includes(buildFileId)) {
+    throw new Error("The iOS battery bridge has partial target membership; regenerate the Xcode project before applying overrides");
+  }
+
+  function insertAfter(marker, line) {
+    if (pbx.split(marker).length !== 2) {
+      throw new Error("Could not uniquely identify " + marker + " in the iOS Xcode project");
+    }
+    pbx = pbx.replace(marker, marker + "\n" + line);
+  }
+
+  insertAfter(
+    "/* Begin PBXBuildFile section */",
+    "\t\t" + buildFileId + " /* " + bridgeInSources + " */ = {isa = PBXBuildFile; fileRef = " +
+      fileRefId + " /* " + bridge + " */; };"
+  );
+  insertAfter(
+    "/* Begin PBXFileReference section */",
+    "\t\t" + fileRefId + " /* " + bridge + " */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = " +
+      bridge + "; sourceTree = \"<group>\"; };"
+  );
+  pbx = pbx.replace(group, group.replace("children = (\n", "children = (\n\t\t\t\t" + fileRefId + " /* " + bridge + " */,\n"));
+  return pbx.replace(phase, phase.replace("files = (\n", "files = (\n\t\t\t\t" + buildFileId + " /* " + bridgeInSources + " */,\n"));
+}
+
+export function applyIosBatteryBridgeTarget(appleDir, changes = []) {
+  const pbx = join(appleDir, "plethora-tauri.xcodeproj", "project.pbxproj");
+  if (!existsSync(pbx)) return false; // Project YAML fixture or not generated yet.
+  if (!existsSync(join(appleDir, "Sources", "PlethoraBatteryBridge.swift"))) {
+    throw new Error("Missing Sources/PlethoraBatteryBridge.swift for the iOS app target");
+  }
+  return writeTextIfChanged(pbx, updateBatteryBridgePbx(readText(pbx)), changes, "iOS app: linked Swift battery bridge");
+}
+
 /* ── Orchestration ───────────────────────────────────────────────────────── */
 
 export function applyIosProjectOverrides({
@@ -552,6 +604,7 @@ export function applyIosProjectOverrides({
     );
   }
 
+  applyIosBatteryBridgeTarget(appleDir, changes);
   return { changes };
 }
 

@@ -351,6 +351,134 @@ pub struct SupertonicConfigStrings {
     pub provider: CString,
 }
 
+/// Owned C strings for a Kokoro config. Must outlive the `SherpaOnnxOfflineTts*`
+/// handle created from them.
+pub struct KokoroConfigStrings {
+    pub model: CString,
+    pub voices: CString,
+    pub tokens: CString,
+    pub data_dir: CString,
+    pub dict_dir: CString,
+    pub lexicon: CString,
+    pub lang: CString,
+    pub provider: CString,
+}
+
+/// Keeps the active family's owned C strings alive alongside the engine handle.
+pub enum ConfigStrings {
+    Supertonic(SupertonicConfigStrings),
+    Kokoro(KokoroConfigStrings),
+}
+
+/// Build the absolute-path Kokoro config from an install dir + contract.
+///
+/// Automatically picks up optional `espeak-ng-data`, `dict/`, and
+/// `lexicon-us-en.txt` / `lexicon-zh.txt` shipped inside the official
+/// `kokoro-int8-multi-lang-v1_0` and `kokoro-multi-lang-v1_0` exports when
+/// present on disk.
+pub fn build_kokoro_config(
+    model_dir: &Path,
+    contract_files: &crate::models::hf::adapters::RunContract,
+) -> Result<(KokoroConfigStrings, SherpaOnnxOfflineTtsConfig), String> {
+    use crate::models::hf::adapters::{RunContract, SherpaTtsFamily};
+    let RunContract::SherpaTts {
+        model_file,
+        tokens_file,
+        voices_file,
+        data_dir,
+        ..
+    } = contract_files
+    else {
+        return Err("not a Kokoro sherpa TTS contract".to_string());
+    };
+    if contract_files.effective_tts_family() != Some(SherpaTtsFamily::Kokoro) {
+        return Err("not a Kokoro sherpa TTS contract".to_string());
+    }
+    contract_files
+        .validate()
+        .map_err(|e| format!("invalid run contract: {e}"))?;
+
+    let resolve_file = |rel: &Option<String>, label: &str| -> Result<CString, String> {
+        let rel = rel
+            .as_deref()
+            .ok_or_else(|| format!("missing Kokoro {label} file"))?;
+        let abs = model_dir.join(rel);
+        if !abs.is_file() {
+            return Err(format!("model file missing: {}", abs.display()));
+        }
+        CString::new(abs.to_string_lossy().as_ref()).map_err(|e| e.to_string())
+    };
+
+    let data_dir_path = data_dir
+        .as_deref()
+        .filter(|d| !d.is_empty())
+        .map(|d| model_dir.join(d))
+        .filter(|p| p.is_dir())
+        .or_else(|| {
+            let fallback = model_dir.join("espeak-ng-data");
+            fallback.is_dir().then_some(fallback)
+        });
+    let data_dir_c = match data_dir_path {
+        Some(p) => CString::new(p.to_string_lossy().as_ref()).map_err(|e| e.to_string())?,
+        None => CString::new("").unwrap(),
+    };
+
+    let dict_dir_path = model_dir.join("dict");
+    let dict_dir_c = if dict_dir_path.is_dir() {
+        CString::new(dict_dir_path.to_string_lossy().as_ref()).map_err(|e| e.to_string())?
+    } else {
+        CString::new("").unwrap()
+    };
+
+    let lexicons: Vec<String> = ["lexicon-us-en.txt", "lexicon-zh.txt"]
+        .iter()
+        .map(|name| model_dir.join(name))
+        .filter(|p| p.is_file())
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    let lexicon_c = CString::new(lexicons.join(",")).map_err(|e| e.to_string())?;
+
+    let strings = KokoroConfigStrings {
+        model: resolve_file(&Some(model_file.clone()), "model")?,
+        voices: resolve_file(voices_file, "voices")?,
+        tokens: resolve_file(tokens_file, "tokens")?,
+        data_dir: data_dir_c,
+        dict_dir: dict_dir_c,
+        lexicon: lexicon_c,
+        lang: CString::new("").unwrap(),
+        provider: CString::new("cpu").unwrap(),
+    };
+
+    let config = SherpaOnnxOfflineTtsConfig {
+        model: SherpaOnnxOfflineTtsModelConfig {
+            vits: unsafe { std::mem::zeroed() },
+            num_threads: 2,
+            debug: 0,
+            provider: strings.provider.as_ptr(),
+            matcha: unsafe { std::mem::zeroed() },
+            kokoro: SherpaOnnxOfflineTtsKokoroModelConfig {
+                model: strings.model.as_ptr(),
+                voices: strings.voices.as_ptr(),
+                tokens: strings.tokens.as_ptr(),
+                data_dir: strings.data_dir.as_ptr(),
+                length_scale: 1.0,
+                dict_dir: strings.dict_dir.as_ptr(),
+                lexicon: strings.lexicon.as_ptr(),
+                lang: strings.lang.as_ptr(),
+            },
+            kitten: unsafe { std::mem::zeroed() },
+            zipvoice: unsafe { std::mem::zeroed() },
+            pocket: unsafe { std::mem::zeroed() },
+            supertonic: unsafe { std::mem::zeroed() },
+        },
+        rule_fsts: EMPTY_C.as_ptr(),
+        max_num_sentences: 1,
+        rule_fars: EMPTY_C.as_ptr(),
+        silence_scale: 0.0,
+    };
+    Ok((strings, config))
+}
+
 /// Build the absolute-path Supertonic config from an install dir + contract.
 ///
 /// Rejects contracts that are not a valid Supertonic pipeline *before* any
@@ -526,5 +654,41 @@ mod tests {
         assert!(dirs
             .iter()
             .any(|d| d.ends_with("bin") && d.starts_with(env!("CARGO_MANIFEST_DIR"))));
+    }
+
+    #[test]
+    fn kokoro_config_builds_with_optional_dict_and_lexicons() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("model.int8.onnx"), vec![0x42; 16]).unwrap();
+        std::fs::write(dir.path().join("tokens.txt"), "a 1\n").unwrap();
+        std::fs::write(dir.path().join("voices.bin"), vec![0x00; 16]).unwrap();
+        std::fs::create_dir_all(dir.path().join("espeak-ng-data")).unwrap();
+        std::fs::create_dir_all(dir.path().join("dict")).unwrap();
+        std::fs::write(dir.path().join("lexicon-us-en.txt"), "hello h\n").unwrap();
+        std::fs::write(dir.path().join("lexicon-zh.txt"), "ni n\n").unwrap();
+
+        let contract = RunContract::SherpaTts {
+            family: Some(crate::models::hf::adapters::SherpaTtsFamily::Kokoro),
+            model_file: "model.int8.onnx".to_string(),
+            tokens_file: Some("tokens.txt".to_string()),
+            voices_file: Some("voices.bin".to_string()),
+            text_encoder_file: None,
+            vector_estimator_file: None,
+            vocoder_file: None,
+            tts_json_file: None,
+            unicode_indexer_file: None,
+            voice_bin_file: None,
+            data_dir: Some("espeak-ng-data".to_string()),
+        };
+
+        let (strings, _cfg) = build_kokoro_config(dir.path(), &contract).expect("kokoro builds");
+        assert!(strings.model.to_str().unwrap().ends_with("model.int8.onnx"));
+        assert!(strings.voices.to_str().unwrap().ends_with("voices.bin"));
+        assert!(strings.tokens.to_str().unwrap().ends_with("tokens.txt"));
+        assert!(strings.data_dir.to_str().unwrap().ends_with("espeak-ng-data"));
+        assert!(strings.dict_dir.to_str().unwrap().ends_with("dict"));
+        let lex = strings.lexicon.to_str().unwrap();
+        assert!(lex.contains("lexicon-us-en.txt") && lex.contains("lexicon-zh.txt"));
+        assert_eq!(strings.provider.to_str().unwrap(), "cpu");
     }
 }

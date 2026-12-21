@@ -3,6 +3,12 @@ import { Check, Info, Key, Warning } from "@phosphor-icons/react";
 import { useI18n } from "../../lib/i18n";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { cn } from "../../utils";
+import { isNativeMobile, isTauri } from "../../lib/tauri";
+import {
+  canUseContextDecisionRoute, queueDecisionConfig, contextDecisionRouteKey,
+  getQueueContextGrant, isOnDeviceDecisionRoute, setQueueContextGrant, subscribeQueueContextGrant,
+} from "../../lib/daqe/queueDecisionContext";
+import { SettingsSearchTarget } from "../settings/search/SettingsSearchNavigation";
 import {
   CLEF_MODELS,
   CLEF_PROVIDER_ID,
@@ -10,6 +16,8 @@ import {
   GEMINI_DECISIONS_PROVIDER_ID,
   JEV_PROVIDER_ID,
   LAYA_PROVIDER_ID,
+  LAYA_VEGA_PROVIDER_ID,
+  QWEN_RERANK_PROVIDER_ID,
   OPENAI_DECISIONS_PROVIDER_ID,
   OPENROUTER_DECISION_MODELS,
   OPENROUTER_DECISIONS_PROVIDER_ID,
@@ -30,6 +38,8 @@ import {
   type ProbeResult,
 } from "../../lib/daqe/decisionModelProbe";
 import { DaqueDecisionModelDownload } from "../settings/DaqueDecisionModelDownload";
+import { ManagedQwenSetup } from "../settings/ManagedQwenSetup";
+import { ManagedLayaVegaSetup } from "../settings/ManagedLayaVegaSetup";
 
 /**
  * The one place a decision model is chosen and configured.
@@ -75,8 +85,18 @@ export const DaqeDecisionModelSettings = React.memo(function DaqeDecisionModelSe
   const daqe = useSettingsStore((s) => s.settings.daqe);
   const updateSettingsCategory = useSettingsStore((s) => s.updateSettingsCategory);
 
-  const selected = daqe.decisionModelProviderId ?? "none";
+  const managedDesktopSupported = isTauri() && !isNativeMobile();
+  const configuredProvider = daqe.decisionModelProviderId ?? "none";
+  const selected = [LAYA_VEGA_PROVIDER_ID, QWEN_RERANK_PROVIDER_ID].includes(configuredProvider) && !managedDesktopSupported ? "none" : configuredProvider;
   const option = DECISION_MODEL_OPTIONS.find((o) => o.id === selected);
+  const strictLocalOnly = useSettingsStore((s) => s.settings.ai.strictLocalOnly === true);
+  const contextRoute = queueDecisionConfig(daqe);
+  const contextKey = contextDecisionRouteKey(daqe);
+  const contextGrant = React.useSyncExternalStore(subscribeQueueContextGrant, getQueueContextGrant);
+  const contextEnabled = contextKey !== null && contextGrant?.key === contextKey;
+  const contextEligibility = contextRoute !== null && canUseContextDecisionRoute(contextRoute, strictLocalOnly);
+  const isOffDeviceContext = contextRoute !== null && !isOnDeviceDecisionRoute(contextRoute);
+  const contextDescription = React.useId();
 
   // Presence only. The secret never enters this component's state beyond the
   // draft below, and never enters the persisted settings object at all.
@@ -262,14 +282,27 @@ export const DaqeDecisionModelSettings = React.memo(function DaqeDecisionModelSe
       </div>
 
       <div className="space-y-1.5" role="radiogroup" aria-label={t("daqeModel.title")}>
-        {DECISION_MODEL_OPTIONS.map((candidate) => (
-          <ProviderRow
-            key={candidate.id}
-            option={candidate}
-            selected={selected === candidate.id}
-            onSelect={() => setProvider(candidate.id)}
-          />
-        ))}
+        {DECISION_MODEL_OPTIONS
+          .filter((candidate) => managedDesktopSupported ||
+            (candidate.id !== LAYA_VEGA_PROVIDER_ID && candidate.id !== QWEN_RERANK_PROVIDER_ID))
+          .map((candidate) => {
+            const row = <ProviderRow
+              key={candidate.id}
+              option={candidate}
+              selected={selected === candidate.id}
+              onSelect={() => setProvider(candidate.id)}
+            />;
+            if (candidate.id === QWEN_RERANK_PROVIDER_ID) return (
+              <SettingsSearchTarget key={candidate.id} id="smartQueue.qwenRerank" label={t("daqeModel.qwen")}>
+                {row}
+              </SettingsSearchTarget>
+            );
+            return candidate.id === LAYA_VEGA_PROVIDER_ID ? (
+              <SettingsSearchTarget key={candidate.id} id="smartQueue.layaVega" label={t("daqeModel.layaVega")}>
+                {row}
+              </SettingsSearchTarget>
+            ) : row;
+          })}
       </div>
 
       {keyProvider ? (
@@ -364,6 +397,30 @@ export const DaqeDecisionModelSettings = React.memo(function DaqeDecisionModelSe
         </div>
       ) : null}
 
+      <SettingsSearchTarget id="smartQueue.decisionModelId" label={t("daqeModel.localModelId")}>
+        {selected === "local-decision-engine" ? (
+          <label className="block rounded-md border border-border bg-muted/20 p-3 text-xs">
+            <span>{t("daqeModel.localModelId")}</span>
+            <input
+              type="text"
+              value={daqe.decisionEngine?.model ?? ""}
+              onChange={(event) => updateSettingsCategory("daqe", {
+                decisionEngine: {
+                  baseUrl: daqe.decisionEngine?.baseUrl ?? "",
+                  model: event.target.value,
+                  timeoutMs: daqe.decisionEngine?.timeoutMs,
+                },
+              })}
+              onBlur={onProviderChange}
+              placeholder="vega"
+              className="mt-1 w-full rounded border border-border bg-background px-2 py-1 font-mono text-[11px]"
+            />
+          </label>
+        ) : (
+          <p className="sr-only">{t("daqeModel.contextSetup")}</p>
+        )}
+      </SettingsSearchTarget>
+
       {selected === CLEF_PROVIDER_ID ? (
         <div className="space-y-2 rounded-md border border-border bg-muted/20 p-3">
           <label className="block text-[11px]">
@@ -443,7 +500,7 @@ export const DaqeDecisionModelSettings = React.memo(function DaqeDecisionModelSe
       {/* ── Connection test ────────────────────────────────────────────────
           Placed above the opt-in deliberately: a reader who has just typed a key
           wants to press the button before reading anything else about privacy. */}
-      {selected !== "none" && selected !== "spine" ? (
+      {selected !== "none" && selected !== "spine" && selected !== LAYA_VEGA_PROVIDER_ID && selected !== QWEN_RERANK_PROVIDER_ID ? (
         <div className="space-y-1.5 rounded-md border border-border bg-muted/20 p-3">
           <button
             type="button"
@@ -462,11 +519,12 @@ export const DaqeDecisionModelSettings = React.memo(function DaqeDecisionModelSe
       {/* The remote opt-in. Present for every remote route, and absent for the
           ones that cannot phone home — a checkbox that never does anything is
           worse than no checkbox. */}
-      {option?.privacy === "remote" ? (
+      {(option?.privacy === "remote" || isOffDeviceContext) ? (
         <label className="flex items-start gap-2 rounded-md border border-border bg-muted/20 p-3 text-xs">
           <input
             type="checkbox"
             checked={daqe.allowRemoteDecisionModel}
+            disabled={strictLocalOnly}
             onChange={(e) => {
               updateSettingsCategory("daqe", { allowRemoteDecisionModel: e.target.checked });
               onProviderChange?.();
@@ -479,6 +537,45 @@ export const DaqeDecisionModelSettings = React.memo(function DaqeDecisionModelSe
           </span>
         </label>
       ) : null}
+
+      {selected === LAYA_VEGA_PROVIDER_ID && managedDesktopSupported && (
+        <ManagedLayaVegaSetup onReady={onProviderChange} />
+      )}
+
+      {selected === QWEN_RERANK_PROVIDER_ID && managedDesktopSupported && (
+        <ManagedQwenSetup onReady={onProviderChange} />
+      )}
+
+      {isTauri() && (
+        <SettingsSearchTarget id="smartQueue.documentContext" label={t("daqeModel.contextOptIn")}>
+          <label className="flex items-start gap-2 rounded-md border border-border bg-muted/20 p-3 text-xs">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={contextEnabled}
+              disabled={!contextEnabled && (!contextEligibility || !ready)}
+              aria-describedby={contextDescription}
+              onChange={(event) => {
+                if (event.target.checked && (!contextEligibility || !ready || !contextKey)) return;
+                setQueueContextGrant(event.target.checked ? contextKey : null);
+                onProviderChange?.();
+              }}
+              aria-label={t("daqeModel.contextOptIn")}
+            />
+            <span>
+              <span className="font-medium">{t("daqeModel.contextOptIn")}</span>
+              <span id={contextDescription} className="mt-0.5 block space-y-1 opacity-70">
+                <span className="block">{t("daqeModel.contextOptInDesc")}</span>
+                {contextRoute && (
+                  <span className="block">{t(isOffDeviceContext ? "daqeModel.contextRemote" : "daqeModel.contextLocal")}</span>
+                )}
+                {selected === LAYA_PROVIDER_ID && <span className="block">{t("daqeModel.contextLaya")}</span>}
+                {(!contextEligibility || !ready) && <span className="block">{t("daqeModel.contextSetup")}</span>}
+              </span>
+            </span>
+          </label>
+        </SettingsSearchTarget>
+      )}
 
       {option && !ready ? (
         <p className="flex items-start gap-1.5 text-[11px] text-amber-600 dark:text-amber-400">

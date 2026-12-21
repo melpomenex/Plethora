@@ -1006,13 +1006,15 @@ pub async fn export_learning_analytics(
         .await
         .map_err(|e| e.to_string())?;
     let sessions_page = session_repo
-        .list_sessions(&crate::models::learning_session::LearningSessionListFilter {
-            start_date: f.start_date.clone(),
-            end_date: f.end_date.clone(),
-            limit: Some(200),
-            offset: Some(0),
-            ..Default::default()
-        })
+        .list_sessions(
+            &crate::models::learning_session::LearningSessionListFilter {
+                start_date: f.start_date.clone(),
+                end_date: f.end_date.clone(),
+                limit: Some(200),
+                offset: Some(0),
+                ..Default::default()
+            },
+        )
         .await
         .map_err(|e| e.to_string())?;
 

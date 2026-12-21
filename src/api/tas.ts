@@ -1,6 +1,6 @@
 // TAS (Tag-Aware Scheduling) API wrappers
 
-import { invoke } from "@tauri-apps/api/core";
+import { invokeCommand as invoke } from "../lib/tauri";
 import type { TASConfig, TASScheduledItem, TagStabilityStats } from "../types/tas";
 
 /** Build the TAS-annotated queue for a given date */

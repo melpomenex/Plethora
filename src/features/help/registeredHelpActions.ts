@@ -91,11 +91,6 @@ export const REGISTERED_HELP_ACTIONS: Record<string, RegisteredHelpAction> = {
     description: "Configure headphone media key mapping and audio study intervals",
     handler: () => dispatchNavigation("/settings?tab=hands-free"),
   },
-  "settings.sync.cloud": {
-    label: "Open Sync Settings",
-    description: "Configure end-to-end encrypted Yjs cloud sync and delta logs",
-    handler: () => dispatchNavigation("/settings?tab=sync"),
-  },
   "settings.privacy.billing": {
     label: "Open AI & Privacy Settings",
     description: "Review paid API billing consent, provider keys, and on-device models",

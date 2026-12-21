@@ -1,12 +1,14 @@
 use tauri::utils::acl::RemoteUrlPattern;
 
 #[test]
-fn grouped_launch_origins_match_the_same_urls_as_four_literal_patterns() {
+fn grouped_launch_origins_match_the_same_urls_as_six_literal_patterns() {
     let previous = [
         "http://localhost:9527/*",
         "http://127.0.0.1:9527/*",
         "http://localhost:15173/*",
         "http://127.0.0.1:15173/*",
+        "http://localhost:15174/*",
+        "http://127.0.0.1:15174/*",
     ]
     .map(|pattern| pattern.parse::<RemoteUrlPattern>().unwrap());
     for capability in [

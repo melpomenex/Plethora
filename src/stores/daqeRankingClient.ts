@@ -197,6 +197,7 @@ export async function rankQueueWithDecision(
   collectionId?: string | null,
   candidates?: number,
   orderingMode?: QueueOrderingMode,
+  allowDocumentContext?: boolean,
 ): Promise<DaqeQueueSnapshot | null> {
   if (!isTauri()) return null;
   try {
@@ -207,6 +208,7 @@ export async function rankQueueWithDecision(
       knobs: knobsPayload(knobs),
       decision: { ...decision, cloudflareAccountId: decision.cloudflareAccountId ?? null },
       candidates: candidates ?? null,
+      ...(allowDocumentContext === true && { allowDocumentContext: true }),
       ...(orderingMode && { orderingMode }),
     });
     return isSnapshotShape(snapshot) ? snapshot : null;

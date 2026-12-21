@@ -1,10 +1,16 @@
+import { beforeEach as beforeProviderTest } from "vitest";
+import { setCloudAiDisclosurePresenter } from "../../../lib/privacy/cloudAiDisclosure";
+
+// Exercise the mocked provider after an explicit consent decision.
+beforeProviderTest(() => setCloudAiDisclosurePresenter(async () => true));
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { chatWithContext } from "../index";
 
 const { mockInvokeCommand } = vi.hoisted(() => ({ mockInvokeCommand: vi.fn() }));
 
 vi.mock("../../../lib/tauri", () => ({
-  invokeCommand: mockInvokeCommand,
+  isTauri: () => true, invokeCommand: (...args: unknown[]) => args[0] === "llm_authorize_dispatch" ? Promise.resolve("test-ticket") : mockInvokeCommand(...args),
   listen: vi.fn(),
 }));
 

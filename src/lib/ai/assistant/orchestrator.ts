@@ -1,3 +1,6 @@
+import {newAudit,type VisualAudit} from "../../visuals/science/audit";
+import {mediumFor,requestFor,scenePlanPrefix} from "../../visuals/science/request";
+import {spatialOpportunity} from "../../visuals/three/inlineCatalog";
 import { useLLMProvidersStore } from "../../../stores/llmProvidersStore";
 import { drawWithSubscription, supportsSubscriptionConnection } from "../subscriptionProviders";
 import { useSettingsStore } from "../../../stores/settingsStore";
@@ -116,6 +119,8 @@ export interface AssistantTurnRequest {
   tools?: ReadonlyArray<ToolDefinitionLike>;
   isTwentyRules?: boolean;
   twentyRulesPrompt?: string;
+  /** Retain attachment scope even when the chosen model strips image inputs. */
+  hasAttachments?: boolean;
   userImages?: ReadonlyArray<string>;
   /** Injectable chat executor (defaults to `chatWithContext`). */
   executeTool?: (name: string, parameters: Record<string, unknown>) => Promise<unknown>;
@@ -221,10 +226,12 @@ export async function runAssistantTurn(
       isTwentyRules: actionId === 'flashcards',
     };
   }
+  const medium=mediumFor(request.userQuestion);
+  let visual:VisualAudit|undefined;
   const previewFilter = new AssistantAnswerStreamFilter(request.tools ?? []);
   let subscriptionQuestion: string | undefined;
   const showPreview = (text: string) => request.onPreview?.(
-    subscriptionQuestion ? readIllustrationIntent(text, true).answer : text,
+    (subscriptionQuestion ? readIllustrationIntent(text, true).answer : text).split(/plethora-(?:3d|visual|diagram|svg)/i)[0].replace(/(?:[~`]{3,}|<)\s*$/,""),
   );
   const previewChunk = request.onPreview
     ? (chunk: string) => showPreview(previewFilter.push(chunk))
@@ -391,6 +398,24 @@ export async function runAssistantTurn(
     };
   }
 
+  // Explicit A/B experiment: don't pay for a normal chat response first, or
+  // send the conversation, retrieved context, or memory to the plan generator.
+  if (request.scope === "chat" && scenePlanPrefix.test(request.userQuestion)) {
+    const { finishSpatial } = await import("../../visuals/three/production");
+    visual = newAudit();
+    const answer = await finishSpatial("", request, true, visual);
+    throwIfAborted();
+    const assembled = assembleAssistantPrompt({
+      scope: "chat", userQuestion: request.userQuestion,
+      policy: {
+        configuredContextTokens: policy.configuredContextTokens,
+        promptBudgetTokens: policy.promptBudgetTokens,
+        outputReserveTokens: policy.maxOutputTokens,
+      },
+    });
+    return { scope: request.scope, answer, rawContent: answer, toolCalls: [], diagnostics: assembled.diagnostics };
+  }
+
   // 4. Grounded retrieval: Library scope always retrieves, and Document scope
   //    retrieves ONLY as a fallback when the active source's live evidence is
   //    unavailable. Live evidence (loaded document text, transcript, focused
@@ -437,13 +462,19 @@ export async function runAssistantTurn(
       onAnswerPreview: previewSnapshot,
     });
     throwIfAborted();
-    request.onPreview?.(previewFilter.finish(ragResult.answer.answer));
+    showPreview(previewFilter.finish(ragResult.answer.answer));
 
     const parsedTools = parseAssistantToolCalls(
       ragResult.answer.answer,
       request.tools ?? [],
     );
 
+    if(/plethora-(?:3d|visual|diagram|svg)/i.test(parsedTools.cleanedContent)){
+      const {finishSpatial}=await import("../../visuals/three/production");
+      visual=newAudit();
+      parsedTools.cleanedContent=await finishSpatial(parsedTools.cleanedContent,request,false,visual);
+      throwIfAborted();
+    }
     const ragPassageText = ragResult.sources.map((s) => s.text).join("\n\n");
     const assembled = assembleAssistantPrompt({
       ...request,
@@ -459,6 +490,7 @@ export async function runAssistantTurn(
 
     const ragPassageTokens = estimateTokens(ragPassageText);
     const ragTurnDiagnostics: StructuredTurnDiagnostics = {
+      ...(visual?{visual}:{}),
       configuredContextTokens: policy.configuredContextTokens,
       effectiveContextTokens: policy.promptBudgetTokens + policy.maxOutputTokens,
       promptBudgetTokens: policy.promptBudgetTokens,
@@ -474,7 +506,7 @@ export async function runAssistantTurn(
     return {
       scope: request.scope,
       answer: parsedTools.cleanedContent,
-      rawContent: ragResult.answer.answer,
+      rawContent: parsedTools.cleanedContent,
       toolCalls: parsedTools.toolCalls,
       citations: ragResult.sources,
       retrievalOnly: ragResult.retrievalOnly,
@@ -543,13 +575,13 @@ export async function runAssistantTurn(
     return Boolean(!current.diagramSubscription && ai.antigravityAutomaticDiagramsEnabled && hasAntigravityDesktop());
   };
   const typedQuestion = request.subscriptionDiagramQuestion?.trim();
-  if (typedQuestion && typedQuestion === request.userQuestion.trim() &&
+  if (!["text","table","3d"].includes(medium) && typedQuestion && typedQuestion === request.userQuestion.trim() &&
     new TextEncoder().encode(typedQuestion).length <= 8000 &&
     request.scope === "chat" && !request.action && !request.strictLocalOnly &&
     !wantsToolExecution && !request.isTwentyRules && !request.sourceId &&
     !request.sourceEnvelope && !request.sourceUrl && !request.selectionExcerpt &&
     !request.replyQuote && !request.pdfPageEvidence && !request.webSearchContext &&
-    !request.userImages?.length && !request.documentsForPrivacyCheck?.some(Boolean) &&
+    !request.hasAttachments && !request.userImages?.length && !request.documentsForPrivacyCheck?.some(Boolean) &&
     !effectiveSourceContent?.trim() && subscriptionEnabled()) {
     subscriptionQuestion = typedQuestion;
   }
@@ -567,6 +599,18 @@ export async function runAssistantTurn(
       outputReserveTokens: policy.maxOutputTokens,
     },
   });
+
+  if (request.scope === "chat" && !wantsToolExecution && !hasSourceContent && !effectiveSourceContent?.trim()) {
+    const { requestedMirrorPair } = await import("../../visuals/science/enantiomers");
+    if (requestedMirrorPair(request.userQuestion)) {
+      const { builtinMirrorAnswer } = await import("../../visuals/three/production");
+      const built = await builtinMirrorAnswer(request);
+      throwIfAborted();
+      if (built) {
+        return { scope: request.scope, answer: built, rawContent: built, toolCalls: [], diagnostics: assembled.diagnostics };
+      }
+    }
+  }
 
   // 7. Execute model call
   const executor = request.chatExecutor ?? (async (args) => {
@@ -592,44 +636,85 @@ export async function runAssistantTurn(
 
   throwIfAborted();
   request.onProgress?.("model");
-  const llmResponse = await executor({
-    provider: request.provider as LLMProvider,
-    model: request.model,
-    messages: assembled.messages,
-    context: {
-      type:
-        request.scope === "chat" && !effectiveSourceContent?.trim()
-          ? "general"
-          : contextType,
-      scope: request.scope,
-      documentId: request.sourceId,
-      url: request.sourceUrl,
-      selection: request.selectionExcerpt,
-      content: assembled.contextContentForBackend,
-      promptBudgetTokens: policy.promptBudgetTokens,
-      configuredContextTokens: policy.configuredContextTokens,
-      maxOutputTokens: policy.maxOutputTokens,
-      memoryEnabled: request.memoryEnabled,
-    },
-    apiKey: request.apiKey,
-    baseUrl: request.baseUrl,
-    temperature: request.temperature,
-    maxTokens: policy.maxOutputTokens,
-    signal: request.signal,
-    onChunk: previewChunk,
-  });
+  const invokeModel = (maxTokens: number) =>
+    executor({
+      provider: request.provider as LLMProvider,
+      model: request.model,
+      messages: assembled.messages,
+      context: {
+        type:
+          request.scope === "chat" && !effectiveSourceContent?.trim()
+            ? "general"
+            : contextType,
+        scope: request.scope,
+        documentId: request.sourceId,
+        url: request.sourceUrl,
+        selection: request.selectionExcerpt,
+        content: assembled.contextContentForBackend,
+        promptBudgetTokens: policy.promptBudgetTokens,
+        configuredContextTokens: policy.configuredContextTokens,
+        maxOutputTokens: maxTokens,
+        memoryEnabled: request.memoryEnabled,
+      },
+      apiKey: request.apiKey,
+      baseUrl: request.baseUrl,
+      temperature: request.temperature,
+      maxTokens,
+      signal: request.signal,
+      onChunk: previewChunk,
+    });
+
+  let llmResponse = await invokeModel(policy.maxOutputTokens);
   throwIfAborted();
+
+  if (
+    !llmResponse.content.trim() &&
+    (llmResponse.responseKind === "reasoning-only" || llmResponse.finishReason === "length") &&
+    policy.maxOutputTokens < 32768
+  ) {
+    const headroomMax = Math.min(
+      32768,
+      Math.max(policy.maxOutputTokens * 4, 16384),
+      Math.max(policy.maxOutputTokens, policy.configuredContextTokens - 1024),
+    );
+    if (headroomMax > policy.maxOutputTokens) {
+      llmResponse = await invokeModel(headroomMax);
+      throwIfAborted();
+    }
+  }
 
   request.onProgress?.("validation");
   const parsedTools = parseAssistantToolCalls(llmResponse.content, request.tools ?? []);
+  const toolTurn = wantsToolExecution || parsedTools.toolCalls.length > 0;
   if (!wantsToolExecution) parsedTools.toolCalls = [];
   let safeAnswer = previewFilter.finish(llmResponse.content);
+  if (!safeAnswer.trim() && parsedTools.toolCalls.length === 0) {
+    if (llmResponse.responseKind === "reasoning-only") {
+      throw new Error(
+        "The model used its entire output budget on reasoning without producing a final answer. Try increasing Max Output Tokens in AI Settings or switching models.",
+      );
+    }
+    if (llmResponse.responseKind === "refusal") {
+      throw new Error("The model refused to answer this request.");
+    }
+    throw new Error("The model returned an empty response. Please try again.");
+  }
   const illustration = subscriptionQuestion ? readIllustrationIntent(safeAnswer) : undefined;
   if (illustration) safeAnswer = illustration.answer;
-  request.onPreview?.(safeAnswer);
+  showPreview(safeAnswer);
   if (illustration?.requested) {
     safeAnswer = await trySubscriptionIllustration(safeAnswer, true, subscriptionQuestion, request.signal, subscriptionEnabled,
       diagramProvider && diagramModel ? (question, id, signal) => drawWithSubscription(diagramProvider, diagramModel, question, id, signal) : undefined);
+    throwIfAborted();
+  }
+  if (/plethora-(?:3d|visual|diagram|svg)/i.test(safeAnswer) ||
+      (!wantsToolExecution&&!request.action&&(requestFor(request.userQuestion).required&&medium!=="auto"||
+       request.scope==="chat"&&!hasSourceContent&&!request.isTwentyRules&&spatialOpportunity(request.userQuestion,request.history?.at(-1)?.content)))) {
+    const {finishSpatial}=await import("../../visuals/three/production");
+    visual=newAudit();
+    if(llmResponse.finishReason&&!["stop","end_turn","stop_sequence","completed"].includes(llmResponse.finishReason)&&/plethora-(?:3d|visual|diagram|svg)/i.test(safeAnswer)){
+      safeAnswer=(await import("../../visuals/science/publication")).withheld(llmResponse.finishReason === "length" ? "budget_exhausted" : "provider_failure",visual);
+    }else safeAnswer=await finishSpatial(safeAnswer,request,!toolTurn&&!hasSourceContent&&!effectiveSourceContent?.trim(),visual);
     throwIfAborted();
   }
   if (request.executeTool) {
@@ -666,6 +751,7 @@ export async function runAssistantTurn(
     sourceCoverage: request.sourceCoverage ?? (hasSourceContent ? "full" : "none"),
     windowCount: videoWindowCount ?? (request.sourceChunkCount ?? (hasSourceContent ? 1 : 0)),
     processingMode,
+    ...(visual?{visual}:{}),
   };
 
   assembled.diagnostics.turnDiagnostics = turnDiagnostics;
@@ -673,7 +759,7 @@ export async function runAssistantTurn(
   return {
     scope: request.scope,
     answer: safeAnswer,
-    rawContent: wantsToolExecution ? llmResponse.content : safeAnswer,
+    rawContent: wantsToolExecution && !/plethora-(?:3d|visual|diagram|svg)/i.test(llmResponse.content) ? llmResponse.content : safeAnswer,
     toolCalls: parsedTools.toolCalls,
     citations: citedSources,
     pdfPageCitations: pdfPageEvidence && verifiedPdfPageCitations(safeAnswer, pdfPageEvidence),

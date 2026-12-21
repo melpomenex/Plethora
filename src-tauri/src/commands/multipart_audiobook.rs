@@ -492,7 +492,6 @@ async fn import_with_fingerprint(
             cleanup(&staged_paths);
             return Err(PlethoraError::Internal(format!("tx commit failed: {e}")));
         }
-        crate::sync::journal::notify_after_commit();
         return Ok(MultipartImportResult {
             document: existing,
             edition_id: edition.id,
@@ -539,7 +538,6 @@ async fn import_with_fingerprint(
         cleanup(&staged_paths);
         return Err(PlethoraError::Internal(format!("tx commit failed: {e}")));
     }
-    crate::sync::journal::notify_after_commit();
 
     Ok(MultipartImportResult {
         document: doc,

@@ -9,8 +9,8 @@ async function selectFigure(page: Page, suffix = "") {
       document.documentElement.dataset.figureRequests = "0";
       window.addEventListener("fixture-figure-model", (event) => {
         document.documentElement.dataset.figureRequests = String(Number(document.documentElement.dataset.figureRequests) + 1);
-        const { messages, pinEndpoint, maxTokens, provider, model, policy, ollamaFigureJson } = (event as CustomEvent).detail;
-        (window as unknown as { figureRequest: unknown }).figureRequest = { messages, pinEndpoint, maxTokens, provider, model, policy, ollamaFigureJson };
+        const { messages, pinEndpoint, maxTokens, provider, model, policy, ollamaFigureJson, figureImage } = (event as CustomEvent).detail;
+        (window as unknown as { figureRequest: unknown }).figureRequest = { messages, pinEndpoint, maxTokens, provider, model, policy, ollamaFigureJson, figureImage };
       });
     });
   });
@@ -63,6 +63,32 @@ test("real PDF region previews locally; one approved request receives that exact
   await expect(dialog.locator("svg marker")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+});
+
+test("ChatGPT-only figure flow asks inline, keeps the crop on quota, and never retries", async ({ page }) => {
+  const dialog = await selectFigure(page, "&figure-chatgpt-plan&figure-plan-quota");
+  const crop = await dialog.getByRole("img").getAttribute("src");
+  await expect(dialog.getByLabel("Vision model").locator("option:checked")).toHaveText("ChatGPT plan: fixture-vision");
+  await dialog.getByRole("button", { name: "Send crop and explain" }).click();
+  await expect(dialog.getByRole("heading", { name: "Send content to ChatGPT?" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-figure-requests", "0");
+  await dialog.getByRole("button", { name: "Allow and remember" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("ChatGPT has reached a usage limit");
+  await expect(dialog.getByRole("link", { name: "Manage ChatGPT usage" })).toBeVisible();
+  await expect(dialog.getByRole("img")).toHaveAttribute("src", crop!);
+  await expect(page.locator("html")).toHaveAttribute("data-figure-requests", "1");
+  expect(await page.evaluate(() => (window as unknown as { figureRequest: unknown }).figureRequest)).toMatchObject({
+    provider: "chatgpt-plan", model: "fixture-vision", figureImage: crop,
+    messages: [{ role: "system" }, { role: "user", content: "Explain the visible figure." }],
+  });
+});
+
+test("cancelling ChatGPT crop disclosure makes no request", async ({ page }) => {
+  const dialog = await selectFigure(page, "&figure-chatgpt-plan");
+  await dialog.getByRole("button", { name: "Send crop and explain" }).click();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Nothing was sent");
+  await expect(page.locator("html")).toHaveAttribute("data-figure-requests", "0");
 });
 
 for (const model of ["qwen/qwen3.8-flash", "meta/muse-ember-1.1:free"]) {

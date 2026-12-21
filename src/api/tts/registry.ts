@@ -5,9 +5,9 @@ import { openrouterAdapter } from "./providers/openrouter";
 import { openAICompatibleAdapter } from "./providers/openai-compatible";
 import { openaiAdapter } from "./providers/openai";
 import { pocketAdapter } from "./providers/pocket";
+import { kokoroAdapter } from "./providers/kokoro";
 import { systemAdapter } from "./providers/system";
 import { androidAdapter } from "./providers/android";
-import { plethoraAdapter } from "./providers/plethora";
 import type { TTSProviderAdapter, TTSProviderId } from "./types";
 
 /** Registered adapters. `scenario-synth` is installed only in harness
@@ -16,13 +16,13 @@ export const TTS_ADAPTERS: Readonly<Partial<Record<TTSProviderId, TTSProviderAda
   fal: falAdapter,
   groq: groqAdapter,
   pocket: pocketAdapter,
+  kokoro: kokoroAdapter,
   system: systemAdapter,
   openrouter: openrouterAdapter,
   elevenlabs: elevenlabsAdapter,
   openai: openaiAdapter,
   "openai-compatible": openAICompatibleAdapter,
   android: androidAdapter,
-  plethora: plethoraAdapter,
 };
 
 export function getAdapter(id: string, notice?: (message: string) => void): TTSProviderAdapter {

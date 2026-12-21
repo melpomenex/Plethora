@@ -29,7 +29,6 @@ actions:
 related:
   - ai.task_router
   - tts.playback
-  - sync.yjs_cloud
 ---
 
 # AI Paid Billing Safety Gate

@@ -24,11 +24,8 @@ export interface FetchedArticle {
   rawFilePath?: string;
 }
 
-const CORS_PROXIES = [
-  null, // Try direct first
-  'https://api.allorigins.win/raw?url=',
-  'https://corsproxy.io/?',
-  'https://api.codetabs.com/v1/proxy?quest=',
+const CORS_PROXIES: readonly (string | null)[] = [
+  null,
 ];
 
 /** Fetch via the Rust backend (SSRF guard + redirect + size caps live there). */

@@ -5,9 +5,6 @@ import {
   TRANSCRIPTION_PROVIDER_IDS,
 } from "../config";
 import { normalizeError, TranscriptionError } from "../errors";
-import {
-  checkPremiumTranscriptionAllowed,
-} from "../premiumGuard";
 import type {
   PartialTranscript,
   StreamingTranscriptionSession,
@@ -89,7 +86,6 @@ class GeminiPseudoStreamingSession implements StreamingTranscriptionSession {
     }
 
     const settings = useSettingsStore.getState().settings;
-    await checkPremiumTranscriptionAllowed(settings, 0);
 
     try {
       const result = await postGeminiTranscription(
@@ -250,7 +246,6 @@ export class GeminiLiveProvider extends BaseProvider {
     }
 
     const settings = useSettingsStore.getState().settings;
-    await checkPremiumTranscriptionAllowed(settings, input.durationSeconds ?? 0);
 
     const language =
       options.language && options.language !== "auto" ? options.language : undefined;
@@ -280,7 +275,6 @@ export class GeminiLiveProvider extends BaseProvider {
     this.assertNotAborted(options.signal);
 
     const settings = useSettingsStore.getState().settings;
-    await checkPremiumTranscriptionAllowed(settings, input.durationSeconds ?? 0);
 
     if (!this.isConfigured()) {
       throw new TranscriptionError(

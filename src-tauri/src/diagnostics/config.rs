@@ -102,9 +102,8 @@ impl CliDiagnosticsArgs {
                     );
                 }
                 _ if arg.starts_with("--diagnostics-duration=") => {
-                    out.duration_minutes = parse_duration_minutes(
-                        arg.trim_start_matches("--diagnostics-duration="),
-                    );
+                    out.duration_minutes =
+                        parse_duration_minutes(arg.trim_start_matches("--diagnostics-duration="));
                 }
                 _ if arg.starts_with("--diagnostics-export=") => {
                     out.export_path = Some(PathBuf::from(

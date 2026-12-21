@@ -66,7 +66,9 @@ fn looks_like_toc(unit: &StructuralUnit) -> bool {
     }
     if lower.contains("contents") {
         let numbered_hits = (1..=8)
-            .filter(|n| lower.contains(&format!(" {}. ", n)) || lower.contains(&format!("\n{}. ", n)))
+            .filter(|n| {
+                lower.contains(&format!(" {}. ", n)) || lower.contains(&format!("\n{}. ", n))
+            })
             .count();
         let chapter_num_hits = (1..=6)
             .filter(|n| lower.contains(&format!("chapter {}", n)))
@@ -79,7 +81,12 @@ fn looks_like_toc(unit: &StructuralUnit) -> bool {
             return true;
         }
     }
-    let lines: Vec<&str> = unit.text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let lines: Vec<&str> = unit
+        .text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
     if lines.len() < 3 {
         return false;
     }
@@ -115,11 +122,19 @@ fn looks_like_bibliography(unit: &StructuralUnit) -> bool {
         ],
     ) || unit.heading_path.iter().any(|h| {
         let l = h.trim().to_ascii_lowercase();
-        l == "notes" || l == "chapter notes" || l.starts_with("notes:") || l == "notes and references"
+        l == "notes"
+            || l == "chapter notes"
+            || l.starts_with("notes:")
+            || l == "notes and references"
     }) {
         return true;
     }
-    let lines: Vec<&str> = unit.text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let lines: Vec<&str> = unit
+        .text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
     if lines.len() >= 3 {
         let cite_lines = lines
             .iter()
@@ -184,7 +199,10 @@ fn is_index_page_token(tok: &str) -> bool {
 }
 
 fn looks_like_index(unit: &StructuralUnit) -> bool {
-    if heading_matches(unit, &["index", "subject index", "name index", "author index"]) {
+    if heading_matches(
+        unit,
+        &["index", "subject index", "name index", "author index"],
+    ) {
         return true;
     }
     let lower = unit.text.to_ascii_lowercase();
@@ -202,7 +220,12 @@ fn looks_like_index(unit: &StructuralUnit) -> bool {
         }
     }
 
-    let lines: Vec<&str> = unit.text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let lines: Vec<&str> = unit
+        .text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
     if lines.len() < 4 {
         return false;
     }
@@ -294,13 +317,23 @@ pub fn classify_structural_unit(unit: &StructuralUnit) -> StructuralClass {
     }
 
     let lower = unit.text.to_ascii_lowercase();
-    if lower.contains("for example") || lower.contains("suppose that") || lower.contains("consider the case") {
+    if lower.contains("for example")
+        || lower.contains("suppose that")
+        || lower.contains("consider the case")
+    {
         return StructuralClass::WorkedExample;
     }
-    if lower.contains("is defined as") || lower.contains("means that") || lower.contains("refers to") {
+    if lower.contains("is defined as")
+        || lower.contains("means that")
+        || lower.contains("refers to")
+    {
         return StructuralClass::Definition;
     }
-    if lower.contains("therefore") || lower.contains("it follows that") || lower.contains("premise") || lower.contains("because ") {
+    if lower.contains("therefore")
+        || lower.contains("it follows that")
+        || lower.contains("premise")
+        || lower.contains("because ")
+    {
         return StructuralClass::Argument;
     }
     StructuralClass::InstructionalProse

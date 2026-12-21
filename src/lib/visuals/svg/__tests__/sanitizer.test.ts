@@ -48,4 +48,29 @@ describe("SVG sanitizer security & complexity limits", () => {
     const tooDeep = `<svg viewBox="0 0 10 10">${"<g>".repeat(MAX_SVG_NESTING_DEPTH + 3)}<rect width="1" height="1"/>${"</g>".repeat(MAX_SVG_NESTING_DEPTH + 3)}</svg>`;
     expect(sanitizeSvg(tooDeep).valid).toBe(false);
   });
+
+  it("accepts common safe SVG features (<style>, <filter>, <metadata>, HTML entities, and '<' in text)", () => {
+    const realistic = `<svg viewBox="0 0 400 200" style="background: #0f172a">
+      <metadata>Generated diagram</metadata>
+      <defs>
+        <filter id="shadow"><feDropShadow dx="1" dy="1" stdDeviation="2" flood-opacity="0.3"/></filter>
+        <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#fff"/>
+        </marker>
+      </defs>
+      <style>.lbl { font-size: 12px; fill: #e2e8f0; }</style>
+      <rect x="20" y="20" width="120" height="60" rx="8" filter="url(#shadow)" aria-label="Step 1 &ndash; Start"/>
+      <path d="M 140 50 L 240 50" stroke="#fff" style="marker-end: url(#arrow); vector-effect: non-scaling-stroke"/>
+      <text x="80" y="55" class="lbl">ΔG < 0 &amp; exothermic</text>
+    </svg>`;
+    const res = sanitizeSvg(realistic);
+    expect(res.valid).toBe(true);
+    expect(res.sanitizedSvg).toContain("ΔG &lt; 0");
+    expect(res.sanitizedSvg).not.toMatch(/<metadata/i);
+  });
+
+  it("rejects unsafe CSS inside <style>", () => {
+    const unsafeStyle = `<svg viewBox="0 0 100 100"><style>@import url("https://evil.example/a.css");</style><rect width="10" height="10"/></svg>`;
+    expect(sanitizeSvg(unsafeStyle).valid).toBe(false);
+  });
 });

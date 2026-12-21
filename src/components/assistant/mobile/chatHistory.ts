@@ -215,3 +215,80 @@ export const deleteMobileChatFromHistory = <
   const remaining = readMobileChatHistory<TMessage>().filter((entry) => entry.id !== id);
   return writeMobileChatHistory(remaining);
 };
+
+interface NativeConversationSummary {
+  id: string;
+  title?: string;
+  updated_at_ms?: number;
+  updatedAtMs?: number;
+}
+
+interface NativeStoredMessage {
+  id: string;
+  role: string;
+  content: string;
+  created_at_ms?: number;
+  createdAtMs?: number;
+  timestamp?: string;
+}
+
+interface NativeStoredConversation {
+  summary?: NativeConversationSummary;
+  messages?: NativeStoredMessage[];
+}
+
+export const loadSyncedMobileChatHistory = async <
+  TMessage extends MobileChatMessage = MobileChatMessage
+>(): Promise<MobileChatHistoryEntry<TMessage>[]> => {
+  const local = readMobileChatHistory<TMessage>();
+  try {
+    const { isTauri, invokeCommand } = await import("../../../lib/tauri");
+    if (!isTauri()) return local;
+    const summaries = await invokeCommand<NativeConversationSummary[]>("ai_conversation_list", {
+      ownerProfileId: "local",
+      includeDeleted: false,
+      limit: MAX_MOBILE_CHAT_HISTORY,
+      search: null,
+    });
+    if (!Array.isArray(summaries) || summaries.length === 0) return local;
+    const byId = new Map<string, MobileChatHistoryEntry<TMessage>>();
+    for (const entry of local) byId.set(entry.id, entry);
+    for (const summary of summaries) {
+      const updatedAt = summary.updated_at_ms ?? summary.updatedAtMs ?? Date.now();
+      const existing = byId.get(summary.id);
+      if (existing && existing.updatedAt >= updatedAt && existing.messages.length > 0) continue;
+      const full = await invokeCommand<NativeStoredConversation | null>("ai_conversation_get", {
+        ownerProfileId: "local",
+        conversationId: summary.id,
+      }).catch(() => null);
+      const rawMsgs = Array.isArray(full?.messages) ? full.messages : [];
+      const msgs = rawMsgs
+        .filter((m) => m.role === "user" || m.role === "assistant" || m.role === "system")
+        .map((m) => ({
+          id: m.id,
+          role: m.role as "user" | "assistant" | "system",
+          content: m.content ?? "",
+          timestamp:
+            m.created_at_ms ??
+            m.createdAtMs ??
+            (m.timestamp ? Date.parse(m.timestamp) || updatedAt : updatedAt),
+        })) as TMessage[];
+      if (msgs.length === 0) continue;
+      byId.set(summary.id, {
+        id: summary.id,
+        title: summary.title?.trim() || deriveMobileChatTitle(msgs, "Conversation"),
+        messages: msgs,
+        scope: existing?.scope ?? "chat",
+        input: existing?.input ?? "",
+        updatedAt,
+        sourceTitle: existing?.sourceTitle,
+        agentDraft: existing?.agentDraft,
+      });
+    }
+    return Array.from(byId.values())
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, MAX_MOBILE_CHAT_HISTORY);
+  } catch {
+    return local;
+  }
+};

@@ -4,6 +4,25 @@
 
 ---
 
+## Introduction
+
+### Qu’est-ce que Plethora ?
+
+Plethora associe deux méthodes d’apprentissage :
+
+- **Lecture incrémentielle** : lisez les documents par étapes, extrayez les passages utiles et reprenez au bon moment au lieu de tout lire d’une traite.
+- **Répétition espacée** : revoyez les cartes à des intervalles choisis pour entretenir le rappel. Les cartes et les documents peuvent suivre des planifications différentes.
+
+### Concepts clés
+
+- **Documents** : sources telles que les PDF, EPUB, articles et vidéos.
+- **Extraits** : passages sélectionnés dans les sources.
+- **Éléments d’apprentissage** : cartes ou questions-réponses à réviser, notamment à partir d’extraits.
+- **File d’attente** : éléments à lire ou à réviser, ordonnés selon la priorité et leur disponibilité.
+- **Révision** : séance où vous essayez de retrouver la réponse, puis évaluez votre rappel.
+
+---
+
 ## Pour commencer
 
 ### Premier lancement
@@ -61,6 +80,14 @@ Importons votre premier document :
    - **Arxiv** : collez un identifiant ou une URL de document de recherche
 4. Attendez le traitement
    - Si la segmentation automatique est activée dans Paramètres, le document sera automatiquement divisé en extraits après l'importation
+
+---
+
+### Nouveautés de la liseuse et de l’application de bureau
+
+- **Lire depuis la file d’attente.** Avec la nouvelle planification documentaire, les raccourcis par défaut sont **Alt+1** Continuer plus tard, **Alt+2** Passer pour l’instant, **Alt+3** Terminer la lecture, **Alt+4** Disponible maintenant et **Alt+5** Modifier la date. Personnalisez-les dans **Paramètres → Raccourcis**. Le calendrier se rafraîchit après l’action ; passer ne crée pas de rendez-vous. Les cartes conservent leurs propres commandes de notation.
+- **Écouter avec Kokoro.** Dans les versions de bureau compatibles, choisissez **Kokoro-82M (Local)** dans **Paramètres → Synthèse vocale**. Le catalogue v1.0 propose 54 voix. Écoutez un aperçu avant d’en choisir une, puis lancez la lecture à voix haute. Plethora utilise la voix enregistrée au démarrage de la lecture, pas à l’ouverture du document.
+- **Utiliser la version navigateur au besoin.** Les fonctions diffèrent de l’application de bureau. Si l’ouverture ou le partage via le système n’est pas disponible, sélectionnez le fichier local dans le navigateur. S’il ne peut pas récupérer une page web, essayez d’importer une copie locale. Les fonctions expérimentales et les outils natifs ne sont pas disponibles dans toutes les versions.
 
 ---
 
@@ -336,30 +363,92 @@ Lors de la révision audio mains libres, Plethora confirme automatiquement Arena
 
 ### Calendrier de lecture des documents (lecture incrémentielle)
 
-FSRS-7 est le planificateur de **flashcard** : il s'entraîne sur les questions-réponses, les cloze et les cartes de base, dont l'objectif est le rappel à long terme. (Les anciens planificateurs tels que SM-18 et SM-20 restent dans la base de code mais sont masqués de l'interface utilisateur.) **Les documents** (les articles, articles et passages que vous lisez via la lecture incrémentielle) sont planifiés par un **FSRS-7** modifié — le planificateur *Engaging* — réglé pour un objectif différent : maintenir le contenu en rotation régulière plutôt que de maximiser la conservation à long terme d'un seul fait. Il s'exécute dans sa propre instance FSRS, distincte de votre planificateur de carte mémoire, de sorte que les valeurs de **stabilité**, **stabilité (rapide)** et **difficulté** que vous voyez pour un document dans la vue Planification sont de véritables paramètres de mémoire FSRS-7.
+La poursuite de la lecture planifie le moment où un document entier devient éligible pour revenir dans la file d'attente de lecture. Il s'agit d'une politique de calendrier et de priorités, pas d'un modèle de mémoire. Le planificateur d'apprentissage que vous avez choisi gère toujours les flashcards et les extraits évalués de manière indépendante. Il n'y a pas de note de rappel de document, de mise à jour de stabilité FSRS ou d'événement de formation sur carte mémoire lorsque vous arrêtez de lire.
 
-**Deux pistes de planification, pas une.** C'est la plus grande source de confusion :
+Si le bouton de mise à niveau est disponible, ouvrez **File → File de lecture** et choisissez **Mettre à niveau la planification des documents**. Confirmez la sauvegarde locale, puis ouvrez une nouvelle session de lecture. Les bibliothèques qui n'ont pas été mises à niveau peuvent toujours afficher les anciennes évaluations des documents. Une fois la mise à niveau effectuée, ouvrez **File → Planning** pour voir les dates de lecture enregistrées. Vous n'avez pas besoin de redémarrer après une décision de lecture.
 
-- **Flashcards** → FSRS-7 (planificateur de production dans les paramètres d'apprentissage) → écrit dans l'historique des révisions qui entraîne l'optimiseur FSRS.
-- **Documents** → un **FSRS-7** modifié (le planificateur *Engaging*, utilisé partout où vous évaluez un document dans l'application ; un planificateur *Incremental* à intervalle fixe est utilisé uniquement comme solution de secours pour l'API/MCP) → suivi séparément, et **n'alimente pas du tout le planificateur de cartes mémoire.**
+#### Ce que font les actions du lecteur
 
-L'évaluation d'un document utilise les **mêmes quatre boutons** comme une carte mémoire - Encore / Difficile / Bon / Facile - mais la note est attribuée à une instance FSRS ** distincte ** qui n'entraîne pas les algorithmes de votre carte mémoire. L'intervalle qu'il produit dépend du planificateur qui gère la notation :
+- **Continuer plus tard**: Enregistre votre position si le lecteur peut la relever et marque le document comme à reprendre. Si une date de lecture future existe déjà, elle est conservée. Sinon, le document revient à partir du début du lendemain dans le fuseau horaire actuel. Il s’agit d’un jour calendaire, pas de 24 heures après le clic. Répéter cette action n’allonge pas automatiquement l’intervalle.
+- **Passer pour l’instant**: Conserve la date et la priorité enregistrées. La marque de reprise est effacée et le document n’est plus proposé automatiquement jusqu’au début du lendemain. Il passe après les autres dans la sélection par priorité jusqu’au début du septième jour suivant l’action, mais peut réapparaître plus tôt au tour équitable. Aucun nouveau rendez-vous n’est inscrit au planning.
+- **Modifier la date**: Remplace la date existante, efface les sauts et la dépriorisation et crée une invitation à reprendre. Choisissez aujourd'hui, demain, trois ou sept jours à l'avance, ou une date personnalisée lorsqu'elle est proposée. Aujourd'hui, une retenue future est immédiatement supprimée. Les dates passées ne sont pas acceptées.
+- **Lecture terminée** / **Rétablir la lecture**: Conservez le document dans votre bibliothèque, mais excluez-le des offres de lecture automatique. La restauration de la lecture efface l'indicateur de fin sans effacer la date existante ni l'état de reprise.
 
-- ** FSRS-7 engageant (celui utilisé par l'application). ** Lorsque vous évaluez un document de la file d'attente ou de la visionneuse de documents, Plethora exécute FSRS-7 avec un objectif de rétention cible de 0,9, puis applique un multiplicateur *d'engagement* limité (0,25 × – 2,0 ×) pour la nouveauté, la variété et le hasard. Les intervalles sont calculés par FSRS et donc **variables** : ils augmentent avec la stabilité de la double trace du document, tout comme celle d'une carte, et non avec les valeurs fixes ci-dessous. Sur le contenu long que vous ne lisez que partiellement, une limite tenant compte de la durée ramène un intervalle Bon/Facile à 1 à 4 jours en fonction de la quantité de document que vous avez réellement couverte.
-- **Planificateur de lecture incrémentielle (la solution de secours).** Le chemin de notation API/MCP simple utilise un planificateur distinct, non FSRS, avec des intervalles courts et **fixes** et un plafond strict de 30 jours :
+#### Éligibilité, fuseaux horaires et priorité
 
-| Évaluation | Intervalle incrémentiel (de repli) | Intervalle de carte mémoire (varie selon l'algorithme) |
-|--------|-----------------------|---------------------------------------------------------|
-| **Encore** | ~4 heures | minutes |
-| **Dur** | ~1 jour | 1 à 2 jours |
-| **Bien** | ~3 jours | jours-semaines |
-| **Facile** | ~7 jours | semaines |
+Un document doit être actif, dans sa portée, disponible et avoir dépassé sa date prévue et toute suspension temporaire avant de pouvoir être proposé automatiquement. Le matériel terminé, archivé, rejeté, suspendu ou supprimé est exclu. Avoir la priorité la plus élevée ne déplace pas un futur document dans une file d'attente réservée aux échéances uniquement. Ouvrir un élément de votre bibliothèque n’est pas la même chose que suivre une suggestion automatique de file d’attente.
 
-Dans le planificateur de secours, les notes consécutives Bon/Facile ajoutent un petit bonus et les notes consécutives Encore/Difficile ajoutent une petite pénalité, et les intervalles sont plafonnés à environ **30 jours** afin que le matériel reste en rotation. (Le chemin Engaging FSRS-7 que vous avez suivi depuis la file d'attente n'a pas de plafond fixe de 30 jours - son seul plafond est celui ci-dessus, tenant compte de la durée.)
+Une date programmée comporte trois parties : le jour calendaire choisi, son fuseau horaire et l'instant exact auquel l'article devient éligible. Le planificateur utilise le premier instant valide de ce jour civil, y compris lors des transitions vers l'heure d'été. Le calendrier affiche la date enregistrée, pas la suspension temporaire. Une date manuelle qui n'existe pas dans le fuseau horaire choisi est rejetée.
 
-**L'engagement affecte à la fois l'ordre et l'espacement.** La couche d'engagement fait deux choses : elle détermine *quel* document apparaîtra ensuite (injection de nouveauté, équilibrage des variétés, hasard) et elle met à l'échelle l'intervalle FSRS-7 dans sa bande 0,25×–2,0×. Il se superpose aux mathématiques FSRS-7 ; il ne le remplace pas.
+#### Comment les suggestions de file d'attente automatiques sont classées
 
-**Point pratique.** Les révisions de documents s'effectuent via leur **propre** instance FSRS-7 et sont suivies séparément - elles ne forment **pas** l'optimiseur FSRS de flashcard, qui n'apprend que des révisions de flashcard. Si vous souhaitez des poids FSRS personnalisés, vous avez besoin de cartes mémoire examinées à intervalles journaliers.
+En mode adaptatif, les suggestions automatiques de documents alternent Reprendre, Tour équitable et Priorité. Il s’agit de tours du planificateur de documents, pas d’une règle imposant un document tous les trois éléments en session mixte.
+
+- **Reprendre:** Préfère un document disponible, non relégué et marqué comme à reprendre. Le document disponible depuis le plus longtemps l’emporte, puis la marque de reprise la plus ancienne. À défaut, le planificateur essaie Priorité, puis Tour équitable.
+- **Tour équitable:** Propose, parmi les documents disponibles, celui dont le numéro de passage est le plus ancien, sans tenir compte de sa priorité ou de sa relégation temporaire. Ainsi, les documents moins prioritaires ont aussi leur tour.
+- **Priorité:** Propose le document disponible dont la priorité enregistrée est la plus élevée, de 0 à 100. En cas d’égalité, le numéro de passage le plus ancien l’emporte, puis l’identifiant du document. Les documents temporairement relégués sont exclus de cette sélection. Si aucun document ne convient, le planificateur revient au Tour équitable.
+
+Le numéro de passage situe un document dans la rotation. Prévisualiser, précharger ou échouer à ouvrir un document ne consomme pas de tour. Quand le document suggéré s’ouvre dans le lecteur actif, le planificateur renouvelle son numéro et passe au tour suivant. Une marque de reprise inutilisée est consommée, quel que soit le groupe qui a sélectionné le document.
+
+**Strict Manual** classe les éléments disponibles selon leur priorité enregistrée, de 0 à 100, sans alterner Reprendre, Tour équitable et Priorité. Les égalités sont départagées par date d’échéance, puis par type et par identifiant. Les filtres et les conditions de date restent en vigueur. Le mode ne change pas le calcul de la date de lecture ni de l’intervalle des cartes mémoire.
+
+#### Annuler et un exemple concret
+
+Annuler restaure le champ de planification concerné s'il n'a pas été modifié depuis. Il ne rembobine pas la position du lecteur et n'efface pas un tour déjà enregistré.
+
+Exemple : le lundi, **Continuer plus tard** programme normalement le mardi. Si vous aviez déjà choisi vendredi, cette date reste en place. **Passer pour l’instant** ne remplace pas vendredi par mardi : il bloque les suggestions automatiques le reste du lundi et relègue temporairement le document. Pour l’avancer, utilisez **Modifier la date** et choisissez aujourd’hui.
+
+#### Les mathématiques de la planification
+
+Pour un document, laissez `p_i` être sa priorité enregistrée, `g_i` son instant de sortie planifié, `s_i` sa suspension temporaire, `q_i` son exclusion temporaire de la sélection basée sur la priorité, `T_i` son ticket de rotation et `r_i` son marqueur inutilisé pour revenir à un document. Utilisez l'infini négatif pour un temps absent. Le ticket de rotation et le marqueur sont chacun triés lexicographiquement par horloge logique, identifiant de périphérique, puis numéro de séquence. Ce ne sont pas des horodatages d’horloge murale.
+
+Soit `B_Z(d)` le premier instant du jour civil `d` dans le fuseau horaire `Z`. Pour une action le jour local `d_0`, Continuer conserve `g_i` si c'est dans le futur ; sinon, il définit `g_i` au début du jour suivant. Sauter laisse `g_i` et la priorité inchangés, efface le marqueur et définit la conservation et l'exclusion comme suit. Modifier la date définit le `g_i` sur le jour sélectionné. Continuer et Modifier la date suppriment les deux restrictions temporaires et créent un nouveau marqueur.
+
+$$\mathrm{Continue}:\ g_i^{\prime}=\begin{cases}g_i & g_i>t\\ B_Z(d_0+1) & g_i\le t\end{cases}$$
+
+$$\mathrm{Skip}:\ (s_i^{\prime},q_i^{\prime})=(B_Z(d_0+1),B_Z(d_0+7))$$
+
+Au moment `t`, laissez `a_i(t)` être vrai si le document est actif, actif, autorisé dans cette étendue de file d'attente, n'a aucune réparation non résolue et n'a pas été vu ou marqué comme ayant échoué pour cette exécution. L'éligibilité est l'expression booléenne ci-dessous. Atteindre une date n’ajoute pas de points de priorité.
+
+$$E_i(t)=a_i(t)\ \land\ \bigl[t\ge\max(g_i,s_i)\bigr]$$
+
+$$P_i(t)=E_i(t)\ \land\ [t\ge q_i]$$
+
+Choisissez le premier groupe éligible non vide affiché pour la phase en cours. Au sein de ce groupe, prenez le plus petit tuple dans l'ordre lexicographique : comparez le premier élément, puis le second s'il est lié, et ainsi de suite. `i` est l’ID du document, la condition de départage finale.
+
+| Groupe | Condition | Clé de tri, ordre croissant |
+| --- | --- | --- |
+| Reprendre | Disponible, non relégué, marque inutilisée | `(g_i, r_i, i)` |
+| Tour équitable | Disponible | `(T_i, i)` |
+| Priorité | Disponible, non relégué | `(-p_i, T_i, i)` |
+
+| Phase | Premier groupe non vide |
+| --- | --- |
+| R | Reprendre → Priorité → Tour équitable |
+| F | Tour équitable |
+| P | Priorité → Tour équitable |
+
+$$R\to F\to P\to R$$
+
+Une activation réussie dans le lecteur visible fait avancer la phase d’un cran, renouvelle le numéro de passage et marque le document comme vu dans ce parcours. Elle consomme aussi sa marque de reprise inutilisée, même après une sélection par Tour équitable ou Priorité. La phase est propre au périmètre de la file. L’aperçu simule les choix sans les enregistrer. Un échec ou une activation obsolète ne consomme aucun tour. Un nouveau périmètre commence en R ; un nouveau parcours dans le même périmètre ne réinitialise pas la phase. Répéter à l’identique une demande déjà confirmée ne fait pas avancer la phase une seconde fois.
+
+#### Reproduire une rotation de la file
+
+Exemple : nous sommes maintenant mardi à 09h00. A a un marqueur dû, B a été sauté lundi, C et D sont à égalité à 85 et E n'est dû que jeudi. Pour des raisons de lisibilité, la colonne ticket affiche uniquement l'horloge logique ; les autres composants n'affectent pas cet exemple.
+
+| Document | Priorité | Numéro de passage | Disponibilité prévue | Fin du blocage | Exclu du tri par priorité jusqu’à | Marque de reprise inutilisée |
+| --- | --- | --- | --- | --- | --- | --- |
+| A | 20 | 40 | lun. 00:00 | — | — | oui |
+| B | 10 | 5 | — | mar. 00:00 | lun. suivant 00:00 | non |
+| C | 85 | 30 | — | — | — | non |
+| D | 85 | 20 | — | — | — | non |
+| E | 100 | 1 | jeu. 00:00 | — | — | non |
+
+En partant de R, l’ordre est **A → B → D → C**. A gagne par Reprendre. Le mardi, B est de nouveau disponible et a le plus ancien numéro restant : il est sélectionné au Tour équitable malgré son exclusion temporaire du tri par priorité. D et C ont la même priorité. Le numéro plus ancien de D l’emporte en P. À la phase R suivante, il ne reste aucune marque de reprise inutilisée ; la sélection se rabat sur Priorité et choisit C. E n’est pas encore disponible.
+
+Dans **Strict Manual**, comparez le tuple suivant au lieu des étapes cycliques. Le signe moins trie en premier les priorités les plus élevées. Une date manquante est une infinité positive pour ce tri, elle est donc triée en dernier parmi des priorités égales. Cela ne contourne pas l’éligibilité ou les filtres.
+
+$$\bigl(-p_i,\operatorname{due}_i,\operatorname{type}_i,i\bigr)$$
 
 ### Système de notation
 
@@ -533,7 +622,7 @@ Sélectionnez plusieurs cartes à l'aide des cases à cocher, puis utilisez la b
 **Séances de révision mixtes (fiches + documents) :**
 - Les sessions de révision peuvent inclure des **éléments d'apprentissage** et des **documents** qui doivent être lus.
 - Lorsqu'un document apparaît, vous pouvez l'ouvrir directement depuis la fiche de session.
-- L'évaluation d'un document planifie sa prochaine date de lecture via le planificateur **Engaging FSRS-7** (un FSRS-7 modifié, avec des intervalles courts et favorables à la rotation) — suivi séparément du planificateur de cartes mémoire. Voir [Programmation de lecture de documents](#document-reading-schedule-incremental-reading).
+- Sur une bibliothèque mise à niveau, utilisez les commandes de lecture pour des documents entiers, et non les boutons d'évaluation des cartes mémoire. Les dates de lecture sont suivies séparément et n'entraînent pas le planificateur de cartes mémoire.
 
 **Interface d'évaluation :**
 Après avoir révélé la réponse, quatre boutons d'évaluation apparaissent :
@@ -720,8 +809,8 @@ Les éléments plus prioritaires sont affichés plus fréquemment dans les avis 
 Comprendre comment la file d'attente classe les éléments et pourquoi les positions changent vous aide à optimiser votre flux d'étude :
 
 1. **Planification FSRS et notation dynamique des priorités** :
-   - La position de chaque élément est calculée à l'aide de ses paramètres de mémoire FSRS (date d'échéance, intervalle, stabilité, stabilité rapide, décroissance de la récupérabilité) combinés avec votre stratégie de file d'attente intelligente sélectionnée ou votre préréglage de classement adaptatif (*Maximiser la rétention*, *Rattrapage agressif*, *Minimiser le temps*, *Exploratoire*, *Sprint de travail en profondeur*, *Fatigué/Trajet mobile*, *Triage impitoyable* ou *Découverte équilibrée*). Pour les documents, ces paramètres proviennent du planificateur *Engaging* FSRS-7 décrit sous [Document Reading Schedule](#document-reading-schedule-incremental-reading) — donc oui, les valeurs de mémoire FSRS s'appliquent aux documents ainsi qu'aux cartes. La seule différence est que les révisions FSRS d'un document sont suivies séparément et n'entraînent pas le planificateur de cartes mémoire. Voir [Files d'attente intelligentes et classement adaptatif (DAQE)](#smart-queues--adaptive-ranking-daqe) ci-dessous pour plus de détails.
-   - Au fur et à mesure que vous effectuez des révisions, reportez des éléments ou prenez des notes, les paramètres de mémoire sont mis à jour et les éléments sont naturellement reclassés lors de leur retour dans la file d'attente.
+   - Les files d'attente adaptatives peuvent utiliser des paramètres de mémoire tels que la date d'échéance, l'intervalle, la stabilité et la difficulté des éléments de rappel. Les documents entiers mis à niveau utilisent plutôt la continuation de la lecture : appliquez d'abord l'éligibilité, puis choisissez un document en utilisant la rotation de lecture. **Strict Manual** trie les éléments éligibles par priorité enregistrée.
+   - Un examen de flashcard peut modifier ses estimations de mémoire. Une décision de lecture de document met à jour l'intention de lecture ou l'éligibilité sans créer de révision de la mémoire.
 
 2. ** Randomisation de sélection pondérée ** :
    - Le moteur d'évaluation applique un algorithme subtil de décroissance pondérée (« caractère aléatoire = 0,3 » par défaut) lors de l'extraction d'éléments du backend. Cela maintient les éléments ayant des priorités similaires en haut tout en introduisant une légère variété pour éviter la fatigue de la file d'attente.
@@ -860,18 +949,13 @@ Les préréglages sont des vecteurs préconfigurés des six boutons. Vous pouvez
 
 ##### Modèles de décision et confidentialité d'abord locale
 
-Adaptive Ranking peut éventuellement se connecter à un modèle de décision d'IA implémentant le protocole d'évaluation léger **System One** (`evaluateScore`, `evaluateChoice`, `evaluateNoul`) :
+Choisissez un service de décision dans **Paramètres → Files d’attente intelligentes**. Le classement est d’abord calculé sur l’appareil. Le service peut préciser la difficulté de lecture d’une sélection limitée. Il ne remplace le score local de pertinence que si vous autorisez le contexte documentaire pour ce service et ce modèle pendant la session en cours.
 
-- **Aucun (Repli local déterministe)** : valeur par défaut. Aucune demande de réseau, aucun coût de jeton, 100 % hors ligne. Utilise la correspondance de mots clés locaux pour les objectifs et les heuristiques de complexité des types d'éléments.
-- **Spine** : achemine les évaluations via votre fournisseur d'IA principal configuré dans Paramètres → IA.
-- **Laya (Local / On-Device)** : petit modèle Apache 2.0 à poids ouvert (~0,4 B de paramètres par Convai). Fonctionne entièrement sur votre machine via des poids téléchargés ou un serveur local (`http://127.0.0.1:8000`). Les données ne quittent jamais votre appareil.
-- **Jev (hébergé)** : modèle de décision spécialisé par TypeSafe AI (jetons d'entrée de 0,042 $/M, jetons de sortie gratuits ; nécessite une clé API).
-- **Clef (Cloudflare Workers AI)** : modèle ouvert Apache 2.0 hébergé sur Workers AI (`clef-flash` 9B, `clef` 27B ; nécessite un jeton API Cloudflare et un ID de compte).
-- **OpenRouter Decisions** : accès à des modèles de décision tels que `inception/mercury-decide:free` (utilisation gratuite), `liquid/d1` et `upstage/solar-decide`.
-- **OpenAI Decisions** : modèles de décision en temps réel OpenAI via l'API Decisions.
+Avec cette autorisation, Plethora envoie l’objectif de la session, le titre et quelques passages limités du document d’origine, dont des passages liés à l’objectif. Le fichier, les surlignages, les notes et le contenu des cartes ne sont pas envoyés. Les documents exclus de l’IA sont ignorés. Les documents réservés à l’appareil n’en sortent pas. Un service externe exige une autorisation distincte et HTTPS. Sans passage utile ou si le modèle s’abstient, le score local est conservé. Seul l’ordre change, pas les échéances.
 
-> [!ASTUCE]
-> **Privacy Gate** : le contenu de l'élément ne quitte jamais votre appareil sans inscription explicite. Même lorsque les modèles distants sont activés, Plethora transmet uniquement les contours structurels non identifiants (squelette de titre, type d'élément, longueur des caractères) - jamais le corps du texte, les surlignages ou les notes de l'utilisateur. Tous les jugements de modèle sont mis en cache localement dans SQLite par hachage de contenu.
+Choisissez **Laya Vega (long context)** puis **Download & start**. La première configuration télécharge environ 1,84 Go de poids et, au besoin, l’environnement d’exécution. Les fichiers vérifiés sont réutilisés. Autorisez le contexte documentaire séparément. Le serveur tourne sur cet appareil et s’arrête quand vous quittez Plethora.
+
+Pour le lecteur Laya 0.5, choisissez **My local model server**, indiquez un serveur Laya sur cet appareil où les poids de Vega et du lecteur sont installés, puis saisissez `vega` comme identifiant du modèle. Le profil Laya géré continue d’utiliser le petit modèle classique.
 
 ---
 
@@ -1158,9 +1242,21 @@ Sélectionnez un extrait dans le lecteur, choisissez **Practice this passage** (
 
 ### Schémas dans les réponses et figures d’un PDF
 
-Posez une question ordinaire dans **Assistant**, **Document Q&A** ou un tuteur de plan compatible. Le modèle peut ajouter un schéma sans demande explicite. **Expand diagram** ouvre une vue agrandie. Les illustrations comprennent les suites d’étapes, les graphes de relations, les schémas de forces sur un plan incliné, les courbes quadratiques et les structures moléculaires en 2D. Essayez « À quoi ressemble la molécule d’aspirine ? », puis sélectionnez **Look up structure**. Plethora ne transmet à PubChem que le nom du composé, pas votre conversation ni votre document, et affiche la fiche source avec la structure. Plethora dessine la structure vérifiée en SVG redimensionnable si possible ; sinon, l’image de référence de PubChem est signalée. S’il y a plusieurs correspondances, choisissez la bonne. Quelques structures courantes sont disponibles hors ligne ; les autres nécessitent une connexion et une fiche PubChem exploitable. En l’absence de correspondance, la structure n’est pas inventée. Vérifiez les figures et équations générées dans la source.
+Posez une question ordinaire dans **Assistant**, **Poser une question** ou un tuteur de plan compatible. Le modèle peut ajouter un schéma sans demande explicite. **Expand diagram** ouvre une vue agrandie. Les illustrations comprennent les suites d’étapes, les graphes de relations, les schémas de forces sur un plan incliné, les courbes quadratiques et les structures moléculaires en 2D. Essayez « À quoi ressemble la molécule d’aspirine ? », puis sélectionnez **Look up structure**. Plethora ne transmet à PubChem que le nom du composé, pas votre conversation ni votre document, et affiche la fiche source avec la structure. Plethora dessine la structure vérifiée en SVG redimensionnable si possible ; sinon, l’image de référence de PubChem est signalée. S’il y a plusieurs correspondances, choisissez la bonne. Quelques structures courantes sont disponibles hors ligne ; les autres nécessitent une connexion et une fiche PubChem exploitable. En l’absence de correspondance, la structure n’est pas inventée. Vérifiez les figures et équations générées dans la source.
 
 Pour expliquer une figure d’origine, choisissez **Explain figure** dans la barre d’outils PDF, puis encadrez la figure sur une page. Vérifiez l’aperçu, sélectionnez un modèle activé qui accepte les images et demandez l’explication. Les flèches numérotées sont facultatives. Un modèle de vision Ollama compatible sur cet appareil garde le recadrage en local. Seule la zone affichée est envoyée au modèle distant lorsque vous choisissez **Send crop and explain**. Les modèles texte seul n’apparaissent pas dans la liste. Si Ollama est occupé, annulez et réessayez quand il sera disponible. Les documents exclus de l’IA sont bloqués ; les règles de traitement exclusivement local interdisent les modèles distants.
+
+**SVG : lire et exporter un schéma.** Dans **Poser une question**, **Assistant** ou un tuteur de plan d’étude compatible, essayez « Dessine comment une recherche dichotomique réduit la zone de recherche ». Le schéma 2D apparaît dans la réponse, sans bouton **Montre-moi**. Utilisez **Expand** pour l’agrandir. Lorsqu’ils sont proposés, **SVG** exporte un fichier vectoriel et **PNG** une image matricielle.
+
+**3D interactive : changer de point de vue.** Essayez « Montre deux molécules tétraédriques en miroir avec H, F, Cl et Br. Laisse-moi tourner chacune pour comprendre pourquoi elles ne se superposent pas. » Si une scène est disponible, cliquez sur **Montre-moi** à côté du passage correspondant. Faites glisser pour tourner autour de la scène, zoomez et essayez ses commandes. Si la profondeur ou le mouvement n’aident pas, la réponse peut rester en 2D ou en texte.
+
+**Visualiser ce que vous lisez.** Sélectionnez un passage, faites un clic droit et choisissez **Visualize (3D / Diagram)**. Essayez avec un paragraphe sur l’effet de l’inclinaison de la Terre sur l’ensoleillement au fil de l’année. Appuyez sur **Échap** pour revenir au texte. Cette action crée une illustration ; **Explain figure**, dans la barre d’outils PDF, explique une figure déjà présente.
+
+**Choisir le modèle une seule fois.** Dans **Paramètres → IA** → **Default AI model**, sélectionnez un fournisseur et un modèle configurés pour Poser une question et le chat de l’assistant. Les étapes sous **Interactive 3D** héritent normalement de ce modèle avec **Use default**. Ne modifiez que l’étape qui a besoin d’un autre modèle. La revue d’image nécessite un modèle compatible ; certains autres outils d’IA ont leurs propres réglages.
+
+**Ce que la vérification apporte.** Plethora peut vérifier un schéma localement et, si vos réglages et votre autorisation le permettent, solliciter un modèle de vision et tenter une correction. En mode strict, le schéma peut être masqué si la revue est impossible ou s’il ne passe pas les contrôles. L’explication peut rester disponible. La revue en ligne peut envoyer l’image rendue et le texte pertinent au fournisseur et consommer du quota. Elle ne garantit pas l’exactitude scientifique.
+
+**Sélections PDF et limites d’usage.** Sur ordinateur, un modèle compatible avec les images de votre abonnement ChatGPT peut expliquer la sélection sans clé API supplémentaire. Vérifiez l’aperçu : seule l’image sélectionnée est envoyée, pas le PDF entier ni le texte autour. Si ChatGPT signale une limite, l’aperçu reste visible. Utilisez **Manage ChatGPT usage** ; Plethora ne change pas de fournisseur automatiquement.
 
 ### Profils de langue facultatifs
 
@@ -1306,7 +1402,7 @@ Plethora prend en charge une gamme complète d'options de collecte de données, 
 Les données de santé sont sensibles et soumises à un strict isolement local :
 
 - **Coffre-fort de santé dédié** : stocké dans une base de données SQLite distincte sur l'appareil (`<app_data_dir>/health/health.db`), physiquement isolée de la base de données de la bibliothèque principale (`plethora.db`).
-- **Zero Cloud & AI Egress** : les dossiers de santé ne sont jamais inclus dans les sauvegardes Plethora Cloud, la synchronisation des appareils E2EE, l'indexation de blocs sémantiques ou les contextes d'invite AI/LLM.
+- **Zero Cloud & AI Egress** : les dossiers de santé ne sont jamais inclus dans les sauvegardes Plethora, l'indexation de blocs sémantiques ou les contextes d'invite AI/LLM.
 - **Suppression sécurisée du coffre-fort** : supprimez des entrées individuelles ou effectuez un effacement complet du coffre-fort avec compactage de la base de données sous **Paramètres → Intégrations → Santé et appareils portables**.
 
 ---
@@ -1390,13 +1486,8 @@ Plethora planifie les révisions de cartes mémoire avec **FSRS-7**, l'algorithm
 - Limiter les intervalles les plus longs (365 jours par défaut)
 - Empêche les cartes d'être programmées trop loin
 
-**Capuchon de sécurité long (Vidéos/Articles) :**
-- Pour les vidéos/articles longs, les notes positives (« Bon »/« Facile ») tiennent compte de la couverture.
-- Si vous passez moins de **25 %** de la durée estimée du contenu, l'intervalle suivant est limité à **1 jour**.
-- Si vous dépensez moins de **50 %**, l'intervalle suivant est limité à **2 jours**.
-- Si vous dépensez moins de **75 %**, l'intervalle suivant est limité à **4 jours**.
-- Cela évite que le contenu long soit programmé trop loin après une progression partielle.
-- Une fois appliqué, le motif du planificateur inclut une note **Plafond tenant compte de la durée** pour plus de transparence.
+**Ancienne limite d’intervalle pour les contenus longs :**
+- Le plafond d’intervalle tenant compte de la durée s’applique à l’ancien flux de notation des documents. Cela ne s’applique pas après la mise à niveau vers Reading Continuation ; les documents entiers suivent ensuite les règles de calendrier décrites dans la section Calendrier de lecture des documents.
 
 #### Coach d'apprentissage personnel et motivation facultative
 
@@ -1455,57 +1546,9 @@ Sous **Paramètres → Apprentissage → Coach d'apprentissage personnel**, conf
 - Suivre le nombre de cartes
 - Intervalle de mise à jour (en temps réel ou périodique)
 
-### Paramètres de synchronisation
+### Sauvegarde et restauration
 
-Plethora synchronise vos données de lecture sur vos appareils via une **salle de synchronisation partagée**. Il n'y a pas de compte, pas de connexion au serveur et pas de clé API : chaque appareil connaissant le même code de synchronisation rejoint la même pièce et partage les mêmes données. C'est le seul système de synchronisation de l'application.
-
-#### Comment ça marche
-
-- Chaque appareil génère un **code de synchronisation** (une chaîne aléatoire) la première fois que vous ouvrez les paramètres de synchronisation.
-- Partagez ce code avec vos autres appareils : copiez-le ou scannez le code QR affiché dans les paramètres de synchronisation.
-- Lorsque deux appareils partagent un code, leurs données de lecture (documents, extraits, éléments d'apprentissage, historique des révisions, paramètres) se synchronisent automatiquement lorsqu'ils sont en ligne en même temps. Les fichiers joints à vos documents sont synchronisés dans la même pièce.
-- Le code de synchronisation est la seule chose qui donne accès à une pièce. Gardez-le privé : toute personne disposant de celui-ci peut lire vos données synchronisées.
-
-#### Connecter vos appareils
-
-1. Ouvrez **Paramètres → Sync** sur votre premier appareil (par exemple un ordinateur de bureau). Notez le code de synchronisation qui y est affiché ou affichez son code QR.
-2. Ouvrez **Paramètres → Sync** sur votre deuxième appareil (par exemple votre téléphone).
-3. Soit :
-   - Appuyez sur **Scan** et pointez l'appareil photo vers le code QR du premier appareil, ou
-   - Collez le code de synchronisation dans le champ "Rejoindre un autre code" et appuyez sur **Rejoindre**.
-4. Le deuxième appareil rejoint la salle et commence la synchronisation immédiatement – ​​aucun rechargement ni redémarrage n'est nécessaire.
-5. Répétez l'opération pour chaque appareil que vous souhaitez synchroniser.
-
-> **Conseil :** Le bouton "Nouveau" génère un nouveau code de synchronisation. Utilisez-le uniquement si vous souhaitez recommencer : les appareils sur l'ancien code cesseront de se synchroniser avec les appareils sur le nouveau.
-
-#### Qu'est-ce qui synchronise
-
-- Les documents et leurs métadonnées
-- Extraits (faits saillants et notes)
-- Éléments d'apprentissage (flashcards, suppressions de cloze, questions et réponses)
-- Examiner l'historique et l'état de planification
-- Paramètres de l'application
-- Fichiers joints aux documents (PDF, EPUB, etc.)
-
-#### Téléchargement automatique du fichier
-
-Sous **File Sync**, choisissez le degré d'agressivité avec lequel les nouveaux fichiers sont extraits sur chaque appareil :
-
-- **Toujours** : téléchargez automatiquement chaque fichier dès qu'il apparaît dans la pièce.
-- **WiFi uniquement** — téléchargement automatique uniquement sur WiFi (utile sur les forfaits de données mobiles).
-- **Manuel** — jamais de téléchargement automatique ; chaque fichier affiche un bouton de téléchargement sur lequel vous appuyez quand vous le souhaitez.
-
-#### Chiffrement de bout en bout (facultatif)
-
-La synchronisation s'exécute par défaut en mode « TLS uniquement » : vos données voyagent cryptées sur le réseau et le code de synchronisation agit comme un secret partagé. Si vous souhaitez une protection plus renforcée, vous pouvez activer le **chiffrement de bout en bout**, qui crypte vos données sur votre appareil avant qu'elles ne disparaissent, afin que le serveur de synchronisation ne voie que le texte chiffré.
-
-Lorsque le cryptage est activé, le code QR intègre le secret de votre chambre : partagez-le uniquement avec des appareils de confiance.
-
-#### Confidentialité
-
-Toutes vos données de lecture sont d'abord stockées localement sur vos appareils. La synchronisation est une commodité facultative qui reflète ces données sur vos appareils dans votre salle partagée. Rien n'est envoyé à aucun serveur, à l'exception des fournisseurs d'IA que vous avez personnellement configurés.
-
-#### Sauvegarde et restauration
+Cette édition ne synchronise pas automatiquement votre bibliothèque entre appareils. Utilisez **Sauvegarde et restauration** pour transférer une copie locale de votre bibliothèque.
 
 Plethora fournit un système complet de sauvegarde et de restauration pour protéger vos données d'apprentissage et migrer entre les appareils.
 
@@ -1713,7 +1756,7 @@ Utilisez NotebookLM dans Plethora pour rechercher, générer des artefacts d'ét
 
 **Questions et réponses sur les documents + flux de travail NotebookLM :**
 1. Ouvrez un document dans Plethora
-2. Utilisez **Document Q&A** avec le mode de recherche NotebookLM
+2. Utilisez **Poser une question** avec le mode de recherche NotebookLM
 3. Modifier/affiner le texte de réponse généré en ligne
 4. Créez des extraits de la réponse affinée
 5. Générez des flashcards/cloze/éléments de questions-réponses à partir de ces extraits
@@ -2522,18 +2565,6 @@ La fonction **Intervalle de prévisualisation** vous indique exactement quand ch
 4. **Ajouter un contexte** : plus d'informations dans les réponses
 5. **Simplifier les cartes** : divisez les cartes complexes en cartes plus simples
 
-#### Conflits de synchronisation
-
-**Symptômes :** Cartes en double, incohérences de données après la synchronisation
-
-**Solutions :**
-1. Choisissez la stratégie de résolution des conflits (Paramètres → Sync)
-   - **Gains locaux** : conservez vos modifications
-   - **Gagnements à distance** : Acceptez les modifications du serveur
-   - **Demander** : résoudre manuellement chaque conflit
-2. Synchronisez régulièrement pour minimiser les conflits
-3. Utilisez un appareil principal
-
 #### Échecs de l'importation
 
 **Symptômes :** L'importation de documents échoue ou contient des erreurs
@@ -2759,7 +2790,7 @@ Exportez vos données avant les changements majeurs (Paramètres → Sauvegarde 
 
 ---
 
-##FAQ
+## FAQ
 
 **Q : Comment ajouter des newsletters à Plethora ?**
 R : Vous pouvez ajouter des newsletters de deux manières :
@@ -2797,10 +2828,10 @@ R : La suspension masque temporairement les cartes (peut être rétablie). La 
 R : L’idéal est de le faire quotidiennement. Si vous manquez des jours, les cartes s'accumuleront mais ne seront pas « perdues » - rattrapez-les quand vous le pouvez.
 
 **Q : Puis-je utiliser Plethora sur plusieurs appareils ?**
-R : Pas encore directement, mais vous pouvez synchroniser les données via Dropbox/Google Drive ou utiliser l'extension du navigateur.
+R : Cette édition ne synchronise pas automatiquement votre bibliothèque entre appareils. Utilisez **Sauvegarde et restauration** pour transférer une copie locale de votre bibliothèque.
 
 **Q : Mes données sont-elles privées ?**
-R : Oui ! Toutes les données stockées localement. La synchronisation cloud est cryptée. Aucune donnée envoyée aux serveurs, à l'exception des fournisseurs d'IA configurés.
+R : Votre bibliothèque est stockée sur votre appareil. Les services facultatifs, comme les fournisseurs d’IA configurés ou les intégrations de stockage, peuvent recevoir des données lorsque vous les utilisez.
 
 **Q : Comment exporter mes cartes ?**
 R : Paramètres → Sauvegarde → Exporter, ou utilisez la synchronisation Anki pour exporter au format .apkg.

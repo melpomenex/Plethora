@@ -3,9 +3,7 @@ import { permitsSurface } from "./distributionPolicy";
  * Platform capability registry (Change D — ios-feature-availability).
  *
  * One registry answering "is <surface> available on <platform>, and why not?"
- * for every user-visible destination/command/setting. Mirrors the billing
- * entitlements registry shape (`src/types/entitlements.ts` `{ enabled, reason }`)
- * but on the platform axis, not the plan axis.
+ * for every user-visible destination, command and setting.
  *
  * Semantics:
  *  - A registry entry missing a platform column means AVAILABLE on that

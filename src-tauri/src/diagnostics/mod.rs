@@ -85,7 +85,11 @@ impl DiagnosticsService {
 
         // Clear any expired persisted investigation on startup.
         let now_ms = chrono::Utc::now().timestamp_millis();
-        if prefs.active_investigation.as_ref().is_some_and(|i| i.expires_at_ms <= now_ms) {
+        if prefs
+            .active_investigation
+            .as_ref()
+            .is_some_and(|i| i.expires_at_ms <= now_ms)
+        {
             if let Some(inv) = prefs.active_investigation.take() {
                 prefs.mode = inv.previous_mode;
                 prefs.global_level = inv.previous_global_level;
@@ -221,11 +225,7 @@ impl DiagnosticsService {
     }
 
     pub fn effective_config(&self) -> EffectiveDiagnosticsConfig {
-        let prefs = self
-            .prefs
-            .lock()
-            .map(|g| g.clone())
-            .unwrap_or_default();
+        let prefs = self.prefs.lock().map(|g| g.clone()).unwrap_or_default();
         resolve_effective_config(&prefs, &self.env, &self.cli)
     }
 
@@ -289,7 +289,11 @@ impl DiagnosticsService {
         let now_ms = chrono::Utc::now().timestamp_millis();
         let mut expired = false;
         if let Ok(mut prefs) = self.prefs.lock() {
-            if prefs.active_investigation.as_ref().is_some_and(|i| i.expires_at_ms <= now_ms) {
+            if prefs
+                .active_investigation
+                .as_ref()
+                .is_some_and(|i| i.expires_at_ms <= now_ms)
+            {
                 if let Some(inv) = prefs.active_investigation.take() {
                     prefs.mode = inv.previous_mode;
                     prefs.global_level = inv.previous_global_level;
@@ -312,7 +316,10 @@ impl DiagnosticsService {
         }
     }
 
-    pub fn update_preferences(&self, mut new_prefs: DiagnosticsPreferences) -> EffectiveDiagnosticsConfig {
+    pub fn update_preferences(
+        &self,
+        mut new_prefs: DiagnosticsPreferences,
+    ) -> EffectiveDiagnosticsConfig {
         if let Ok(mut prefs) = self.prefs.lock() {
             new_prefs.active_investigation = prefs.active_investigation.clone();
             *prefs = new_prefs;
@@ -336,9 +343,21 @@ impl DiagnosticsService {
             _ => preset.default_subsystems(),
         };
         if let Ok(mut prefs) = self.prefs.lock() {
-            let prev_mode = prefs.active_investigation.as_ref().map(|i| i.previous_mode).unwrap_or(prefs.mode);
-            let prev_lvl = prefs.active_investigation.as_ref().map(|i| i.previous_global_level).unwrap_or(prefs.global_level);
-            let prev_subs = prefs.active_investigation.as_ref().map(|i| i.previous_subsystem_levels.clone()).unwrap_or_else(|| prefs.subsystem_levels.clone());
+            let prev_mode = prefs
+                .active_investigation
+                .as_ref()
+                .map(|i| i.previous_mode)
+                .unwrap_or(prefs.mode);
+            let prev_lvl = prefs
+                .active_investigation
+                .as_ref()
+                .map(|i| i.previous_global_level)
+                .unwrap_or(prefs.global_level);
+            let prev_subs = prefs
+                .active_investigation
+                .as_ref()
+                .map(|i| i.previous_subsystem_levels.clone())
+                .unwrap_or_else(|| prefs.subsystem_levels.clone());
 
             prefs.active_investigation = Some(InvestigationState {
                 id: uuid::Uuid::new_v4().to_string(),
@@ -446,7 +465,10 @@ impl DiagnosticsService {
         }
     }
 
-    pub fn export_bundle(&self, options: BundleExportOptions) -> Result<BundleExportResult, String> {
+    pub fn export_bundle(
+        &self,
+        options: BundleExportOptions,
+    ) -> Result<BundleExportResult, String> {
         self.export_cancel.store(false, Ordering::Relaxed);
         let cfg = self.effective_config();
         let session = self.sessions.current_session();
@@ -572,7 +594,12 @@ pub fn diagnostics_start_investigation(
     args: StartInvestigationArgs,
 ) -> Result<EffectiveDiagnosticsConfig, String> {
     let svc = global_diagnostics().ok_or("Diagnostics service not initialized")?;
-    Ok(svc.start_investigation(args.preset, args.duration_minutes, args.subsystems, args.level))
+    Ok(svc.start_investigation(
+        args.preset,
+        args.duration_minutes,
+        args.subsystems,
+        args.level,
+    ))
 }
 
 #[tauri::command]
@@ -645,10 +672,18 @@ pub fn diagnostics_record_ipc_metric(
             meta.insert("error_type".to_string(), serde_json::json!(et));
         }
         svc.emit(
-            if !success { DiagnosticLevel::Warn } else { DiagnosticLevel::Info },
+            if !success {
+                DiagnosticLevel::Warn
+            } else {
+                DiagnosticLevel::Info
+            },
             DiagnosticSubsystem::Ipc,
             "tauri_ipc",
-            if !success { "ipc_call_failed" } else { "ipc_call_slow" },
+            if !success {
+                "ipc_call_failed"
+            } else {
+                "ipc_call_slow"
+            },
             Some(correlation_id),
             Some(duration_ms),
             meta,
@@ -696,13 +731,17 @@ pub fn diagnostics_get_dir() -> Result<String, String> {
 }
 
 #[tauri::command]
-pub fn diagnostics_preview_bundle(excluded_categories: Vec<String>) -> Result<BundlePreview, String> {
+pub fn diagnostics_preview_bundle(
+    excluded_categories: Vec<String>,
+) -> Result<BundlePreview, String> {
     let svc = global_diagnostics().ok_or("Diagnostics service not initialized")?;
     Ok(svc.preview_bundle(excluded_categories))
 }
 
 #[tauri::command]
-pub async fn diagnostics_export_bundle(options: BundleExportOptions) -> Result<BundleExportResult, String> {
+pub async fn diagnostics_export_bundle(
+    options: BundleExportOptions,
+) -> Result<BundleExportResult, String> {
     let svc = global_diagnostics()
         .ok_or("Diagnostics service not initialized")?
         .clone();
@@ -736,12 +775,19 @@ pub async fn diagnostics_trigger_fault(kind: FaultKind) -> Result<String, String
             Ok("Simulated 3000ms blocked executor thread".to_string())
         }
         FaultKind::DbContention => {
-            svc.db.record("simulated_query", 450, false, 150, Some("database is locked (SQLITE_BUSY)"));
+            svc.db.record(
+                "simulated_query",
+                450,
+                false,
+                150,
+                Some("database is locked (SQLITE_BUSY)"),
+            );
             Ok("Recorded simulated DB contention".to_string())
         }
         FaultKind::LongBackgroundTask => {
             let guard = TaskGuard::new(Arc::clone(&svc.tasks), "fault_harness_job", None);
-            svc.tasks.set_state(guard.id(), TaskState::WaitingResource, Some(0.5), None);
+            svc.tasks
+                .set_state(guard.id(), TaskState::WaitingResource, Some(0.5), None);
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             guard.finish(TaskState::Completed, None);
             Ok("Completed simulated long background task".to_string())
@@ -800,9 +846,18 @@ mod tests {
     fn metadata_allowlist_drops_private_content() {
         let mut raw = BTreeMap::new();
         raw.insert("player_backend".to_string(), serde_json::json!("webkitgtk"));
-        raw.insert("api_key".to_string(), serde_json::json!("sk-secret-key-999"));
-        raw.insert("flashcard_text".to_string(), serde_json::json!("CANARY_FLASHCARD"));
-        raw.insert("unknown_field".to_string(), serde_json::json!("CANARY_UNKNOWN"));
+        raw.insert(
+            "api_key".to_string(),
+            serde_json::json!("sk-secret-key-999"),
+        );
+        raw.insert(
+            "flashcard_text".to_string(),
+            serde_json::json!("CANARY_FLASHCARD"),
+        );
+        raw.insert(
+            "unknown_field".to_string(),
+            serde_json::json!("CANARY_UNKNOWN"),
+        );
         let clean = redaction::sanitize_metadata(&raw);
         assert_eq!(clean.get("player_backend").unwrap(), "webkitgtk");
         assert!(!clean.contains_key("api_key"));
@@ -813,15 +868,33 @@ mod tests {
     #[test]
     fn watchdog_classifies_hang_and_suppresses_when_minimized() {
         let wd = WatchdogState::new();
-        assert_eq!(watchdog::classify_age(1_000), watchdog::ResponsivenessStatus::Healthy);
-        assert_eq!(watchdog::classify_age(2_500), watchdog::ResponsivenessStatus::Degraded);
-        assert_eq!(watchdog::classify_age(6_000), watchdog::ResponsivenessStatus::SuspectedHang);
-        assert_eq!(watchdog::classify_age(16_000), watchdog::ResponsivenessStatus::SustainedHang);
-        assert_eq!(watchdog::classify_age(31_000), watchdog::ResponsivenessStatus::SevereHang);
+        assert_eq!(
+            watchdog::classify_age(1_000),
+            watchdog::ResponsivenessStatus::Healthy
+        );
+        assert_eq!(
+            watchdog::classify_age(2_500),
+            watchdog::ResponsivenessStatus::Degraded
+        );
+        assert_eq!(
+            watchdog::classify_age(6_000),
+            watchdog::ResponsivenessStatus::SuspectedHang
+        );
+        assert_eq!(
+            watchdog::classify_age(16_000),
+            watchdog::ResponsivenessStatus::SustainedHang
+        );
+        assert_eq!(
+            watchdog::classify_age(31_000),
+            watchdog::ResponsivenessStatus::SevereHang
+        );
 
         wd.set_lifecycle(AppLifecycleState::Minimized);
         let snap = wd.snapshot();
-        assert_eq!(snap.frontend_status, watchdog::ResponsivenessStatus::Suspended);
+        assert_eq!(
+            snap.frontend_status,
+            watchdog::ResponsivenessStatus::Suspended
+        );
     }
 
     #[test]
@@ -834,7 +907,10 @@ mod tests {
         );
         let mut meta = BTreeMap::new();
         meta.insert("command".to_string(), serde_json::json!("test_cmd"));
-        meta.insert("prompt".to_string(), serde_json::json!("CANARY_PRIVATE_PROMPT"));
+        meta.insert(
+            "prompt".to_string(),
+            serde_json::json!("CANARY_PRIVATE_PROMPT"),
+        );
         svc.emit(
             DiagnosticLevel::Error,
             DiagnosticSubsystem::AiInference,
@@ -866,9 +942,21 @@ mod tests {
             }
             let mut body = String::new();
             entry.read_to_string(&mut body).unwrap();
-            assert!(!body.contains("canary_token_abc"), "Leaked token in {}", entry.name());
-            assert!(!body.contains("sk-canarysecret123456"), "Leaked key in {}", entry.name());
-            assert!(!body.contains("CANARY_PRIVATE_PROMPT"), "Leaked prompt in {}", entry.name());
+            assert!(
+                !body.contains("canary_token_abc"),
+                "Leaked token in {}",
+                entry.name()
+            );
+            assert!(
+                !body.contains("sk-canarysecret123456"),
+                "Leaked key in {}",
+                entry.name()
+            );
+            assert!(
+                !body.contains("CANARY_PRIVATE_PROMPT"),
+                "Leaked prompt in {}",
+                entry.name()
+            );
         }
         assert!(found_summary);
         svc.shutdown();
@@ -886,13 +974,20 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("sessions");
         {
-            let _s1 = SessionTracker::initialize(dir.clone(), "sess-1".to_string(), DiagnosticMode::Standard);
+            let _s1 = SessionTracker::initialize(
+                dir.clone(),
+                "sess-1".to_string(),
+                DiagnosticMode::Standard,
+            );
             // Dropped without mark_clean_shutdown()
         }
         let s2 = SessionTracker::initialize(dir, "sess-2".to_string(), DiagnosticMode::Standard);
         let prev = s2.has_unacknowledged_interruption().unwrap();
         assert_eq!(prev.session_id, "sess-1");
-        assert_eq!(prev.exit_classification, sessions::ExitClassification::UnexpectedTermination);
+        assert_eq!(
+            prev.exit_classification,
+            sessions::ExitClassification::UnexpectedTermination
+        );
         s2.acknowledge_previous_session();
         assert!(s2.has_unacknowledged_interruption().is_none());
     }

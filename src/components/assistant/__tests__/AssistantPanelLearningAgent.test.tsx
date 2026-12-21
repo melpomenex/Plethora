@@ -409,10 +409,10 @@ describe("AssistantPanel Learning Agent mode", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cloze quiz on this paper" }));
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Stop", { selector: "button[data-agent-stop]" })).toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Chat" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Learning Agent" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    fireEvent.click(screen.getByText("Stop", { selector: "button[data-agent-stop]" }));
     await waitFor(() => expect(observedSignal?.aborted).toBe(true));
     expect(screen.queryByText("Learning Agent proposals")).toBeNull();
   });

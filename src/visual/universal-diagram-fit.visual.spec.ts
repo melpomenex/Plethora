@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
-test.use({ launchOptions: { executablePath: process.env.PLETHORA_TEST_CHROMIUM } });
+test.use({ launchOptions: { executablePath: process.env.PLETHORA_TEST_CHROMIUM, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } });
 
 const simpleSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400"><rect width="640" height="400" fill="white"/><path d="M20 20 H620 V380 H20 Z" fill="none" stroke="black"/><text x="36" y="58">Left edge label</text></svg>';
 const recordedDir = process.env.PLETHORA_REPLAY_M4_DIR;
@@ -165,6 +165,103 @@ for (const touch of [false, true]) {
       await expand.click();
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
+    });
+  });
+}
+
+for (const touch of [false, true]) {
+  test.describe(touch ? '3D cue on touch' : '3D cue on desktop', () => {
+    test.use({ hasTouch: touch, isMobile: touch, viewport: { width: touch ? 390 : 1100, height: 844 } });
+    test('shows SVG inline and loads only the vetted 3D view on demand', async ({ page }) => {
+      await page.route('**/*', route => new URL(route.request().url()).origin === 'http://localhost:5199' ? route.continue() : route.abort());
+      await page.goto('/src/visual/fixtures/document-qa.html');
+      await expect.poll(() => page.evaluate(() => Boolean(window.qaHarness))).toBe(true);
+      await page.evaluate(svg => window.qaHarness.replayDiagramAnswer({
+        question: 'Why does the cross product point up?',
+        answer: [
+          'First, the vectors sweep out an area.', '', '```plethora-svg show-me', svg, '```', '',
+          'The normal sticks out of the plane.', '', '```plethora-3d', '{"template":"cross"}', '```', '',
+          'The conclusion stays visible.',
+        ].join('\n'),
+      }), simpleSvg);
+
+      const svg = page.locator('.uv-viewport svg');
+      const cue = page.getByRole('button', { name: 'Show me', exact: true });
+      const stage = page.locator('.uv-inline-spatial-stage canvas');
+      await expect(svg).toBeVisible();
+      await expect(cue).toBeVisible();
+      await expect(stage).toHaveCount(0);
+      if (touch) await cue.tap();
+      else {
+        await cue.hover();
+        await expect(page.locator('.uv-show-me-label')).toBeVisible();
+        await expect(stage).toHaveCount(0);
+        await cue.press('Enter');
+      }
+      await expect(stage).toBeVisible();
+      const slider = page.getByRole('slider', { name: 'Directed angle' });
+      await expect(slider).toBeVisible();
+      const initial = await slider.inputValue();
+      await slider.press('ArrowRight');
+      await expect(slider).not.toHaveValue(initial);
+      const figure = page.locator('.uv-inline-spatial');
+      await figure.getByRole('button', {name:'Expand',exact:true}).click();
+      await expect(figure).toHaveAttribute('data-expanded','true');
+      await page.keyboard.press('Escape');
+      await expect(figure).toHaveAttribute('data-expanded','false');
+      const labels = figure.getByRole('button',{name:'Labels',exact:true});
+      await expect(labels).toHaveAttribute('aria-pressed','false');
+      await expect(figure.locator('.tag')).toHaveCount(0);
+      await labels.click();
+      await expect(figure.locator('.tag').first()).toBeVisible();
+      await labels.click();
+      await expect(figure.locator('.tag')).toHaveCount(0);
+      await labels.click();
+      await expect(figure.locator('.tag').first()).toBeVisible();
+      await expect(slider).not.toHaveValue(initial);
+      await expect(svg).toBeVisible();
+      await expect(page.getByText('The conclusion stays visible.')).toBeVisible();
+      if (touch) await cue.tap();
+      else await cue.press('Space');
+      await expect(stage).toHaveCount(0);
+      await expect(svg).toBeVisible();
+    });
+    test('renders a custom scene but never offers an invalid one', async ({ page }) => {
+      await page.route('**/*', route => new URL(route.request().url()).origin === 'http://localhost:5199' ? route.continue() : route.abort());
+      await page.goto('/src/visual/fixtures/document-qa.html');
+      await expect.poll(() => page.evaluate(() => Boolean(window.qaHarness))).toBe(true);
+      await page.evaluate(() => window.qaHarness.replayDiagramAnswer({
+        question: 'Show how moving a sphere changes its depth',
+        answer: [
+          'Depth changes along the Z axis.', '```plethora-3d',
+          JSON.stringify({ scene: { title: 'Depth comparison', duration: 2,
+            controls: [{ key: 'depth', label: 'Depth', unit: '', min: -2, max: 2, initial: 0, step: 1 }],
+            objects: [{ id: 'ball', kind: 'sphere', at: ['t', 0, 'depth'], radius: 0.4 },
+              { id: 'reference', kind: 'box', size: [1, 1, 1], at: [0, 0, -2] }] }}),
+          '```',
+        ].join('\n'),
+      }));
+      const cue = page.getByRole('button', { name: 'Show me', exact: true });
+      await expect(cue).toBeVisible();
+      await cue.click();
+      await expect(page.locator('.uv-inline-spatial-stage canvas')).toBeVisible();
+      await expect(page.getByRole('slider', { name: 'Depth' })).toBeVisible();
+      await expect(page.getByRole('slider', { name: 'Time' })).toBeVisible();
+      const speed = page.getByRole('slider', { name: /Playback speed/ });
+      await speed.press('Home');
+      await expect(speed).toHaveValue('0.1');
+      for (let i = 0; i < 4; i++) await speed.press('ArrowRight');
+      await expect(speed).toHaveValue('0.5');
+      await page.getByRole('button', { name: 'Play', exact: true }).click();
+      await expect(page.getByRole('slider', { name: 'Time' })).not.toHaveValue('0');
+      await cue.click();
+      await expect(page.locator('.uv-inline-spatial-stage canvas')).toHaveCount(0);
+      await page.evaluate(() => window.qaHarness.replayDiagramAnswer({
+        question: 'Try a malformed scene',
+        answer: 'The explanation is still visible.\n```plethora-3d\n{"scene":{"title":"Empty","objects":[]}}\n```',
+      }));
+      await expect(page.getByText('The explanation is still visible.')).toBeVisible();
+      await expect(cue).toHaveCount(0);
     });
   });
 }

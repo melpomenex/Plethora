@@ -19,6 +19,7 @@ import { useSettingsStore } from "../../stores/settingsStore";
 import { useTabsStore } from "../../stores/tabsStore";
 import { useAudioEditionGenerationStore } from "../../stores/audioEditionGenerationStore";
 import { createAudioEdition, auditionVoicePreview } from "../../api/audioEditions";
+import { KOKORO_V1_0_VOICES } from "../../api/tts/kokoroCatalog";
 import { getDocument, updateDocument, updateDocumentContent } from "../../api/documents";
 import { bulkUnsuspendItems } from "../../api/queue";
 import { useToastStore, ToastType } from "../common/Toast";
@@ -119,12 +120,13 @@ const ELEVENLABS_DEFAULT_VOICES: AvailableVoice[] = [
 ];
 
 const KOKORO_DEFAULT_VOICES: AvailableVoice[] = [
+  { id: "af_heart", name: "Heart", gender: "Female", description: "American, warm (v1.0 favorite)" },
   { id: "af_bella", name: "Bella", gender: "Female", description: "American, gentle (Default)" },
+  { id: "am_michael", name: "Michael", gender: "Male", description: "American, articulate" },
   { id: "af_sarah", name: "Sarah", gender: "Female", description: "American, clear" },
   { id: "af_nicole", name: "Nicole", gender: "Female", description: "American, conversational" },
   { id: "af_sky", name: "Sky", gender: "Female", description: "American, bright" },
   { id: "am_adam", name: "Adam", gender: "Male", description: "American, narrative" },
-  { id: "am_michael", name: "Michael", gender: "Male", description: "American, articulate" },
   { id: "bf_emma", name: "Emma", gender: "Female", description: "British, polished" },
   { id: "bf_isabella", name: "Isabella", gender: "Female", description: "British, natural" },
   { id: "bm_george", name: "George", gender: "Male", description: "British, warm" },
@@ -157,6 +159,7 @@ export function CreateAudioEditionDialog({
   const fileAdapters = listAdapters().filter(
     (adapter) => adapter.capabilities.audioFormats.length > 0
       && (adapter.id !== "pocket" || !isNativeMobile())
+      && (adapter.id !== "kokoro" || !isNativeMobile())
   );
   const preferredProvider = fileAdapters.some((adapter) => adapter.id === settings.tts.provider)
     ? settings.tts.provider
@@ -340,6 +343,7 @@ export function CreateAudioEditionDialog({
     const selected = listAdapters().find(
       (adapter) => adapter.id === tts.provider && adapter.capabilities.audioFormats.length > 0
         && (adapter.id !== "pocket" || !isNativeMobile())
+      && (adapter.id !== "kokoro" || !isNativeMobile())
     );
     const id = selected?.id ?? "";
     const config = getProviderSettings(tts, id);
@@ -443,6 +447,13 @@ export function CreateAudioEditionDialog({
       baseList = [...POCKET_VOICES].sort((a, b) =>
         Number(b.language === language) - Number(a.language === language)
       );
+    } else if (provider === "kokoro") {
+      baseList = KOKORO_V1_0_VOICES.map((v) => ({
+        id: v.id,
+        name: v.name,
+        gender: v.gender === "female" ? "Female" : "Male",
+        description: `${v.accent} (${v.language})`,
+      }));
     } else if (provider === "openai") {
       baseList = OPENAI_DEFAULT_VOICES;
     } else if (provider === "elevenlabs") {

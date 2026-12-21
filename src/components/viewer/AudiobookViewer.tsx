@@ -17,7 +17,6 @@ import { useTabId as useSessionAudioTabId } from "../common/Tabs/TabContent";
 
 import { GLOBAL_AUDIO_PLAYBACK_ENABLED } from "../../services/audio/audioPlaybackRollout";
 import { useAudioPlaybackStore } from "../../stores/audioPlaybackStore";
-import { useAccountStore } from "../../stores/accountStore";
 import { runAudioAction } from "../audio/audioPlayerActions";
 import { getActiveSession } from "../../utils/listeningSessionService";
 import { useState, useRef, useEffect, useCallback, useMemo, type SyntheticEvent } from "react";
@@ -349,7 +348,7 @@ function AudiobookViewerSurface({
   queueKeys,
 }: AudiobookViewerProps) {
   const controllerBacked = controllerBackedProp ?? GLOBAL_AUDIO_PLAYBACK_ENABLED;
-  const profileKey = useAccountStore((state) => (state.user?.id ? `account:${state.user.id}` : "local"));
+  const profileKey = "local";
   const internalAudioRef = useRef<HTMLAudioElement>(null);
   const reportSessionPlayback = useSessionPlayback(true);
   useActiveLearningSpan(

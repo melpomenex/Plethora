@@ -147,7 +147,7 @@ describe("LessonView authority surface", () => {
     } as Awaited<ReturnType<typeof prepareLessonHelp>>);
     vi.mocked(runTutorTurn)
       .mockResolvedValueOnce({ output: { move: "hint", content: "Compare the two definitions." } } as Awaited<ReturnType<typeof runTutorTurn>>)
-      .mockResolvedValueOnce({ output: { move: "explain", content: "Here is how the two concepts relate." } } as Awaited<ReturnType<typeof runTutorTurn>>);
+      .mockResolvedValueOnce({ output: { move: "explain", content: "Here is how the two concepts relate.\n```plethora-3d\n{\"template\":\"cross\"}\n```" } } as Awaited<ReturnType<typeof runTutorTurn>>);
     vi.mocked(saveStudyPlanLessonCheckpoint).mockImplementation(async (input) => ({
       ...savedLesson,
       ...input,
@@ -165,6 +165,7 @@ describe("LessonView authority surface", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Explain directly" }));
     expect(await screen.findByText("Here is how the two concepts relate.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show me" })).toHaveAttribute("aria-expanded", "false");
     expect(saveStudyPlanLessonCheckpoint).toHaveBeenLastCalledWith(expect.objectContaining({
       expectedRevision: 2,
       answerDraft: "Draft",

@@ -421,10 +421,7 @@ async fn semantic_topk(
     Ok((deduped, scanned))
 }
 
-fn dedup_and_sort_topk(
-    heap: BinaryHeap<Reverse<ScoredCandidate>>,
-    k: usize,
-) -> Vec<SearchResult> {
+fn dedup_and_sort_topk(heap: BinaryHeap<Reverse<ScoredCandidate>>, k: usize) -> Vec<SearchResult> {
     let mut out: Vec<SearchResult> = heap.into_iter().map(|Reverse(e)| e.result).collect();
     out.sort_by(|a, b| {
         b.score
@@ -534,9 +531,9 @@ fn row_to_result(row: sqlx::sqlite::SqliteRow, score: f32, mode: &str) -> Search
 
 fn extract_lexical_tokens(query: &str) -> Vec<String> {
     const STOPWORDS: &[&str] = &[
-        "a", "an", "and", "are", "as", "at", "be", "been", "by", "for", "from", "how", "in",
-        "is", "it", "its", "of", "on", "or", "that", "the", "this", "to", "was", "were", "what",
-        "when", "where", "which", "who", "why", "with",
+        "a", "an", "and", "are", "as", "at", "be", "been", "by", "for", "from", "how", "in", "is",
+        "it", "its", "of", "on", "or", "that", "the", "this", "to", "was", "were", "what", "when",
+        "where", "which", "who", "why", "with",
     ];
     let all_tokens: Vec<String> = query
         .split_whitespace()
@@ -692,15 +689,14 @@ async fn lexical_results(
         .as_ref()
         .is_some_and(|ids| !ids.is_empty() && ids.len() <= 32);
 
-    if let Some(doc_ids) = filters.document_ids.as_ref().filter(|_| use_scoped_fast_path) {
-        for result in scoped_document_lexical_chunks(
-            repo,
-            query,
-            k,
-            doc_ids,
-            filters.source_types.as_deref(),
-        )
-        .await?
+    if let Some(doc_ids) = filters
+        .document_ids
+        .as_ref()
+        .filter(|_| use_scoped_fast_path)
+    {
+        for result in
+            scoped_document_lexical_chunks(repo, query, k, doc_ids, filters.source_types.as_deref())
+                .await?
         {
             if seen_chunk_ids.insert(result.chunk_id.clone()) {
                 out.push(result);

@@ -4,8 +4,8 @@ use crate::database::{LearningGoalRepository, Repository};
 use crate::error::Result;
 use crate::models::learning_goal::{
     CreateLearningGoalInput, EvaluateGoalFeasibilityContext, EvolveLearningGoalInput,
-    GoalFeasibilityReport, GoalSourceKind, LearningGoal, LearningGoalMilestone,
-    LearningGoalSource, LinkGoalSourceInput, ListLearningGoalsFilter, UpdateLearningGoalInput,
+    GoalFeasibilityReport, GoalSourceKind, LearningGoal, LearningGoalMilestone, LearningGoalSource,
+    LinkGoalSourceInput, ListLearningGoalsFilter, UpdateLearningGoalInput,
     UpsertGoalMilestoneInput,
 };
 use tauri::State;

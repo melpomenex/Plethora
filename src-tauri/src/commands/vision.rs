@@ -165,8 +165,7 @@ pub async fn snap_image_bytes_to_extract_inner(
     repo: &Repository,
     engine: &MirageEngine,
 ) -> Result<MirageSnapExtractResult> {
-    let (source_asset, _) =
-        ingest_image_bytes(bytes.clone(), mime_type, file_name, repo).await?;
+    let (source_asset, _) = ingest_image_bytes(bytes.clone(), mime_type, file_name, repo).await?;
 
     let (response, rgb_buf) = engine
         .describe_image_bytes(bytes, MirageRequestOptions::default())
@@ -191,9 +190,13 @@ pub async fn snap_image_bytes_to_extract_inner(
             }
             if let Ok(png_bytes) = crop_rgb_bbox_to_png(&rgb_buf, fig.bbox) {
                 let crop_name = format!("mirage-figure-{}.png", fig.object_id);
-                if let Ok((crop_asset, _)) =
-                    ingest_image_bytes(png_bytes, Some("image/png".to_string()), Some(crop_name), repo)
-                        .await
+                if let Ok((crop_asset, _)) = ingest_image_bytes(
+                    png_bytes,
+                    Some("image/png".to_string()),
+                    Some(crop_name),
+                    repo,
+                )
+                .await
                 {
                     cropped_by_obj.insert(fig.object_id.clone(), crop_asset.id.clone());
                     cropped_figure_asset_ids.push(crop_asset.id.clone());
@@ -213,7 +216,10 @@ pub async fn snap_image_bytes_to_extract_inner(
 
     let mut merged_tags = tags.unwrap_or_default();
     for t in auto_tags {
-        if !merged_tags.iter().any(|existing| existing.eq_ignore_ascii_case(&t)) {
+        if !merged_tags
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(&t))
+        {
             merged_tags.push(t);
         }
     }
@@ -311,7 +317,8 @@ pub async fn mirage_generate_occlusion_cards(
         ));
     };
 
-    let bytes = resolve_image_bytes(None, None, Some(resolved_asset_id.clone()), repo.inner()).await?;
+    let bytes =
+        resolve_image_bytes(None, None, Some(resolved_asset_id.clone()), repo.inner()).await?;
     let (response, _) = engine
         .describe_image_bytes(bytes, MirageRequestOptions::default())
         .await?;
@@ -425,7 +432,10 @@ pub async fn mirage_create_region_occlusion_card(
     item.document_id = document_id;
     item.answer = region.label;
     item.image_asset_ids = vec![asset_id.clone()];
-    item.tags = vec!["image-occlusion".to_string(), "mirage-tap-to-mask".to_string()];
+    item.tags = vec![
+        "image-occlusion".to_string(),
+        "mirage-tap-to-mask".to_string(),
+    ];
     item.interaction_metadata = Some(json!({
         "interactionType": "image-occlusion",
         "imageOcclusionAssetId": asset_id,

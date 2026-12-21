@@ -48,7 +48,7 @@ const SUPPORTED_FILE_TYPES: Record<string, string> = {
 };
 
 /** File extensions we can import (fallback when MIME type is generic or missing) */
-const SUPPORTED_EXTENSIONS = ["pdf", "epub", "txt", "md", "markdown", "html", "htm", "json", "apkg", "png", "jpg", "jpeg", "gif", "webp", "svg"];
+const SUPPORTED_EXTENSIONS = ["pdf", "epub", "txt", "text", "md", "markdown", "html", "htm", "json", "docx", "pptx", "odt", "rtf", "csv", "apkg", "png", "jpg", "jpeg", "gif", "webp", "svg"];
 
 interface PastedFile {
   blob: Blob;

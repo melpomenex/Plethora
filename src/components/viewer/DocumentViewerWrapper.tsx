@@ -71,6 +71,7 @@ interface DocumentViewerWithAssistantProps {
   highlightQuery?: string;
   initialJump?: DocumentInitialJump;
   readingStopSession?: ComponentProps<typeof BaseDocumentViewer>["readingStopSession"];
+  readingStopUnavailable?: boolean;
   onReadingControlsDock?: ComponentProps<typeof BaseDocumentViewer>["onReadingControlsDock"];
   onReadableHtml?: ComponentProps<typeof BaseDocumentViewer>["onReadableHtml"];
   onReadableSource?: ComponentProps<typeof BaseDocumentViewer>["onReadableSource"];
@@ -138,6 +139,7 @@ export function DocumentViewer({
   highlightQuery,
   initialJump,
   readingStopSession,
+  readingStopUnavailable,
   onReadingControlsDock,
   onReadableHtml,
   onReadableSource,
@@ -890,6 +892,7 @@ export function DocumentViewer({
         highlightQuery={highlightQuery}
         initialJump={initialJump}
         readingStopSession={readingStopSession}
+        readingStopUnavailable={readingStopUnavailable}
         onReadingControlsDock={onReadingControlsDock}
         onReadableHtml={onReadableHtml}
         onReadableSource={onReadableSource}

@@ -163,9 +163,12 @@ export async function runAiAction<T>(
   },
   /** Short human label used in the fallback toast, e.g. "Summarization". */
   label: string,
-  requirement: OnDeviceRequirement = "prompt"
+  requirement: OnDeviceRequirement = "prompt",
+  signal?: AbortSignal,
 ): Promise<T | null> {
+  signal?.throwIfAborted();
   const path = await resolveAiPath(requirement);
+  signal?.throwIfAborted();
   if (path === "none") return null;
   if (path === "cloud") {
     // Change C §4.3: one-time cloud-AI disclosure before any content leaves
@@ -177,11 +180,13 @@ export async function runAiAction<T>(
       ? providerAllowsKeylessAccess(config.provider, config.baseUrl)
       : false;
     const disclosed = await ensureCloudAiDisclosure({
+      signal,
       featureClass: "ai_actions",
       provider: config?.provider ?? "cloud",
       baseUrl: config?.baseUrl, model: config?.model,
       isLocal,
     });
+    signal?.throwIfAborted();
     if (!disclosed) {
       useToastStore.getState().addToast({
         type: ToastType.Warning,
@@ -196,6 +201,7 @@ export async function runAiAction<T>(
   try {
     return await action.onDevice();
   } catch (error) {
+    signal?.throwIfAborted();
     // A cancellation is the user's decision, not a failure to route around —
     // this holds for both `OnDeviceAiError(cancelled)` and unified
     // `AIError(Cancelled)` from the task layer.
@@ -221,8 +227,10 @@ export async function runAiAction<T>(
       throw typed;
     }
 
+    signal?.throwIfAborted();
     const fallback = getActiveCloudConfig();
     if (!fallback || !await ensureCloudAiDisclosure({
+      signal,
       featureClass: "ai_actions", provider: fallback.provider, model: fallback.model, baseUrl: fallback.baseUrl,
     })) throw typed;
 

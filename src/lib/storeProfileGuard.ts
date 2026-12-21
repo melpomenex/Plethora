@@ -8,15 +8,10 @@
  * tested without running a build.
  */
 
-import { PLETHORA_LEGACY_API_URL } from "../config/apiUrl";
 
 export const FORBIDDEN_STORE_ARTIFACT_PATTERNS: readonly { pattern: RegExp; reason: string }[] = [
   { pattern: /https?:\/\/(localhost|127\.0\.0\.1|\[::1\])/gi, reason: "dev/loopback HTTP endpoint" },
   { pattern: /wss?:\/\/(localhost|127\.0\.0\.1|\[::1\])/gi, reason: "dev/loopback WebSocket endpoint" },
-  {
-    pattern: new RegExp(PLETHORA_LEGACY_API_URL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"),
-    reason: "obsolete provisional API domain (use api.useplethora.com)",
-  },
 ];
 
 /** Returns a violation list (empty = clean). */
@@ -54,6 +49,8 @@ function reviewedLoopback(code: string, index: number, file: string): boolean {
     return literal.startsWith('http://127.0.0.1:"');
   }
   if (module === "help-bundle" && prefix.endsWith('window.location.origin:"')) return literal.startsWith('https://localhost/"');
+  // Managed Vega is a native-only, fixed and authenticated loopback endpoint.
+  if (module === "layaRuntime" && /^http:\/\/127\.0\.0\.1:8001"/.test(literal)) return true;
   // Existing user-selected local AI and Anki endpoints. Do not include any
   // Plethora backend, development server or arbitrary loopback URL here.
   const providers: Record<string, string[]> = {

@@ -4,7 +4,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 python3 scripts/store-qualification.py android-play --preflight
 export PLETHORA_BUILD_PROFILE=store PLETHORA_DISTRIBUTION=android-play PLETHORA_TAURI=1
-export VITE_PLETHORA_API_URL=https://api.useplethora.com
 export ORG_GRADLE_PROJECT_plethoraNativeBackEnabled=true
 unset PLETHORA_UNSIGNED_PLAY_QA
 case "$#:$*" in

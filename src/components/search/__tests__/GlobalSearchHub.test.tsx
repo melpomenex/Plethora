@@ -452,7 +452,7 @@ describe("GlobalSearch hub mode", () => {
     expect(titleCount("RSS")).toBe(1);
     expect(titleCount("Podcasts")).toBe(1);
     expect(titleCount("Knowledge Sphere")).toBe(1);
-    expect(titleCount("Document Q&A")).toBe(1);
+    expect(titleCount("Ask")).toBe(1);
     expect(titleCount("Settings")).toBe(1);
   });
 

@@ -139,12 +139,7 @@ impl DropboxProvider {
 
     /// Generate PKCE (Proof Key for Code Exchange) parameters
     fn generate_pkce(&self) -> (String, String, String) {
-        use std::time::{SystemTime, UNIX_EPOCH};
-        let timestamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("system time before UNIX epoch")
-            .as_secs();
-        let state = format!("dropbox_{}", timestamp);
+        let state = format!("dropbox_{}", uuid::Uuid::new_v4().simple());
 
         // Generate code verifier (random 43-128 characters)
         use rand::Rng;

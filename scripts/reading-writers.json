@@ -80,6 +80,7 @@
   "src/components/viewer/DocumentViewer.tsx": {
     "row": 4,
     "grade": 2,
+    "indexedDB": 3,
     "decision": 1
   },
   "src/components/viewer/DueDateRescheduleControl.tsx": {
@@ -129,6 +130,12 @@
   },
   "src/lib/languagePacks/manager.ts": {
     "indexedDB": 6
+  },
+  "src/lib/pwa/profileRepository.ts": {
+    "indexedDB": 1
+  },
+  "src/lib/pwa/studyLifecycle.ts": {
+    "indexedDB": 1
   },
   "src/lib/smartTagging/browserOrganizationAdapter.ts": {
     "row": 1
@@ -190,6 +197,9 @@
   "src/visual/fixtures/audio-player-harness.tsx": {
     "indexedDB": 2
   },
+  "src/visual/fixtures/reading-stop-session.ts": {
+    "row": 3
+  },
   "src-tauri/src/ai_learning/indexer.rs": {
     "sql": 4
   },
@@ -200,6 +210,9 @@
     "sql": 6
   },
   "src-tauri/src/ai_learning/test_support.rs": {
+    "sql": 1
+  },
+  "src-tauri/src/backup/snapshot.rs": {
     "sql": 1
   },
   "src-tauri/src/browser_sync_server.rs": {
@@ -299,7 +312,7 @@
   },
   "src-tauri/src/database/document_privacy.rs": {
     "sql": 1,
-    "row": 7
+    "row": 6
   },
   "src-tauri/src/database/document_repository.rs": {
     "sql": 11,
@@ -353,7 +366,7 @@
     "sql": 3
   },
   "src-tauri/src/database/reading_legacy_source.rs": {
-    "sql": 2
+    "sql": 4
   },
   "src-tauri/src/database/reading_offer_preview.rs": {
     "sql": 3
@@ -418,20 +431,11 @@
   "src-tauri/src/study_json_import.rs": {
     "row": 1
   },
-  "src-tauri/src/sync/full_state.rs": {
-    "sql": 11
-  },
-  "src-tauri/src/sync/merge.rs": {
-    "sql": 6
-  },
   "src-tauri/src/twitter.rs": {
     "row": 2
   },
   "src-tauri/src/youtube.rs": {
     "sql": 2,
     "row": 1
-  },
-  "src/visual/fixtures/reading-stop-session.ts": {
-    "row": 3
   }
 }

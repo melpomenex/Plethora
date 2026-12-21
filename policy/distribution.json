@@ -1,6 +1,6 @@
 {
   "channels": {
-    "development": { "profile": "development", "os": "any", "grants": ["desktopCli", "localMcp", "remoteMcp", "updater", "apkInstall", "mockBilling", "commercial"] },
+    "development": { "profile": "development", "os": "any", "grants": ["desktopCli", "localMcp", "remoteMcp", "updater", "apkInstall"] },
     "linux": { "profile": "sideload", "os": "linux", "grants": ["desktopCli", "localMcp", "remoteMcp", "updater"] },
     "windows": { "profile": "sideload", "os": "windows", "grants": ["desktopCli", "localMcp", "remoteMcp", "updater"] },
     "macos": { "profile": "sideload", "os": "macos", "grants": ["desktopCli", "localMcp", "remoteMcp", "updater"] },

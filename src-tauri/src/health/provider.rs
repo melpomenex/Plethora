@@ -22,25 +22,25 @@ pub struct NormalizedIngestionBatch {
 #[derive(Debug, Clone, Default)]
 pub struct ProviderConfigContext {
     pub platform_os: String,
-    pub oauth_broker_url: Option<String>,
-    pub broker_configured_providers: Vec<String>,
-    pub broker_approved_providers: Vec<String>,
+    pub configured_providers: Vec<String>,
+    pub approved_providers: Vec<String>,
     pub healthkit_entitlement_enabled: bool,
 }
 
 impl ProviderConfigContext {
     pub fn from_env() -> Self {
         let platform_os = std::env::consts::OS.to_string();
-        let oauth_broker_url = std::env::var("PLETHORA_HEALTH_OAUTH_BROKER_URL")
-            .ok()
-            .filter(|v| !v.trim().is_empty());
-        let broker_configured_providers = std::env::var("PLETHORA_HEALTH_CONFIGURED_PROVIDERS")
-            .unwrap_or_default()
-            .split(',')
-            .map(|s| s.trim().to_ascii_lowercase())
-            .filter(|s| !s.is_empty())
-            .collect();
-        let broker_approved_providers = std::env::var("PLETHORA_HEALTH_APPROVED_PROVIDERS")
+        let configured_providers = [
+            HealthProviderId::Oura,
+            HealthProviderId::Whoop,
+            HealthProviderId::GoogleHealth,
+            HealthProviderId::Garmin,
+        ]
+        .into_iter()
+        .filter(|id| super::oauth::OAuthClient::from_env(*id).is_ok())
+        .map(|id| id.as_str().to_owned())
+        .collect();
+        let approved_providers = std::env::var("PLETHORA_HEALTH_APPROVED_PROVIDERS")
             .unwrap_or_default()
             .split(',')
             .map(|s| s.trim().to_ascii_lowercase())
@@ -49,9 +49,8 @@ impl ProviderConfigContext {
         let healthkit_entitlement_enabled = healthkit_enabled();
         Self {
             platform_os,
-            oauth_broker_url,
-            broker_configured_providers,
-            broker_approved_providers,
+            configured_providers,
+            approved_providers,
             healthkit_entitlement_enabled,
         }
     }
@@ -94,7 +93,11 @@ pub trait CloudHealthConnector: Send + Sync {
 }
 
 pub(crate) fn healthkit_enabled() -> bool {
-    if !cfg!(all(target_os = "ios", feature = "native-healthkit", not(plethora_store))) {
+    if !cfg!(all(
+        target_os = "ios",
+        feature = "native-healthkit",
+        not(plethora_store)
+    )) {
         return false;
     }
     serde_json::from_str::<serde_json::Value>(include_str!(

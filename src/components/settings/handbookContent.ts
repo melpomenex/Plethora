@@ -1,19 +1,18 @@
 import type { SupportedLocale } from "../../lib/i18n";
 
-import handbookDe from "../../../docs/USER_HANDBOOK.de.md?raw";
-import handbookEn from "../../../docs/USER_HANDBOOK.md?raw";
-import handbookEs from "../../../docs/USER_HANDBOOK.es.md?raw";
-import handbookFr from "../../../docs/USER_HANDBOOK.fr.md?raw";
-import handbookJa from "../../../docs/USER_HANDBOOK.ja.md?raw";
-import handbookZh from "../../../docs/USER_HANDBOOK.zh.md?raw";
+const handbookModules = import.meta.glob<string>("../../../docs/USER_HANDBOOK*.md", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
 
 const handbookByLocale: Record<SupportedLocale, string> = {
-  en: handbookEn,
-  zh: handbookZh,
-  es: handbookEs,
-  de: handbookDe,
-  fr: handbookFr,
-  ja: handbookJa,
+  en: handbookModules["../../../docs/USER_HANDBOOK.md"] ?? "",
+  zh: handbookModules["../../../docs/USER_HANDBOOK.zh.md"] ?? "",
+  es: handbookModules["../../../docs/USER_HANDBOOK.es.md"] ?? "",
+  de: handbookModules["../../../docs/USER_HANDBOOK.de.md"] ?? "",
+  fr: handbookModules["../../../docs/USER_HANDBOOK.fr.md"] ?? "",
+  ja: handbookModules["../../../docs/USER_HANDBOOK.ja.md"] ?? "",
 };
 
 function normalizeGeneratedMarkdown(markdown: string): string {
@@ -44,5 +43,5 @@ export function stripEmbeddedTableOfContents(markdown: string): string {
 }
 
 export function getHandbookMarkdown(locale: SupportedLocale): string {
-  return stripEmbeddedTableOfContents(handbookByLocale[locale] || handbookEn);
+  return stripEmbeddedTableOfContents(handbookByLocale[locale] || handbookByLocale.en);
 }

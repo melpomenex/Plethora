@@ -6,8 +6,12 @@ import { buildVisualArtifactFromPayload } from "../../lib/visuals/agent/orchestr
 import { saveVisualArtifact } from "../../lib/visuals/persistence/repository";
 import { useLLMProvidersStore } from "../../stores/llmProvidersStore";
 import { useSettingsStore } from "../../stores/settingsStore";
+import { getActiveConversationCloudConfig } from "../../lib/ai/providers/cloudProvider";
+import { ensureCloudAiDisclosure, type CloudAiDisclosureInfo } from "../../lib/privacy/cloudAiDisclosure";
+import { messageForCloudAiDisclosure } from "../../lib/privacy/cloudAiDisclosureUi";
 import {
-  explainPdfFigure, FigureReplyError, figureDestination, figureModelBlock, figureOutputTokens, isFigureVisionModel,
+  explainPdfFigure, FigureReplyError, figureChatGptDisclosure, figureDestination, figureModelBlock, figureOutputTokens,
+  isFigurePlanLimit, isFigureVisionModel,
   LOCAL_FIGURE_DEADLINE_MS, REMOTE_FIGURE_DEADLINE_MS, usesNativeLocalFigureStream,
   type FigureExplanation, type PdfFigureCrop,
 } from "../../lib/pdf/figureTutoring";
@@ -28,25 +32,28 @@ export function PdfFigureDialog({ crop, doc, pageNumber, onClose }: {
   const arrow = useId();
   const providers = useLLMProvidersStore((s) => s.providers);
   const strictLocalOnly = useSettingsStore((s) => s.settings.ai.strictLocalOnly === true);
+  const defaultProvider = useLLMProvidersStore(getActiveConversationCloudConfig);
   const options = providers.filter(isFigureVisionModel);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected = selectedId
-    ? options.find((provider) => provider.id === selectedId)
-    : options.find((provider) => !figureModelBlock({
-      isAiExcluded: doc.isAiExcluded || doc.metadata?.isAiExcluded,
-      isLocalOnly: doc.isLocalOnly || doc.metadata?.isLocalOnly,
-    }, strictLocalOnly, provider)) ?? options[0];
-  const destination = selected ? figureDestination(selected) : null;
-  const localStream = selected ? usesNativeLocalFigureStream(selected) : false;
-  const block = figureModelBlock({
+  const privacy = {
     isAiExcluded: doc.isAiExcluded || doc.metadata?.isAiExcluded,
     isLocalOnly: doc.isLocalOnly || doc.metadata?.isLocalOnly,
-  }, strictLocalOnly, selected);
+  };
+  const allowedOptions = options.filter((provider) => !figureModelBlock(privacy, strictLocalOnly, provider));
+  const selected = selectedId
+    ? options.find((provider) => provider.id === selectedId)
+    : allowedOptions.find((provider) => provider.id === defaultProvider?.id) ??
+      allowedOptions[0] ?? options.find((provider) => provider.id === defaultProvider?.id) ?? options[0];
+  const destination = selected ? figureDestination(selected) : null;
+  const localStream = selected ? usesNativeLocalFigureStream(selected) : false;
+  const block = figureModelBlock(privacy, strictLocalOnly, selected);
   const [pending, setPending] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [receiving, setReceiving] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [planLimit, setPlanLimit] = useState(false);
+  const [permission, setPermission] = useState<{ info: CloudAiDisclosureInfo; settle: (allowed: boolean) => void } | null>(null);
   const [result, setResult] = useState<FigureExplanation | null>(null);
   const [showCallouts, setShowCallouts] = useState(true);
 
@@ -93,8 +100,26 @@ export function PdfFigureDialog({ crop, doc, pageNumber, onClose }: {
     setCancelling(false);
     setResult(null);
     setError(null);
+    setPlanLimit(false);
     let timeout: number | undefined;
     try {
+      if (selected.provider === "chatgpt-plan") {
+        const allowed = await ensureCloudAiDisclosure({
+          ...figureChatGptDisclosure, model: selected.model, signal: controller.signal,
+        }, (info, signal) => new Promise<boolean>((resolve) => {
+          if (signal?.aborted) { resolve(false); return; }
+          const cancelled = () => settle(false);
+          const settle = (value: boolean) => {
+            signal?.removeEventListener("abort", cancelled);
+            if (!controller.signal.aborted) setPermission(null);
+            resolve(value);
+          };
+          signal?.addEventListener("abort", cancelled, { once: true });
+          setPermission({ info, settle });
+        }));
+        if (controller.signal.aborted) return;
+        if (!allowed) { setError("Nothing was sent to ChatGPT."); return; }
+      }
       // Never authorize a stale document or a different model/endpoint than was
       // disclosed. Default to no request if the document can't be reloaded.
       const fresh = await getDocumentAuto(doc.id);
@@ -143,6 +168,17 @@ export function PdfFigureDialog({ crop, doc, pageNumber, onClose }: {
       }
     } catch (failure) {
       if (!controller.signal.aborted) {
+        if (selected.provider === "chatgpt-plan" && isFigurePlanLimit(failure)) {
+          setError("ChatGPT has reached a usage limit. Your crop is still here. Check when access resets, or choose another vision model.");
+          setPlanLimit(true);
+          return;
+        }
+        const code = failure && typeof failure === "object" && "code" in failure ? failure.code : undefined;
+        if (selected.provider === "chatgpt-plan" &&
+            (code === "reconnect_required" || code === "sign_in_required" || code === "keychain_required")) {
+          setError("ChatGPT isn’t available through this connection. Reconnect ChatGPT in Settings → AI subscriptions, or unlock your device keychain if prompted.");
+          return;
+        }
         const message = failure instanceof FigureReplyError
           ? failure.message : localStream
             ? "Ollama couldn’t complete the request. Check that it’s running and the vision model is installed."
@@ -239,7 +275,7 @@ export function PdfFigureDialog({ crop, doc, pageNumber, onClose }: {
                 className="block w-full rounded-md border border-border bg-background px-2 py-2"
                 value={selected?.id ?? ""}
                 disabled={pending}
-                onChange={(event) => { setSelectedId(event.target.value); setResult(null); setError(null); }}
+                onChange={(event) => { setSelectedId(event.target.value); setResult(null); setError(null); setPlanLimit(false); }}
               >
                 {!selected && <option value="" disabled>Choose a model</option>}
                 {options.map((provider) => <option key={provider.id} value={provider.id}>{provider.name}: {provider.model}</option>)}
@@ -251,7 +287,9 @@ export function PdfFigureDialog({ crop, doc, pageNumber, onClose }: {
               <p id={disclosure} className="text-muted-foreground">
                 {destination.local
                   ? "The selected image stays on this device."
-                  : <>Only the image shown here goes to <span className="font-medium text-foreground">{destination.label}</span>. One model request, up to {figureOutputTokens(selected).toLocaleString()} output tokens. Your provider may charge for image input and the response.</>}
+                  : selected.provider === "chatgpt-plan"
+                    ? <>Only the image shown here is sent to ChatGPT, not the full PDF or surrounding text. This uses your ChatGPT plan allowance or available credits.</>
+                    : <>Only the image shown here goes to <span className="font-medium text-foreground">{destination.label}</span>. One model request, up to {figureOutputTokens(selected).toLocaleString()} output tokens. Your provider may charge for image input and the response.</>}
               </p>
               {!result && (
                 <button type="button" className="rounded-md bg-primary px-3 py-2 font-medium text-primary-foreground disabled:opacity-60" disabled={pending}
@@ -270,7 +308,22 @@ export function PdfFigureDialog({ crop, doc, pageNumber, onClose }: {
               <button type="button" className="rounded-md border border-border px-3 py-1.5 disabled:opacity-60" disabled={cancelling} onClick={cancelLocal}>Cancel request</button>
             </div>
           ) : pending && <p className="sr-only" role="status">Waiting for the selected vision model.</p>}
-          {error && <p role="alert">{error}</p>}
+          {permission && (
+            <section className="space-y-2 rounded-md border border-border p-3" aria-label="ChatGPT cloud permission">
+              <h3 className="font-semibold">Send content to ChatGPT?</h3>
+              <p className="whitespace-pre-line text-muted-foreground">{messageForCloudAiDisclosure(permission.info)}</p>
+              <div className="flex flex-wrap gap-2">
+                <button autoFocus type="button" className="rounded bg-primary px-3 py-2 text-primary-foreground" onClick={() => permission.settle(true)}>Allow and remember</button>
+                <button type="button" className="rounded border px-3 py-2" onClick={() => permission.settle(false)}>Cancel</button>
+              </div>
+            </section>
+          )}
+          {error && (
+            <div role="alert" className="space-y-2 rounded-md border border-border p-3">
+              <p>{error}</p>
+              {planLimit && <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer" className="font-medium underline">Manage ChatGPT usage</a>}
+            </div>
+          )}
           {result && (
             <section aria-label="Figure explanation" aria-live="polite" className="space-y-2">
               <h3 className="font-semibold">AI interpretation</h3>

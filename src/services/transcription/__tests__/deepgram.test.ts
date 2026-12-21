@@ -14,8 +14,6 @@ vi.mock("../../../stores/settingsStore", () => {
   const state = {
     settings: {
       audioTranscription: {
-        premiumMinutesUsed: 0,
-        premiumMonthlyAllowance: 120,
         deepgram: { apiKey: "deepgram-test-key" },
       },
     },

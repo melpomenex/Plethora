@@ -6,6 +6,7 @@ import { renderMarkdown } from "../../utils/markdown";
 import { parseAssistantThinking } from "../../utils/assistantThinking";
 
 import { splitInlineVisualsV2, type InlineVisualPartV2 } from "../../lib/visuals/agent/protocol";
+import { InlineSpatialDisclosure } from "../visuals/InlineSpatialDisclosure";
 import { UniversalDiagramCard } from "../visuals/UniversalDiagramCard";
 import "../study-plans/lessons/visualLesson.css";
 
@@ -20,6 +21,11 @@ function InlineDiagram({
   messageId?: string;
   streaming: boolean;
 }) {
+  if (part.type === "spatial-demo") {
+    return "demoId" in part
+      ? <InlineSpatialDisclosure key={part.demoId} demoId={part.demoId} />
+      : <InlineSpatialDisclosure key={messageId??part.rawScene} rawScene={part.rawScene} />;
+  }
   if (part.type === "visual") {
     return (
       <UniversalDiagramCard
@@ -59,6 +65,8 @@ interface AssistantResponseContentProps {
   className?: string;
   conversationId?: string;
   messageId?: string;
+  /** Do not expose spatial answers in a hint before the solution is revealed. */
+  allowSpatial?: boolean;
 }
 
 function ResponseBody({
@@ -125,6 +133,7 @@ export const AssistantResponseContent = memo(function AssistantResponseContent({
   className = "",
   conversationId,
   messageId,
+  allowSpatial = true,
 }: AssistantResponseContentProps) {
   const { t } = useI18n();
   const parsed = useMemo(() => parseAssistantThinking(content), [content]);
@@ -167,7 +176,7 @@ export const AssistantResponseContent = memo(function AssistantResponseContent({
       )}
       {visualParts.map((part,index)=><Fragment key={index}>{part.type==='text'
         ? <ResponseBody isAnswer onTimestampClick={onTimestampClick} content={part.content} markdown={markdown} className={bodyClassName}/>
-        : <InlineDiagram part={part} conversationId={conversationId} messageId={messageId} streaming={status === 'running'} />
+        : status === 'running' ? <span aria-busy="true">Drawing diagram…</span> : status === 'complete' && (allowSpatial || part.type !== 'spatial-demo') && <InlineDiagram part={part} conversationId={conversationId} messageId={messageId} streaming={false} />
       }</Fragment>)}
     </>
   );

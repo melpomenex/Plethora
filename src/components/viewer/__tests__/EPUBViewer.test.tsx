@@ -287,6 +287,51 @@ describe("EPUBViewer", () => {
     delete runtime.getRange;
   });
 
+  it("opens the selected-passage menu after the WebView clears a secondary-click range", async () => {
+    mobileState.isMobile = true;
+    const onContextMenu = vi.fn();
+    const bridge = { register: vi.fn(() => () => {}), invalidate: vi.fn() };
+    const reader = render(<EPUBViewer documentId="doc-book" fileUrl="mock.epub" fileName="fixture.epub"
+      onContextMenu={onContextMenu} selectionInteractionBridge={bridge} />);
+    await waitFor(() => expect(mockRendition.hooks.content.register).toHaveBeenCalled());
+    const frame = document.createElement("iframe");
+    document.body.appendChild(frame);
+    try {
+      const doc = frame.contentDocument!;
+      const win = frame.contentWindow!;
+      doc.body.textContent = "A selected passage";
+      vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(new DOMRect(100, 200, 400, 500));
+      const range = doc.createRange();
+      range.selectNodeContents(doc.body);
+      const selection = win.getSelection()!;
+      const hook = mockRendition.hooks.content.register.mock.calls.at(-1)![0];
+      act(() => hook({ document: doc, window: win, section: { index: 0 }, cfiFromRange: () => "epubcfi(/6/2!/4/2/1:0)" }));
+      const mouse = (type: string) => new MouseEvent(type, { bubbles: true, cancelable: true, button: 2, clientX: 10, clientY: 20 });
+      selection.addRange(range);
+      const touchMenu = mouse("contextmenu");
+      Object.defineProperty(touchMenu, "pointerType", { value: "touch" });
+      act(() => doc.body.dispatchEvent(touchMenu));
+      expect(onContextMenu).not.toHaveBeenCalled();
+
+      act(() => doc.body.dispatchEvent(mouse("mousedown")));
+      selection.removeAllRanges();
+      const contextMenu = mouse("contextmenu");
+      act(() => doc.body.dispatchEvent(contextMenu));
+      expect(contextMenu.defaultPrevented).toBe(true);
+      expect(onContextMenu).toHaveBeenCalledExactlyOnceWith({
+        x: 110, y: 220, selectedText: "A selected passage", annotations: [],
+        selectionContext: { type: "epub", documentId: "doc-book", cfiRange: "epubcfi(/6/2!/4/2/1:0)", selectedText: "A selected passage" },
+      });
+      const second = mouse("contextmenu");
+      act(() => doc.body.dispatchEvent(second));
+      expect(second.defaultPrevented).toBe(false);
+      expect(onContextMenu).toHaveBeenCalledTimes(1);
+    } finally {
+      reader.unmount();
+      frame.remove();
+    }
+  });
+
   it.each([false, true])("iframe vertical touch preserves continuous scrolling and genuine paginated navigation (paginated=%s)", async (paginated) => {
     mobileState.isMobile = true;
     mobileState.paginated = paginated;

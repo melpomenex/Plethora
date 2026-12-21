@@ -92,6 +92,7 @@ export function registerPaidConsentHandler(): () => void {
       confirmText: t("paidConsent.enable"),
       cancelText: t("paidConsent.cancel"),
       variant: "warning",
+      layer: "permission",
     });
 
     if (!granted) return false;

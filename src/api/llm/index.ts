@@ -76,6 +76,8 @@ export interface LLMRequest {
   context?: LLMContext;
   /** The task runner owns the single corrective attempt. Disable hidden transport recovery. */
   taskManagedRecovery?: boolean;
+  /** Only the standalone scientific reviewer can attach its rendered PNG to a plan request. */
+  diagramReview?: boolean;
   pinEndpoint?: boolean;
   /** Opt-in JSON response without extended thinking on a pinned Ollama stream. */
   ollamaFigureJson?: boolean;
@@ -265,6 +267,9 @@ export async function chatWithContext(
     provider, model, messages, context, apiKey, baseUrl, temperature,
     maxTokens, systemPrompt, contextFromRelatedCards, documentSnippetLength,
   );
+  if (isSubscriptionProvider(request.provider)) {
+    return completeWithSubscription(request.provider, request);
+  }
   return normalizeLLMResponse(await invokeCommand<unknown>("llm_chat_with_context", {
     ...request,
     ...await dispatchPermission(request),
@@ -304,7 +309,7 @@ export async function streamChatWithLLM(
   if (isSubscriptionProvider(request.provider)) {
     const response = await completeWithSubscription(request.provider, request, options.signal, options.onChunk);
     if (options.signal?.aborted) return;
-    options.onDone?.({ responseKind: response.responseKind });
+    options.onDone?.({ responseKind: response.responseKind, finishReason: response.finishReason, usage: response.usage });
     return;
   }
   if (!isTauri()) {
@@ -518,6 +523,7 @@ export interface ModelPricing {
  * Model information with pricing
  */
 export interface ModelInfo {
+  imageInput?: boolean;
   id: string;
   name: string;
   context_length?: number;

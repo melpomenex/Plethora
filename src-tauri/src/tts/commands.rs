@@ -89,20 +89,72 @@ pub async fn sherpa_tts_status(
     Ok(status)
 }
 
-/// Resolve an installed HF TTS model id to (dir, contract) for the engine.
+/// Locate a directly-installed Kokoro v1.0 directory under `<app_data_dir>/models/tts/`.
+fn resolve_local_kokoro(
+    app: &AppHandle,
+    model_id: &str,
+) -> Option<(std::path::PathBuf, crate::models::hf::adapters::RunContract)> {
+    if model_id != "kokoro-int8-multi-lang-v1_0" && model_id != "kokoro-multi-lang-v1_0" {
+        return None;
+    }
+    let app_data_dir = app.path().app_data_dir().ok()?;
+    let base = app_data_dir.join("models").join("tts").join(model_id);
+    // Support both flat extraction and nested archive folder layout.
+    let candidates = [base.clone(), base.join(model_id)];
+    for dir in candidates {
+        let model_file = ["model.int8.onnx", "model.onnx", "model.fp16.onnx"]
+            .iter()
+            .find(|name| dir.join(name).is_file())
+            .copied();
+        if let Some(model_file) = model_file {
+            if dir.join("tokens.txt").is_file() && dir.join("voices.bin").is_file() {
+                let data_dir = dir
+                    .join("espeak-ng-data")
+                    .is_dir()
+                    .then(|| "espeak-ng-data".to_string());
+                let contract = crate::models::hf::adapters::RunContract::SherpaTts {
+                    family: Some(SherpaTtsFamily::Kokoro),
+                    model_file: model_file.to_string(),
+                    tokens_file: Some("tokens.txt".to_string()),
+                    voices_file: Some("voices.bin".to_string()),
+                    text_encoder_file: None,
+                    vector_estimator_file: None,
+                    vocoder_file: None,
+                    tts_json_file: None,
+                    unicode_indexer_file: None,
+                    voice_bin_file: None,
+                    data_dir,
+                };
+                return Some((dir, contract));
+            }
+        }
+    }
+    None
+}
+
+/// Resolve an installed HF or local TTS model id to (dir, contract) for the engine.
 async fn resolve_model(
     app: &AppHandle,
     model_id: &str,
 ) -> Result<(std::path::PathBuf, crate::models::hf::adapters::RunContract), String> {
     let repo = app.state::<crate::database::Repository>();
-    resolve_installed_tts(repo.pool(), model_id)
-        .await
-        .ok_or_else(|| {
-            format!(
-                "Model '{model_id}' is not installed (or its files are missing). Install it from \
-                 the Hugging Face manager first."
-            )
-        })
+    if let Some(found) = resolve_installed_tts(repo.pool(), model_id).await {
+        return Ok(found);
+    }
+    if let Some(found) = resolve_local_kokoro(app, model_id) {
+        return Ok(found);
+    }
+    Err(format!(
+        "Model '{model_id}' is not installed (or its files are missing). Install it from \
+         the Hugging Face manager or place it under models/tts/{model_id}."
+    ))
+}
+
+fn is_supported_desktop_family(family: Option<SherpaTtsFamily>) -> bool {
+    matches!(
+        family,
+        Some(SherpaTtsFamily::Supertonic) | Some(SherpaTtsFamily::Kokoro)
+    )
 }
 
 #[tauri::command]
@@ -112,10 +164,10 @@ pub async fn sherpa_tts_load(
     model_id: String,
 ) -> Result<super::engine::LoadedModelInfo, String> {
     let (model_dir, contract) = resolve_model(&app, &model_id).await?;
-    if contract.effective_tts_family() != Some(SherpaTtsFamily::Supertonic) {
+    if !is_supported_desktop_family(contract.effective_tts_family()) {
         return Err(format!(
-            "Model '{model_id}' is not a Supertonic model; only Supertonic contracts are \
-             runnable by the desktop engine in this version."
+            "Model '{model_id}' is not a supported desktop sherpa-onnx TTS model; \
+             only Kokoro and Supertonic contracts are runnable in this version."
         ));
     }
     state.engine.load(model_id, model_dir, contract).await
@@ -135,10 +187,10 @@ pub async fn sherpa_tts_synthesize(
         return Err(runtime_available().unwrap_err());
     }
     let (model_dir, contract) = resolve_model(&app, &model_id).await?;
-    if contract.effective_tts_family() != Some(SherpaTtsFamily::Supertonic) {
+    if !is_supported_desktop_family(contract.effective_tts_family()) {
         return Err(format!(
-            "Model '{model_id}' is not a Supertonic model; only Supertonic contracts are \
-             runnable by the desktop engine in this version."
+            "Model '{model_id}' is not a supported desktop sherpa-onnx TTS model; \
+             only Kokoro and Supertonic contracts are runnable in this version."
         ));
     }
     // Load on demand (no-op when this model is already loaded).

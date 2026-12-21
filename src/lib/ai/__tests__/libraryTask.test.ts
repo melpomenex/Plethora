@@ -191,8 +191,9 @@ const CHUNK_B = "Active recall means retrieving an answer from memory rather tha
 
 describe("askLibraryTask definition", () => {
   it("gives library answers the same proactive visual instruction while preserving answer-field output", () => {
-    expect(askLibraryTask.systemInstruction).toContain("Include a relevant inline visual in the first answer");
-    expect(askLibraryTask.systemInstruction).toContain("unsupported by the active sources");
+    const prompt = askLibraryTask.buildInput({ query: "Explain the mechanism", sources: [] });
+    expect(prompt.text).toContain("Include a relevant inline visual in the first answer");
+    expect(prompt.text).toContain("unsupported by the active sources");
     expect(askLibraryTask.systemInstruction).toContain("place them within the answer text field");
   });
 

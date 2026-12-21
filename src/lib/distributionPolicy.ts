@@ -6,7 +6,17 @@ declare const __PLETHORA_DISTRIBUTION__: Distribution;
 export const distribution: Distribution = typeof __PLETHORA_DISTRIBUTION__ === "undefined"
   ? "development" : __PLETHORA_DISTRIBUTION__;
 
-export function resolveDistribution(id: string | undefined, profile: BuildProfile, runtime: string, os?: string): Distribution {
+/** Tauri hook targets can be triple-derived rather than the policy's OS names. */
+function canonicalTauriOs(os: string | undefined): string | undefined {
+  switch (os) {
+    case "darwin": return "macos";
+    case "androideabi": return "android";
+    default: return os;
+  }
+}
+
+export function resolveDistribution(id: string | undefined, profile: BuildProfile, runtime: string, rawOs?: string): Distribution {
+  const os = runtime === "tauri" ? canonicalTauriOs(rawOs) : rawOs;
   const channel = id ?? (profile === "development" ? "development" :
     profile === "sideload" ? (runtime !== "tauri" ? "web" : os === "android" ? "android-sideload" : os) : undefined);
   if (!channel || !Object.hasOwn(policy.channels, channel)) throw new Error("Missing or invalid PLETHORA_DISTRIBUTION");

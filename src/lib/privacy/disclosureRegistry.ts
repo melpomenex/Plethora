@@ -30,46 +30,25 @@ export const DISCLOSURE_REGISTRY: Record<string, PrivacyDisclosure> = {
       purposes: [],
     },
   },
-  health_oauth_broker: {
-    id: 'health_oauth_broker',
+  health_oauth: {
+    id: 'health_oauth',
     name: 'Wearable Provider Sign-in',
     category: 'integrations',
     dataLeavesDevice: true,
     trigger: 'opt_in',
-    destination: 'Plethora OAuth broker and the selected wearable provider',
+    destination: 'Configured OAuth endpoint and selected wearable provider',
     retention: 'Credentials processed during authorization, refresh, or revocation',
     encryptionState: 'in_transit_tls',
     thirdPartyInvolvement: 'The wearable provider selected during connection',
     userDeletable: true,
     localFallback: 'Manual sleep logs and local file imports',
     description:
-      'When you connect a configured wearable provider, the broker exchanges sign-in codes or tokens with that provider. Health records are downloaded directly from the provider to the local Health Vault.',
+      'When you connect a configured wearable provider, the app exchanges sign-in codes or tokens at the configured endpoint. Health records are downloaded directly from the provider to the local Health Vault.',
     labelMapping: {
       dataTypes: [],
       linkedToIdentity: false,
       usedForTracking: false,
       purposes: [],
-    },
-  },
-  cloud_sync: {
-    id: 'cloud_sync',
-    name: 'End-to-End Encrypted Cloud Sync',
-    category: 'sync',
-    dataLeavesDevice: true,
-    trigger: 'automatic',
-    destination: 'Plethora Cloud Object Store / Relay',
-    retention: 'Until deleted by user or account closure',
-    encryptionState: 'e2e_encrypted',
-    thirdPartyInvolvement: 'None (zero-knowledge ciphertext; server holds no keys)',
-    userDeletable: true,
-    localFallback: 'Local SQLite database and local device storage only',
-    description:
-      'Encrypted sync payloads and document blobs are encrypted on-device before transmission and decrypted only on authenticated client devices.',
-    labelMapping: {
-      dataTypes: ['user_content'],
-      linkedToIdentity: true,
-      usedForTracking: false,
-      purposes: ['app_functionality'],
     },
   },
   cloud_backup: {
@@ -78,7 +57,7 @@ export const DISCLOSURE_REGISTRY: Record<string, PrivacyDisclosure> = {
     category: 'sync',
     dataLeavesDevice: true,
     trigger: 'scheduled',
-    destination: 'Plethora Cloud Backup Vault / User BYO Cloud',
+    destination: 'User-configured backup destination',
     retention: 'Rolling 30-day retention or user-configured backup history',
     encryptionState: 'e2e_encrypted',
     thirdPartyInvolvement: 'None (encrypted with client-derived backup passphrase/key)',
@@ -99,7 +78,7 @@ export const DISCLOSURE_REGISTRY: Record<string, PrivacyDisclosure> = {
     category: 'ai',
     dataLeavesDevice: true,
     trigger: 'manual',
-    destination: 'Plethora AI Gateway / Configured Model Provider',
+    destination: 'Configured Model Provider',
     retention: 'Ephemeral processing (zero data retention for training)',
     encryptionState: 'in_transit_tls',
     thirdPartyInvolvement: 'OpenAI, Anthropic, DeepSeek, or OpenRouter (BYO key or Pro gateway)',
@@ -175,83 +154,6 @@ export const DISCLOSURE_REGISTRY: Record<string, PrivacyDisclosure> = {
       linkedToIdentity: true,
       usedForTracking: false,
       purposes: ['app_functionality'],
-    },
-  },
-  cloud_web_capture: {
-    id: 'cloud_web_capture',
-    name: 'Web Inbox & Remote Capture',
-    category: 'integrations',
-    dataLeavesDevice: true,
-    trigger: 'manual',
-    destination: 'Plethora Remote Capture Ingestion Queue',
-    retention: 'Until fetched and synced to local device inbox',
-    encryptionState: 'stored_encrypted',
-    thirdPartyInvolvement: 'None',
-    userDeletable: true,
-    localFallback: 'Local browser extension bridge and manual clipboard/HTML import',
-    description:
-      'URLs, newsletters, and articles sent from mobile share sheets or browser extensions to your reading inbox.',
-    labelMapping: {
-      dataTypes: ['user_content'],
-      linkedToIdentity: true,
-      usedForTracking: false,
-      purposes: ['app_functionality'],
-    },
-  },
-  // NOTE (Change C task 1.1): this entry is drafted from Proposal B's
-  // DOCUMENTED PLANNED flows (StoreKit 2 signed transaction JWS payloads
-  // forwarded to the Plethora server over TLS; App Store Server Notifications
-  // received server-side). Final wording is CONTINGENT on Proposal B's landed
-  // implementation — revisit destination/retention strings when B merges.
-  store_transactions: {
-    id: 'store_transactions',
-    name: 'Store Transactions & Entitlements',
-    category: 'core',
-    dataLeavesDevice: true,
-    trigger: 'manual',
-    destination: 'Apple App Store (StoreKit 2); signed transaction records forwarded to Plethora billing server',
-    retention:
-      'Minimal transaction identifiers and signed payloads retained for accounting, refunds, and entitlement restoration; no document content',
-    encryptionState: 'in_transit_tls',
-    thirdPartyInvolvement: 'Apple (App Store / StoreKit 2 / App Store Server Notifications)',
-    // Rationale for userDeletable=false: these are minimal financial records
-    // (transaction ids + Apple-signed JWS payloads) required for accounting,
-    // refund handling, and entitlement integrity. They contain no document or
-    // reading content. Account deletion (Proposal F) removes all
-    // account-linked personal data; transaction ledgers are retained per
-    // accounting obligations and disassociated from the deleted account.
-    userDeletable: false,
-    localFallback: 'None (billing requires Apple servers); all learning features work free without any purchase',
-    description:
-      'When you purchase, restore, or renew a subscription, Apple provides signed transaction records that Plethora forwards to its billing server over TLS to grant and restore your entitlements.',
-    labelMapping: {
-      dataTypes: ['purchases'],
-      linkedToIdentity: true,
-      usedForTracking: false,
-      purposes: ['app_functionality'],
-    },
-  },
-  web_analytics: {
-    id: 'web_analytics',
-    name: 'Web Analytics (Web/PWA builds only)',
-    category: 'telemetry',
-    dataLeavesDevice: true,
-    trigger: 'automatic',
-    destination: 'Vercel Analytics (loaded ONLY in browser web/PWA builds; never in native desktop/iOS apps)',
-    retention: 'Aggregated, cookieless page-view metrics per Vercel Web Analytics default retention',
-    encryptionState: 'in_transit_tls',
-    thirdPartyInvolvement: 'Vercel (cookieless, aggregated; no document content, no cross-app tracking)',
-    // Aggregated anonymous metrics cannot be attributed back to a user, so
-    // there is nothing user-deletable to offer.
-    userDeletable: false,
-    localFallback: 'Not loaded at all in native desktop/iOS builds — zero egress outside the browser web/PWA',
-    description:
-      'On web/PWA builds only, cookieless page-view counts are sent to Vercel Analytics. Native desktop and iOS builds never load it.',
-    labelMapping: {
-      dataTypes: ['usage_data'],
-      linkedToIdentity: false,
-      usedForTracking: false,
-      purposes: ['analytics'],
     },
   },
   telemetry_crash_reporting: {

@@ -39,7 +39,9 @@ pub fn probe_graphics_environment() -> GraphicsEnvironmentInfo {
             .unwrap_or_else(|| "unknown".to_string());
         let gpu_vendor = infer_vendor(&renderer);
         let compositor = std::env::var("XDG_CURRENT_DESKTOP")
-            .or_else(|_| std::env::var("HYPRLAND_INSTANCE_SIGNATURE").map(|_| "Hyprland".to_string()))
+            .or_else(|_| {
+                std::env::var("HYPRLAND_INSTANCE_SIGNATURE").map(|_| "Hyprland".to_string())
+            })
             .unwrap_or_else(|_| "unknown".to_string());
         let backend_str = match diag.decision.backend {
             crate::graphics::GraphicsBackend::Hardware => "hardware",

@@ -8,32 +8,8 @@
 // Cache namespace renamed to `plethora-` in the Phase B storage migration;
 // the activate handler purges every legacy `incrementum-*` cache. Bump the
 // version number to rotate precached content.
-const VERSION = 'plethora-v2-paper';
+const VERSION = 'plethora-v3';
 
-// Disable SW on localhost/dev (unregister and bypass all caching)
-const IS_DEV_HOST = self.location.hostname === 'localhost' || self.location.hostname === '127.0.0.1';
-
-if (IS_DEV_HOST) {
-  self.addEventListener('install', (event) => {
-    event.waitUntil(
-      (async () => {
-        await self.skipWaiting();
-        const registrations = await self.registration.unregister();
-        const keys = await caches.keys();
-        await Promise.all(keys.map((key) => caches.delete(key)));
-        return registrations;
-      })()
-    );
-  });
-
-  self.addEventListener('activate', (event) => {
-    event.waitUntil(self.clients.claim());
-  });
-
-  self.addEventListener('fetch', (event) => {
-    event.respondWith(fetch(event.request));
-  });
-}
 const CACHE_NAME = `${VERSION}-main`;
 const STATIC_CACHE = `${VERSION}-static`;
 const API_CACHE = `${VERSION}-api`;
@@ -48,6 +24,7 @@ const CACHE_DURATION = {
 
 // Static assets to cache on install
 const STATIC_ASSETS = [
+  /* built-assets */
   '/',
   '/index.html',
   '/manifest.json',
@@ -58,25 +35,19 @@ const STATIC_ASSETS = [
   '/icons/sprout-512x512.png',
 ];
 
-// API endpoints that should be cached
-const CACHEABLE_API_PATTERNS = [
-  '/api/documents',
-  '/api/queue',
-  '/api/review',
-  '/api/rss',
-  '/api/analytics',
-];
-
-// Install event - cache static assets
+// Install event - cache static assets without forced skipWaiting
 self.addEventListener('install', (event) => {
   console.log('[SW] Installing service worker:', VERSION);
 
   event.waitUntil(
-    // Local IndexedDB supplies startup data. API availability cannot decide
-    // whether the offline app shell installs.
     caches.open(STATIC_CACHE)
       .then((cache) => cache.addAll(STATIC_ASSETS))
-      .then(() => self.skipWaiting())
+      .then(async () => {
+        const allClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        for (const client of allClients) {
+          client.postMessage({ v: 1, type: 'UPDATE_READY', buildId: VERSION });
+        }
+      })
   );
 });
 
@@ -202,11 +173,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Handle API requests with special strategy
-  if (url.pathname.startsWith('/api')) {
-    event.respondWith(handleApiRequest(request));
-    return;
-  }
+  // Leave versioned API responses out of Cache Storage.
+  if (/^\/(?:api\/)?v1(?:\/|$)/.test(url.pathname)) return;
+
+  if (url.pathname.startsWith("/api/")) return;
 
   // Handle Web Share Target
   if (url.pathname === '/share-target') {
@@ -229,69 +199,6 @@ self.addEventListener('fetch', (event) => {
   // Handle all other requests with cache-first strategy
   event.respondWith(handleStaticRequest(request));
 });
-
-/**
- * Handle API requests with stale-while-revalidate strategy
- */
-async function handleApiRequest(request) {
-  const url = new URL(request.url);
-
-  // Check if this is a cacheable API endpoint
-  const isCacheable = CACHEABLE_API_PATTERNS.some(pattern =>
-    url.pathname.startsWith(pattern)
-  );
-
-  if (!isCacheable) {
-    // Non-cacheable API: network only with error handling
-    try {
-      return await fetch(request);
-    } catch (error) {
-      console.error('[SW] API request failed:', error);
-      return new Response(
-        JSON.stringify({
-          error: 'Network unavailable',
-          message: 'Could not connect to server. Please check your internet connection.'
-        }),
-        {
-          status: 503,
-          headers: { 'Content-Type': 'application/json' }
-        }
-      );
-    }
-  }
-
-  // Cacheable API: stale-while-revalidate
-  const cache = await caches.open(API_CACHE);
-  const cachedResponse = await cache.match(request);
-
-  // Fetch in background to update cache
-  const fetchPromise = fetch(request)
-    .then((response) => {
-      // Only cache successful responses
-      if (response && response.status === 200) {
-        // Clone before caching since response can only be read once
-        const responseClone = response.clone();
-        cache.put(request, responseClone);
-      }
-      return response;
-    })
-    .catch((error) => {
-      console.error('[SW] API fetch failed:', error);
-      // If network fails and we have a cached response, use it
-      if (cachedResponse) {
-        return cachedResponse;
-      }
-      throw error;
-    });
-
-  // Return cached response immediately, update in background
-  if (cachedResponse) {
-    return cachedResponse;
-  }
-
-  // No cache, wait for network
-  return fetchPromise;
-}
 
 /**
  * Handle navigation requests (SPA routing)
@@ -375,7 +282,7 @@ async function handleNavigationRequest(request) {
  */
 async function handleImageRequest(request) {
   const cache = await caches.open(STATIC_CACHE);
-  const cachedResponse = await cache.match(request);
+  const cachedResponse = await caches.match(request);
 
   if (cachedResponse) {
     // Check if cache is still valid (7 days)
@@ -431,7 +338,7 @@ async function handleStaticRequest(request) {
       }
       return response;
     } catch {
-      const cachedResponse = await cache.match(request);
+      const cachedResponse = await caches.match(request);
       if (cachedResponse) return cachedResponse;
       return new Response('Resource not available offline', { status: 404 });
     }
@@ -439,7 +346,7 @@ async function handleStaticRequest(request) {
 
   // Cache-first for truly static assets
   const cache = await caches.open(CACHE_NAME);
-  const cachedResponse = await cache.match(request);
+  const cachedResponse = await caches.match(request);
 
   if (cachedResponse) {
     return cachedResponse;
@@ -458,58 +365,6 @@ async function handleStaticRequest(request) {
     console.error('[SW] Static fetch failed:', error);
     return new Response('Resource not available offline', { status: 404 });
   }
-}
-
-/**
- * Background sync for offline actions
- */
-self.addEventListener('sync', (event) => {
-  console.log('[SW] Background sync:', event.tag);
-
-  if (event.tag === 'sync-review-progress') {
-    event.waitUntil(syncReviewProgress());
-  }
-});
-
-/**
- * Sync review progress when back online
- */
-async function syncReviewProgress() {
-  try {
-    // Get pending sync data from IndexedDB
-    const pendingSync = await getPendingSyncData();
-
-    // Send to server
-    for (const item of pendingSync) {
-      await fetch('/api/review/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(item.data),
-      });
-
-      // Remove from pending after successful sync
-      await removePendingSyncData(item.id);
-    }
-  } catch (error) {
-    console.error('[SW] Background sync failed:', error);
-  }
-}
-
-/**
- * Get pending sync data from IndexedDB
- */
-async function getPendingSyncData() {
-  // This would interact with IndexedDB to get offline actions
-  // For now, return empty array
-  return [];
-}
-
-/**
- * Remove pending sync data after successful sync
- */
-async function removePendingSyncData(id) {
-  // This would remove the item from IndexedDB
-  console.log('[SW] Removing synced item:', id);
 }
 
 /**
@@ -588,15 +443,19 @@ self.addEventListener('notificationclose', (event) => {
  * Message handler for manual cache control and notifications
  */
 self.addEventListener('message', (event) => {
-  const { action, data, type, payload } = event.data;
+  if (event.origin && event.origin !== self.location.origin) {
+    return;
+  }
+  if (!event.data || typeof event.data !== 'object') return;
+  const { action, data, type, payload, v, buildId } = event.data;
 
   switch (action || type) {
+    case 'SKIP_WAITING':
     case 'skipWaiting':
+      if (v === 1 && buildId && buildId !== VERSION) {
+        return;
+      }
       self.skipWaiting();
-      break;
-
-    case 'cache-documents':
-      event.waitUntil(cacheDocuments(data));
       break;
 
     case 'clear-cache':
@@ -635,24 +494,6 @@ self.addEventListener('message', (event) => {
       break;
   }
 });
-
-/**
- * Cache specific documents for offline reading
- */
-async function cacheDocuments(documentIds) {
-  const cache = await caches.open(API_CACHE);
-
-  for (const id of documentIds) {
-    try {
-      const response = await fetch(`/api/documents/${id}`);
-      if (response.ok) {
-        await cache.put(`/api/documents/${id}`, response);
-      }
-    } catch (error) {
-      console.error(`[SW] Failed to cache document ${id}:`, error);
-    }
-  }
-}
 
 /**
  * Clear all caches

@@ -246,3 +246,85 @@
   justify-content: space-between;
   font-weight: 500;
 }
+
+/* Only vetted 3D demonstrations use this disclosure. */
+.uv-show-me {
+  margin: 0.125rem 0 0.5rem;
+}
+
+.uv-show-me-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2rem;
+  min-width: 2rem;
+  padding: 0.25rem 0.5rem;
+  box-sizing: border-box;
+  list-style: none;
+  border: 1px solid transparent;
+  border-radius: 0.375rem;
+  color: var(--color-on-surface-variant, inherit);
+  cursor: pointer;
+  font-size: 0.75rem;
+  user-select: none;
+}
+
+.uv-show-me-trigger:is(:hover, :focus-visible),
+.uv-show-me-trigger[aria-expanded="true"] {
+  border-color: var(--color-outline-variant, rgba(148, 163, 184, 0.35));
+  background: var(--color-surface-container-high, rgba(148, 163, 184, 0.14));
+}
+
+.uv-show-me-trigger:focus-visible {
+  outline: 2px solid var(--color-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .uv-show-me-label {
+    visibility: hidden;
+    position: absolute;
+    inset-inline-start: calc(100% + 0.25rem);
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 2;
+    padding: 0.25rem 0.5rem;
+    white-space: nowrap;
+    border-radius: 0.25rem;
+    background: var(--color-inverse-surface, #253044);
+    color: var(--color-inverse-on-surface, #fff);
+  }
+
+  .uv-show-me-trigger:is(:hover, :focus-visible) .uv-show-me-label {
+    visibility: visible;
+  }
+}
+
+@media (any-pointer: coarse) {
+  .uv-show-me-trigger { min-height: 2.75rem; min-width: 2.75rem; }
+}
+
+.uv-inline-spatial { min-width: 0; margin: 0.375rem 0; padding: 0.625rem; border: 1px solid var(--border); border-radius: 0.5rem; }
+.uv-inline-spatial figcaption { font-weight: 600; }
+.uv-inline-spatial-stage { position: relative; overflow: hidden; width: 100%; height: clamp(190px, 43vw, 340px); background: #111827; border-radius: 0.375rem; }
+.uv-inline-spatial-stage canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+.uv-inline-spatial-stage canvas:active { cursor: grabbing; }
+.uv-inline-spatial-stage .tag { position: absolute; inset: 0 auto auto 0; padding: 0.12rem 0.25rem; color: #fff; background: #172234; border-inline-start: 2px solid; border-radius: 0.25rem; font-size: 0.7rem; pointer-events: none; }
+.uv-inline-spatial-controls { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; }
+.uv-inline-spatial-controls label { display: flex; flex: 1 1 9rem; flex-direction: column; min-width: 0; font-size: 0.8rem; }
+.uv-inline-spatial-reset { min-height: 2rem; text-decoration: underline; }
+.uv-inline-spatial { overflow-wrap: anywhere; max-width: 100%; box-sizing: border-box; }
+.uv-inline-spatial[data-expanded="true"] { position: fixed; inset: 0; z-index: 1000; overflow: auto; overscroll-behavior: contain; background: var(--color-surface, Canvas); }
+.uv-inline-spatial[data-expanded="true"] .uv-inline-spatial-stage { height: 60dvh; }
+.uv-inline-spatial-stage { background: #f0f4fa; }
+:root[data-theme="dark"] .uv-inline-spatial-stage { background: #101827; }
+.uv-inline-spatial-controls { align-items: center; margin-block: 0.45rem; }
+.uv-inline-spatial-controls :is(button,select) { max-width: 100%; min-height: 2.25rem; padding: .3rem .55rem; border: 1px solid var(--border); border-radius: .4rem; font-size: .85rem; }
+.uv-inline-spatial-controls button[aria-pressed="true"] { background: color-mix(in srgb,currentColor 10%,transparent); }
+.uv-inline-spatial-values { display: flex; flex-wrap: wrap; gap: .25rem .75rem; font-size: .8rem; font-variant-numeric: tabular-nums; }
+.uv-inline-spatial textarea { width: 100%; border: 1px solid var(--border); border-radius: .4rem; }
+.uv-inline-spatial summary { cursor: pointer; margin-block: .45rem; }
+@media (any-pointer: coarse) {
+  .uv-inline-spatial-controls :is(button,select,input) { min-height: 2.75rem; }
+}

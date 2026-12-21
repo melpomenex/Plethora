@@ -2,9 +2,6 @@
 
 use crate::error::{PlethoraError, Result};
 use crate::models::position::{Bookmark, DocumentPosition, ReadingSession};
-use crate::sync::journal::{journal_entity, notify_after_commit};
-use crate::sync::payload;
-use crate::sync::types::{EntityType, SyncOperation};
 use sqlx::{Pool, Sqlite};
 use uuid::Uuid;
 
@@ -72,28 +69,9 @@ impl PositionService {
         .await
         .map_err(|e| PlethoraError::Internal(format!("Failed to save position: {}", e)))?;
 
-        let item_payload = payload::document_position_payload(
-            document_id,
-            Some(position_json.as_str()),
-            Some(progress as f64),
-            None,
-            None,
-            None,
-        )
-        .map_err(|e| PlethoraError::Internal(format!("Sync payload encode failed: {e}")))?;
-        journal_entity(
-            &mut tx,
-            EntityType::Document,
-            document_id,
-            SyncOperation::Update,
-            None,
-            item_payload,
-        )
-        .await?;
         tx.commit().await.map_err(|e| {
             PlethoraError::Internal(format!("Failed to commit position transaction: {e}"))
         })?;
-        notify_after_commit();
 
         Ok(())
     }

@@ -40,6 +40,7 @@ export function providerErrorName(id: string): string {
     case "groq": return "Groq";
     case "fal": return "Fal";
     case "pocket": return "Pocket TTS";
+    case "kokoro": return "Kokoro-82M";
     case "system": return "System TTS";
     default: return id || "TTS provider";
   }

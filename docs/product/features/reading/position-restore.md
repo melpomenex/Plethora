@@ -26,7 +26,6 @@ actions:
 related:
   - reader.pdf.page_mode
   - reader.epub.cfi
-  - sync.yjs_cloud
 ---
 
 # Reading Position Persistence

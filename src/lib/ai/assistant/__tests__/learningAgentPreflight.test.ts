@@ -36,6 +36,7 @@ vi.mock("../../provider", async (importOriginal) => {
 });
 vi.mock("../../../privacy/cloudAiDisclosure", () => ({
   ensureCloudAiDisclosure: async () => disclosureAllowed.value,
+  getCloudAiDisclosureBlockReason: () => undefined,
 }));
 
 import { preflightLearningAgent, createLearningAgentGuard } from "../learningAgent";

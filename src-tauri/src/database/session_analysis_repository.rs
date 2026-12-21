@@ -561,7 +561,6 @@ impl SessionAnalysisRepository {
                 });
             } else {
                 tx.commit().await.map_err(SessionOperationError::from)?;
-                crate::sync::journal::notify_after_commit();
                 let accepted_count = results.len();
                 return Ok(AcceptSessionDraftsResponse {
                     results,
@@ -611,7 +610,6 @@ impl SessionAnalysisRepository {
                             });
                             failed_count += 1;
                         } else {
-                            crate::sync::journal::notify_after_commit();
                             results.push(AcceptSessionDraftResult {
                                 draft_id: spec.draft_id.clone(),
                                 success: true,

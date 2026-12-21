@@ -1,4 +1,3 @@
-import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -24,13 +23,10 @@ const ROOT = path.resolve(__dirname, "../..");
 const PARTIAL_WITH_AS_ANY = /\bupdate\w*Document\w*\(\s*\{[^}]*\}\s*as\s+any\b/;
 
 function listSourceFiles(): string[] {
-  return execSync("git ls-files 'src/**/*.ts' 'src/**/*.tsx'", { cwd: ROOT, encoding: "utf8" })
-    .split("\n")
-    .map((f) => f.trim())
-    .filter((f) => f.endsWith(".ts") || f.endsWith(".tsx"))
-    .filter((f) => !/\.test\.(ts|tsx)$/.test(f))
-    .filter((f) => !f.endsWith(".bench.ts"))
-    .filter((f) => fs.existsSync(path.join(ROOT, f)));
+  return fs.readdirSync(path.join(ROOT, "src"), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
+    .filter((entry) => !/\.(test|bench)\.tsx?$/.test(entry.name))
+    .map((entry) => path.relative(ROOT, path.join(entry.parentPath, entry.name)));
 }
 
 describe("update_document payload guard", () => {

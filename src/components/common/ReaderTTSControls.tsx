@@ -236,9 +236,12 @@ ref: React.ForwardedRef<ReaderTTSHandle>
   const onDaqeProgressRef = useRef(onDaqeProgress);
   onDaqeProgressRef.current = onDaqeProgress;
   const [chunkIndex, setChunkIndex] = useState(0);
-  const [selectedVoiceId, setSelectedVoiceId] = useState(tts?.defaultVoiceId ?? "");
+  const selectedVoiceId = tts?.defaultVoiceId ?? "";
   const [isAutoPlaying, setIsAutoPlaying] = useState(false);
-  const [ttsChunkLimit, setTtsChunkLimit] = useState(CHUNK_MAX);
+  const [providerLimit, setTtsChunkLimit] = useState(CHUNK_MAX);
+  // Local synthesis produces a whole WAV before playback can start. Keep
+  // the first wait short even for long, unpunctuated book passages.
+  const ttsChunkLimit = tts?.provider === "kokoro" ? Math.min(160, providerLimit) : providerLimit;
 
   useEffect(() => {
     let cancelled = false;
@@ -252,9 +255,6 @@ ref: React.ForwardedRef<ReaderTTSHandle>
 
   // Audio buffer: Map of chunk index -> audio URL
   const audioBufferRef = useRef<Map<number, BufferedAudio>>(new Map());
-  const [bufferStatus, setBufferStatus] = useState<
-    Map<number, "pending" | "loading" | "ready" | "error">
-  >(new Map());
 
   // Audio element for playback
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -491,12 +491,6 @@ ref: React.ForwardedRef<ReaderTTSHandle>
       // IndexedDB cache stays valid; keys include the text digest).
       if (leading && previousLeading?.chunkIndex !== leading.chunkIndex) {
         audioBufferRef.current.delete(leading.chunkIndex);
-        setBufferStatus((prev) => {
-          if (!prev.has(leading.chunkIndex)) return prev;
-          const next = new Map(prev);
-          next.delete(leading.chunkIndex);
-          return next;
-        });
       }
       setSessionLeading(leading);
     },
@@ -600,8 +594,6 @@ ref: React.ForwardedRef<ReaderTTSHandle>
   // Sync refs for values read in callbacks (avoids stale closures)
   const isAutoPlayingRef = useRef(isAutoPlaying);
   isAutoPlayingRef.current = isAutoPlaying;
-  const bufferStatusRef = useRef(bufferStatus);
-  bufferStatusRef.current = bufferStatus;
   const chunksLenRef = useRef(chunks.length);
   chunksLenRef.current = chunks.length;
   const onChunkChangeRef = useRef(onChunkChange);
@@ -609,8 +601,7 @@ ref: React.ForwardedRef<ReaderTTSHandle>
 
   // Waterfall buffer manager — tracks generation concurrency across all providers
   const bufferMgrRef = useRef({
-    activeGenCount: 0,
-    queuedIndices: new Set<number>(),
+    queuedIndices: new Map<number, Promise<BufferedAudio | null>>(),
     getBufferedSecondsAhead(index: number): number {
       let total = 0;
       for (let i = index; i < chunksLenRef.current; i++) {
@@ -627,28 +618,16 @@ ref: React.ForwardedRef<ReaderTTSHandle>
           audioBufferRef.current.delete(key);
         }
       }
-      setBufferStatus((prev) => {
-        const next = new Map(prev);
-        let changed = false;
-        for (const key of next.keys()) {
-          if (key < cutoff) {
-            next.delete(key);
-            changed = true;
-          }
-        }
-        return changed ? next : prev;
-      });
     },
     reset() {
-      this.activeGenCount = 0;
       this.queuedIndices.clear();
     },
   });
 
-  const pendingPocketRequests = useRef(new Set<AbortController>());
+  const pendingLocalRequests = useRef(new Set<AbortController>());
   const cancelPendingGenerationRef = useRef(() => {
-    for (const request of pendingPocketRequests.current) request.abort();
-    pendingPocketRequests.current.clear();
+    for (const request of pendingLocalRequests.current) request.abort();
+    pendingLocalRequests.current.clear();
     bufferMgrRef.current.reset();
   });
   useEffect(() => () => cancelPendingGenerationRef.current(), []);
@@ -669,17 +648,9 @@ ref: React.ForwardedRef<ReaderTTSHandle>
 
   // Selected voice for generation
   const voiceId = useMemo(() => {
-    const hasSelectedVoice = providerVoices.some((voice) => voice.id === selectedVoiceId);
-    return hasSelectedVoice ? selectedVoiceId : providerVoices[0]?.id || tts?.defaultVoiceId || "";
-  }, [providerVoices, selectedVoiceId, tts?.defaultVoiceId]);
-
-  useEffect(() => {
-    if (!tts) return;
-    const hasSelectedVoice = providerVoices.some((voice) => voice.id === selectedVoiceId);
-    if (!hasSelectedVoice) {
-      setSelectedVoiceId(providerVoices[0]?.id || tts.defaultVoiceId);
-    }
-  }, [tts, providerVoices, selectedVoiceId]);
+    const selected = providerVoices.find(v => v.id === selectedVoiceId || v.voice === selectedVoiceId);
+    return selected?.id ?? providerVoices[0]?.id ?? selectedVoiceId;
+  }, [providerVoices, selectedVoiceId]);
 
   // ── Listening-position persistence (#2) ───────────────────────────────────
   // Build a TTSListeningPosition record from the canonical position. The
@@ -838,7 +809,6 @@ ref: React.ForwardedRef<ReaderTTSHandle>
       setIsBuffering(false);
       stopAudio();
       audioBufferRef.current.clear();
-      setBufferStatus(new Map());
       bufferMgrRef.current.reset();
       advancingRef.current = false;
       setIsAutoPlaying(true);
@@ -863,7 +833,6 @@ ref: React.ForwardedRef<ReaderTTSHandle>
       setIsBuffering(false);
       cancelAudio();
       audioBufferRef.current.clear();
-      setBufferStatus(new Map());
       bufferMgrRef.current.reset();
       commitChunk(pos.chunkIndex);
       canonicalRef.current.wordIndex = pos.wordIndex;
@@ -883,7 +852,6 @@ ref: React.ForwardedRef<ReaderTTSHandle>
       setIsBuffering(false);
       stopAudio();
       audioBufferRef.current.clear();
-      setBufferStatus(new Map());
       bufferMgrRef.current.reset();
       setIsAutoPlaying(true);
       intentionalStopRef.current = false;
@@ -903,7 +871,6 @@ ref: React.ForwardedRef<ReaderTTSHandle>
     setIsBuffering(false);
     stopAudio();
     audioBufferRef.current.clear();
-    setBufferStatus(new Map());
     bufferMgrRef.current.reset();
     setIsAutoPlaying(false);
     intentionalStopRef.current = true;
@@ -1035,7 +1002,7 @@ ref: React.ForwardedRef<ReaderTTSHandle>
 
   // Generate audio for a chunk
   const generateChunkAudio = useCallback(
-    async (index: number): Promise<BufferedAudio | null> => {
+    async (index: number, foreground = false): Promise<BufferedAudio | null> => {
       const list = playlistRef.current;
       if (index < 0 || index >= list.length) return null;
 
@@ -1047,34 +1014,42 @@ ref: React.ForwardedRef<ReaderTTSHandle>
       if (isSystemProvider) {
         const buffered: BufferedAudio = { audioUrl: "", system: true };
         audioBufferRef.current.set(index, buffered);
-        setBufferStatus((prev) => new Map(prev).set(index, "ready"));
         return buffered;
       }
       // Native Android provider: playback is owned by the plugin; no audio URL.
       if (isAndroidProvider) {
         const buffered: BufferedAudio = { audioUrl: "android-native://playback", system: true };
         audioBufferRef.current.set(index, buffered);
-        setBufferStatus((prev) => new Map(prev).set(index, "ready"));
         return buffered;
       }
 
       const epoch = playbackIdRef.current;
-      const generation = tts?.provider === "pocket" ? new AbortController() : undefined;
-      if (generation) pendingPocketRequests.current.add(generation);
+      const generation = tts?.provider === "pocket" || tts?.provider === "kokoro" ? new AbortController() : undefined;
+      if (generation) pendingLocalRequests.current.add(generation);
+      let timeout: ReturnType<typeof setTimeout> | undefined;
       try {
-        setBufferStatus((prev) => new Map(prev).set(index, "loading"));
         // Session epoch: a retarget/stop/voice change while this request is in
         // flight invalidates its result — stale audio must never play. The
         // IndexedDB cache write (inside generateSpeech) stays valid.
         const audioRole = useAudioPlaybackStore.getState().contentRole;
         const effectiveVoiceId = audioRole === "extract" ? voiceId : getActiveRoleVoiceId();
         useAudioPlaybackStore.getState().setRecentTranscriptText(chunkText);
-        const result = await generateSpeech(settings, {
+        const request = generateSpeech(settings, {
           text: chunkText,
           voiceId: effectiveVoiceId,
           includeTimings: true,
           ...(generation ? { signal: generation.signal, language: documentLanguage ?? undefined } : {}),
         });
+
+        const result = tts?.provider === "kokoro" ? await Promise.race([
+          request,
+          new Promise<never>((_, reject) => {
+            timeout = setTimeout(() => {
+              reject(new Error("Kokoro timed out. Try playing this passage again."));
+              generation?.abort();
+            }, 60_000);
+          }),
+        ]) : await request;
 
         if (!mountedRef.current || playbackIdRef.current !== epoch) {
           // Stale: drop the buffer entry and revoke the non-cached object URL.
@@ -1085,8 +1060,6 @@ ref: React.ForwardedRef<ReaderTTSHandle>
               /* ignore */
             }
           }
-          bufferMgrRef.current.activeGenCount = Math.max(0, bufferMgrRef.current.activeGenCount - 1);
-          bufferMgrRef.current.queuedIndices.delete(index);
           return null;
         }
 
@@ -1098,21 +1071,15 @@ ref: React.ForwardedRef<ReaderTTSHandle>
         };
 
         audioBufferRef.current.set(index, buffered);
-        setBufferStatus((prev) => new Map(prev).set(index, "ready"));
-
-        bufferMgrRef.current.activeGenCount = Math.max(0, bufferMgrRef.current.activeGenCount - 1);
-        bufferMgrRef.current.queuedIndices.delete(index);
-
         return buffered;
       } catch (error) {
         if (!mountedRef.current || playbackIdRef.current !== epoch) return null;
         console.error(`Failed to generate audio for chunk ${index}:`, error);
-        setBufferStatus((prev) => new Map(prev).set(index, "error"));
-        bufferMgrRef.current.activeGenCount = Math.max(0, bufferMgrRef.current.activeGenCount - 1);
-        bufferMgrRef.current.queuedIndices.delete(index);
+        if (foreground) toast.error(t("settings.ttsUnexpectedError"), error instanceof Error ? error.message : String(error));
         return null;
       } finally {
-        if (generation) pendingPocketRequests.current.delete(generation);
+        clearTimeout(timeout);
+        if (generation) pendingLocalRequests.current.delete(generation);
       }
     },
     [playlist, settings, voiceId, documentLanguage, tts?.provider]
@@ -1132,24 +1099,21 @@ ref: React.ForwardedRef<ReaderTTSHandle>
       let idx = fromIndex;
       while (idx < list.length && bufferedSec < BUFFER_TARGET_SEC) {
         if (!audioBufferRef.current.has(idx) && !mgr.queuedIndices.has(idx)) {
-          const status = bufferStatusRef.current.get(idx);
-          if (!status || status === "error") {
-            if (mgr.activeGenCount < MAX_CONCURRENT_GEN) {
-              mgr.activeGenCount++;
-              mgr.queuedIndices.add(idx);
-              setBufferStatus((prev) => new Map(prev).set(idx, "pending"));
-              generateChunkAudio(idx).catch((err) => {
-                console.warn(`Background generation failed for chunk ${idx}:`, err);
-              });
-            }
-          }
+          // Kokoro runs on one native worker. Avoid a backlog ahead of seeks.
+          if (mgr.queuedIndices.size >= (tts?.provider === "kokoro" ? 1 : MAX_CONCURRENT_GEN)) break;
+          const index = idx;
+          const request = generateChunkAudio(index);
+          mgr.queuedIndices.set(index, request);
+          void request.finally(() => {
+            if (mgr.queuedIndices.get(index) === request) mgr.queuedIndices.delete(index);
+          });
         }
         const entry = audioBufferRef.current.get(idx);
         if (entry) bufferedSec += entry.durationSec ?? 3;
         idx++;
       }
     },
-    [chunks.length, generateChunkAudio]
+    [chunks.length, generateChunkAudio, tts?.provider]
   );
 
   // Ref so audio.onended always calls the latest playChunkAtIndex (avoids stale closure)
@@ -1184,11 +1148,11 @@ ref: React.ForwardedRef<ReaderTTSHandle>
         buffered = undefined;
       }
 
+      setIsBuffering(!buffered);
       if (!buffered) {
         // Buffer underrun — show indicator and generate synchronously
-        setIsBuffering(true);
-        buffered = await generateChunkAudio(index);
-        setIsBuffering(false);
+        buffered = await generateChunkAudio(index, true);
+        if (playbackIdRef.current === playId) setIsBuffering(false);
         if (!mountedRef.current || playbackIdRef.current !== playId || (GLOBAL_AUDIO_PLAYBACK_ENABLED && !outputLease.current?.isCurrent())) {
           return;
         }
@@ -1561,11 +1525,11 @@ ref: React.ForwardedRef<ReaderTTSHandle>
   );
 
   useEffect(() => {
-    if (chunks.length > 0 && ttsEnabled) {
+    if (chunks.length > 0 && ttsEnabled && tts?.provider !== "kokoro") {
       const startIdx = initialChunkRef.current ?? 0;
       preBufferChunks(startIdx);
     }
-  }, [chunks.length, ttsEnabled, preBufferChunks]);
+  }, [chunks.length, ttsEnabled, preBufferChunks, tts?.provider]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -1817,21 +1781,31 @@ ref: React.ForwardedRef<ReaderTTSHandle>
     },
   });
 
+  // An open reader can outlive a Settings change. Discard old-voice audio.
+  const voiceKey = JSON.stringify([tts?.provider, voiceId]);
+  const previousVoiceKey = useRef(voiceKey);
+  useEffect(() => {
+    if (previousVoiceKey.current === voiceKey) return;
+    previousVoiceKey.current = voiceKey;
+    handleStopRef.current();
+    audioBufferRef.current.clear();
+    setIsBuffering(false);
+  }, [voiceKey]);
+
   const handleVoiceChange = (voiceId: string) => {
-    cancelPendingGenerationRef.current();
-    playbackIdRef.current++;
-    setSelectedVoiceId(voiceId);
     if (!tts) return;
     updateSettings({
       tts: {
         ...tts,
         defaultVoiceId: voiceId,
+        ...(tts.provider === "kokoro" && {
+          providers: {
+            ...tts.providers,
+            kokoro: { ...tts.providers.kokoro, voiceId: providerVoices.find(v => v.id === voiceId)?.voice ?? voiceId },
+          },
+        }),
       },
     });
-    // Clear buffer when voice changes since audio URLs are voice-specific
-    audioBufferRef.current.clear();
-    setBufferStatus(new Map());
-    bufferMgrRef.current.reset();
   };
 
   const changePlaybackRate = useCallback((rate: number) => {
@@ -1974,8 +1948,9 @@ ref: React.ForwardedRef<ReaderTTSHandle>
   }
 
   const currentChunk = chunks[Math.min(chunkIndex, chunks.length - 1)]?.text ?? "";
-  const currentBufferStatus = bufferStatus.get(chunkIndex);
-  const isLoading = currentBufferStatus === "loading" || currentBufferStatus === "pending";
+  // Background generation can be superseded by a seek. Only a foreground
+  // request owns the spinner and may disable the Play button.
+  const isLoading = isBuffering && isAutoPlaying;
   const inPlayback = isPlaying || isPaused;
 
   const speedSelect = (
@@ -1998,7 +1973,7 @@ ref: React.ForwardedRef<ReaderTTSHandle>
 
   const voiceSelect = providerVoices.length ? (
     <select
-      value={selectedVoiceId}
+      value={voiceId}
       onChange={(e) => handleVoiceChange(e.target.value)}
       className="max-w-[9.5rem] rounded-full border border-outline-variant bg-surface-container-lowest px-2 py-1 text-xs text-on-surface"
       title={t("readerTts.voice")}
@@ -2013,9 +1988,7 @@ ref: React.ForwardedRef<ReaderTTSHandle>
   ) : null;
 
   const playPauseContent =
-    isBuffering && isAutoPlaying ? (
-      <CircleNotch className="h-4 w-4 animate-spin" aria-hidden="true" />
-    ) : isLoading ? (
+    isLoading ? (
       <CircleNotch className="h-4 w-4 animate-spin" aria-hidden="true" />
     ) : isPlaying && !isPaused ? (
       <Pause className="h-4 w-4" aria-hidden="true" />
@@ -2150,11 +2123,9 @@ ref: React.ForwardedRef<ReaderTTSHandle>
               className="mt-1 max-w-[26rem] truncate text-[11px] text-on-surface-variant"
               title={currentChunk}
             >
-              {isBuffering && isAutoPlaying
+              {isLoading
                 ? t("readerTts.bufferingNextSegment")
-                : isLoading
-                  ? t("readerTts.generatingAudio")
-                  : currentChunk}
+                : currentChunk}
             </p>
           </>
         )}

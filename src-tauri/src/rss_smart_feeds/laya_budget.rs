@@ -219,7 +219,11 @@ pub fn compute_question_head_tokens(
 ) -> usize {
     let mut opt_lens: Vec<usize> = option_texts
         .iter()
-        .map(|opt| 1 + tok.count_tokens(&format!(" {opt}")).min(LAYA_OPTION_MAX_TOKENS))
+        .map(|opt| {
+            1 + tok
+                .count_tokens(&format!(" {opt}"))
+                .min(LAYA_OPTION_MAX_TOKENS)
+        })
         .collect();
 
     let mut opt_budget = head_max_len as isize - opt_lens.iter().sum::<usize>() as isize;
@@ -310,18 +314,13 @@ pub fn build_compact_question_heads(
     }
     let compact_context = parts.join(". ");
 
-    let decision_ins = format!(
-        "Classify whether this RSS article belongs in '{feed_name}'. {compact_context}"
-    );
-    let relevance_ins = format!(
-        "Rate topical relevance to '{feed_name}'. {compact_context}"
-    );
+    let decision_ins =
+        format!("Classify whether this RSS article belongs in '{feed_name}'. {compact_context}");
+    let relevance_ins = format!("Rate topical relevance to '{feed_name}'. {compact_context}");
     let noul_ins = if excl.is_empty() {
         format!("Does this article substantively match '{feed_name}'? {compact_context}")
     } else {
-        format!(
-            "Does this article match '{feed_name}' without triggering exclusions ({excl})?"
-        )
+        format!("Does this article match '{feed_name}' without triggering exclusions ({excl})?")
     };
 
     let decision_criteria = serde_json::json!({
@@ -506,10 +505,7 @@ pub fn build_token_safe_state(
         let cat_fit = tok.truncate_to_tokens(&clean_cats, remaining.min(40));
         let cat_used = tok.count_tokens(&cat_fit);
         if !cat_fit.is_empty() {
-            map.insert(
-                "categories".to_string(),
-                serde_json::Value::String(cat_fit),
-            );
+            map.insert("categories".to_string(), serde_json::Value::String(cat_fit));
             remaining = remaining.saturating_sub(cat_used + 6);
         }
     }

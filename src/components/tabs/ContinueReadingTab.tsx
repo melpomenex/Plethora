@@ -19,7 +19,7 @@ import { formatRelativeTime } from "../../utils/relativeTime";
 import { useIsActiveTab } from "../common/Tabs";
 import { useStartupStore } from "../../stores/startupStore";
 import { useCollectionStore } from "../../stores/collectionStore";
-import { DocumentViewer } from "./TabRegistry";
+import { openDocumentAtLocation } from "../../utils/openDocumentAtLocation";
 import type { StartupProgressItem } from "../../types/startup";
 
 interface GroupedDocuments {
@@ -104,14 +104,16 @@ export function ContinueReadingTab() {
             ? "🖼️"
             : "📄";
 
-    addTab({
-      title: doc.title,
-      icon,
-      type: "document-viewer",
-      content: DocumentViewer,
-      closable: true,
-      data: { documentId: doc.id },
-    });
+    void openDocumentAtLocation(
+      doc.id,
+      {
+        resolvedDocument: full,
+        openedFrom: "continue-reading",
+        titleOverride: doc.title,
+        iconOverride: icon,
+      },
+      addTab
+    );
   };
 
   if (loading) {

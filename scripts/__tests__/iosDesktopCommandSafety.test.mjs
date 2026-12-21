@@ -50,7 +50,9 @@ test("install_apk errors safely on every non-Android target (including iOS)", ()
   const fnIdx = FOLDER_IMPORT_RS.indexOf("pub async fn install_apk(");
   assert.ok(fnIdx !== -1, "install_apk command missing from folder-import plugin");
   const body = FOLDER_IMPORT_RS.slice(fnIdx, fnIdx + 1200);
-  assert.match(body, /#\[cfg\(not\(target_os = "android"\)\)\]/, "non-Android cfg arm missing");
+  assert.match(body, /#\[cfg\(plethora_store\)\][^}]*return Err\(Error::Message\([^}]*disabled in store builds/);
+  assert.match(body, /#\[cfg\(all\(target_os = "android", not\(plethora_store\)\)\)\][^#]*run_mobile_plugin/);
+  assert.match(body, /#\[cfg\(not\(any\(target_os = "android", plethora_store\)\)\)\][^}]*Err\(Error::Message\([^}]*only supported on Android/, "non-Android cfg arm missing");
   assert.match(body, /Err\(Error::Message\(/, "non-Android arm must return a typed error");
   assert.match(body, /only supported on Android/);
 });

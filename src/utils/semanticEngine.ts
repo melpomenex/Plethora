@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invokeCommand as invoke } from "../lib/tauri";
 import { buildSemanticGraph as lexicalBuildSemanticGraph } from "./semanticRelations";
 import { GraphNodeType, type GraphNode, type GraphEdge } from "../components/graph/KnowledgeGraph";
 import type { QueueItem } from "../types/queue";

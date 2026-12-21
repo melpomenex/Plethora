@@ -88,10 +88,26 @@ export function getActiveCloudConfig(): LLMProviderConfig | null {
   return found ?? null;
 }
 
+export function isUsableConversationConfig(row: LLMProviderConfig): boolean {
+  return row.enabled && !!row.model?.trim() && (isSubscriptionProvider(row.provider) ||
+    !!row.apiKey?.trim() || providerAllowsKeylessAccess(row.provider, row.baseUrl));
+}
+
 /** Plans are available only for explicitly initiated chat, not background AI tasks. */
-export function getActiveConversationCloudConfig(): LLMProviderConfig | null {
-  const { providers, defaultSubscription } = useLLMProvidersStore.getState();
-  return providers.find(p => p.enabled && p.provider === defaultSubscription) ?? getActiveCloudConfig();
+export function getActiveConversationCloudConfig(
+  state = useLLMProvidersStore.getState()
+): LLMProviderConfig | null {
+  const { providers, defaultProviderId, defaultSubscription } = state;
+  const explicit = defaultProviderId
+    ? providers.find(p => p.id === defaultProviderId)
+    : defaultSubscription
+      ? providers.find(p => p.provider === defaultSubscription)
+      : undefined;
+  if (defaultProviderId || defaultSubscription) {
+    return explicit && isUsableConversationConfig(explicit) ? explicit : null;
+  }
+  return providers.find(p => isSubscriptionProvider(p.provider) && isUsableConversationConfig(p)) ??
+    providers.find(isUsableConversationConfig) ?? null;
 }
 
 /** Map a provider-registry row onto the neutral capability contract. */

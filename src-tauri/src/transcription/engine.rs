@@ -709,168 +709,169 @@ impl<R: tauri::Runtime> TranscriptionEngine<R> {
         }
         #[cfg(not(plethora_store))]
         {
-        let mut cmd = if require_vulkan {
-            let vulkan_sidecar = self
-                .sidecar_bin_dir()
-                .ok_or_else(|| anyhow!("Whisper sidecar directory is missing"))?
-                .join("whisper-vulkan.exe");
-            if !vulkan_sidecar.is_file() {
-                return Err(anyhow!(
-                    "Vulkan-enabled Whisper sidecar is missing: {}",
-                    vulkan_sidecar.display()
-                ));
-            }
-            self.app_handle.shell().command(vulkan_sidecar.as_os_str())
-        } else {
-            self.app_handle
-                .shell()
-                .sidecar("whisper")
-                .map_err(|e| anyhow!("Whisper sidecar not found: {}", e))?
-        };
-        if let Some(bin_dir) = self.sidecar_bin_dir() {
-            set_sidecar_env!(cmd, &bin_dir);
-        }
-        let (mut rx, _) = cmd
-            .args(args)
-            .spawn()
-            .map_err(|e| anyhow!("Failed to launch sidecar 'whisper': {}", e))?;
-
-        let mut success = false;
-        let mut stdout_buf = String::new();
-        let mut stderr_buf = String::new();
-        let mut stderr_line_buf = String::new();
-        let mut backend_reported = false;
-        let mut vulkan_backend_confirmed = false;
-        let mut vulkan_no_devices = false;
-        while let Some(event) = rx.recv().await {
-            match event {
-                CommandEvent::Stdout(line) => {
-                    let line_str = String::from_utf8_lossy(&line);
-                    if stdout_buf.len() < 4000 {
-                        stdout_buf.push_str(&line_str);
-                    }
+            let mut cmd = if require_vulkan {
+                let vulkan_sidecar = self
+                    .sidecar_bin_dir()
+                    .ok_or_else(|| anyhow!("Whisper sidecar directory is missing"))?
+                    .join("whisper-vulkan.exe");
+                if !vulkan_sidecar.is_file() {
+                    return Err(anyhow!(
+                        "Vulkan-enabled Whisper sidecar is missing: {}",
+                        vulkan_sidecar.display()
+                    ));
                 }
-                CommandEvent::Stderr(line) => {
-                    let line_str = String::from_utf8_lossy(&line);
-                    stderr_line_buf.push_str(&line_str);
-                    while let Some(newline_idx) = stderr_line_buf.find('\n') {
-                        let line = stderr_line_buf[..newline_idx].trim().to_string();
-                        stderr_line_buf = stderr_line_buf[newline_idx + 1..].to_string();
+                self.app_handle.shell().command(vulkan_sidecar.as_os_str())
+            } else {
+                self.app_handle
+                    .shell()
+                    .sidecar("whisper")
+                    .map_err(|e| anyhow!("Whisper sidecar not found: {}", e))?
+            };
+            if let Some(bin_dir) = self.sidecar_bin_dir() {
+                set_sidecar_env!(cmd, &bin_dir);
+            }
+            let (mut rx, _) = cmd
+                .args(args)
+                .spawn()
+                .map_err(|e| anyhow!("Failed to launch sidecar 'whisper': {}", e))?;
 
-                        if line.contains("ggml_vk_init(") {
-                            vulkan_backend_confirmed = true;
+            let mut success = false;
+            let mut stdout_buf = String::new();
+            let mut stderr_buf = String::new();
+            let mut stderr_line_buf = String::new();
+            let mut backend_reported = false;
+            let mut vulkan_backend_confirmed = false;
+            let mut vulkan_no_devices = false;
+            while let Some(event) = rx.recv().await {
+                match event {
+                    CommandEvent::Stdout(line) => {
+                        let line_str = String::from_utf8_lossy(&line);
+                        if stdout_buf.len() < 4000 {
+                            stdout_buf.push_str(&line_str);
                         }
-                        if line.contains("ggml_vulkan: No devices found") {
-                            vulkan_no_devices = true;
-                        }
-                        if !backend_reported {
-                            let gpu_active = if require_vulkan {
-                                vulkan_backend_confirmed
-                            } else {
-                                line.contains("use gpu = 1")
-                                    || line.contains("ggml_metal_device_init")
-                                    || line.contains("ggml_cuda_init")
-                                    || line.contains("ggml_vulkan_init")
-                            };
-                            let cpu_active = line.contains("use gpu = 0");
-                            if gpu_active || cpu_active {
-                                backend_reported = true;
-                                let _ = self.app_handle.emit(
-                                    "transcription://phase",
-                                    PhasePayload {
-                                        phase: if gpu_active {
-                                            "transcribing-gpu".to_string()
-                                        } else {
-                                            "transcribing-cpu".to_string()
-                                        },
-                                    },
-                                );
+                    }
+                    CommandEvent::Stderr(line) => {
+                        let line_str = String::from_utf8_lossy(&line);
+                        stderr_line_buf.push_str(&line_str);
+                        while let Some(newline_idx) = stderr_line_buf.find('\n') {
+                            let line = stderr_line_buf[..newline_idx].trim().to_string();
+                            stderr_line_buf = stderr_line_buf[newline_idx + 1..].to_string();
+
+                            if line.contains("ggml_vk_init(") {
+                                vulkan_backend_confirmed = true;
                             }
-                        }
-
-                        if let Some(idx) = line.find("progress =") {
-                            let rest = &line[idx + 10..];
-                            if let Some(end) = rest.find('%') {
-                                if let Ok(progress) = rest[..end].trim().parse::<i32>() {
-                                    if !backend_reported && !require_vulkan {
-                                        backend_reported = true;
-                                        let _ = self.app_handle.emit(
-                                            "transcription://phase",
-                                            PhasePayload {
-                                                phase: "transcribing-cpu".to_string(),
-                                            },
-                                        );
-                                    }
+                            if line.contains("ggml_vulkan: No devices found") {
+                                vulkan_no_devices = true;
+                            }
+                            if !backend_reported {
+                                let gpu_active = if require_vulkan {
+                                    vulkan_backend_confirmed
+                                } else {
+                                    line.contains("use gpu = 1")
+                                        || line.contains("ggml_metal_device_init")
+                                        || line.contains("ggml_cuda_init")
+                                        || line.contains("ggml_vulkan_init")
+                                };
+                                let cpu_active = line.contains("use gpu = 0");
+                                if gpu_active || cpu_active {
+                                    backend_reported = true;
                                     let _ = self.app_handle.emit(
-                                        "transcription://progress",
-                                        ProgressPayload { progress },
+                                        "transcription://phase",
+                                        PhasePayload {
+                                            phase: if gpu_active {
+                                                "transcribing-gpu".to_string()
+                                            } else {
+                                                "transcribing-cpu".to_string()
+                                            },
+                                        },
                                     );
-                                    if let Some(cb) = on_progress {
-                                        cb(progress);
+                                }
+                            }
+
+                            if let Some(idx) = line.find("progress =") {
+                                let rest = &line[idx + 10..];
+                                if let Some(end) = rest.find('%') {
+                                    if let Ok(progress) = rest[..end].trim().parse::<i32>() {
+                                        if !backend_reported && !require_vulkan {
+                                            backend_reported = true;
+                                            let _ = self.app_handle.emit(
+                                                "transcription://phase",
+                                                PhasePayload {
+                                                    phase: "transcribing-cpu".to_string(),
+                                                },
+                                            );
+                                        }
+                                        let _ = self.app_handle.emit(
+                                            "transcription://progress",
+                                            ProgressPayload { progress },
+                                        );
+                                        if let Some(cb) = on_progress {
+                                            cb(progress);
+                                        }
                                     }
                                 }
                             }
                         }
+                        if stderr_buf.len() < 4000 {
+                            stderr_buf.push_str(&line_str);
+                        }
                     }
-                    if stderr_buf.len() < 4000 {
-                        stderr_buf.push_str(&line_str);
+                    CommandEvent::Terminated(payload) => {
+                        success = payload.code == Some(0);
+                        break;
                     }
+                    _ => {}
                 }
-                CommandEvent::Terminated(payload) => {
-                    success = payload.code == Some(0);
-                    break;
-                }
-                _ => {}
             }
-        }
 
-        if !success {
-            let stderr_clean = stderr_buf.trim();
-            let stdout_clean = stdout_buf.trim();
-            let msg = if !stderr_clean.is_empty() {
-                if stderr_clean.contains("libwhisper.so") || stderr_clean.contains("Shared library")
-                {
-                    format!("Whisper binary missing dependencies. Please run: ./fix-whisper.sh\nDetails: {}", stderr_clean)
+            if !success {
+                let stderr_clean = stderr_buf.trim();
+                let stdout_clean = stdout_buf.trim();
+                let msg = if !stderr_clean.is_empty() {
+                    if stderr_clean.contains("libwhisper.so")
+                        || stderr_clean.contains("Shared library")
+                    {
+                        format!("Whisper binary missing dependencies. Please run: ./fix-whisper.sh\nDetails: {}", stderr_clean)
+                    } else {
+                        format!("Whisper transcription failed: {}", stderr_clean)
+                    }
+                } else if !stdout_clean.is_empty() {
+                    format!("Whisper transcription failed (stdout): {}", stdout_clean)
                 } else {
-                    format!("Whisper transcription failed: {}", stderr_clean)
-                }
-            } else if !stdout_clean.is_empty() {
-                format!("Whisper transcription failed (stdout): {}", stdout_clean)
-            } else {
-                "Whisper sidecar exited without output. This usually means it was killed on launch — a shared library could not be loaded, or the binary could not initialize the GPU runtime. Rebuild the app or try a different transcription provider.".to_string()
-            };
-            return Err(anyhow!(msg));
-        }
-        if require_vulkan && (!vulkan_backend_confirmed || vulkan_no_devices) {
-            return Err(anyhow!(
-                "whisper.cpp did not confirm Vulkan device initialization"
-            ));
-        }
+                    "Whisper sidecar exited without output. This usually means it was killed on launch — a shared library could not be loaded, or the binary could not initialize the GPU runtime. Rebuild the app or try a different transcription provider.".to_string()
+                };
+                return Err(anyhow!(msg));
+            }
+            if require_vulkan && (!vulkan_backend_confirmed || vulkan_no_devices) {
+                return Err(anyhow!(
+                    "whisper.cpp did not confirm Vulkan device initialization"
+                ));
+            }
 
-        if !json_path.exists() {
-            return Err(anyhow!(
-                "Whisper completed without producing output: {}",
-                json_path.display()
-            ));
-        }
-        let json_content = std::fs::read_to_string(&json_path)?;
-        let data: serde_json::Value = serde_json::from_str(&json_content)?;
-        let mut segments = Vec::new();
-        if let Some(transcription) = data.get("transcription") {
-            if let Some(items) = transcription.as_array() {
-                for seg in items {
-                    segments.push(TranscriptSegment {
-                        start_ms: seg["offsets"]["from"].as_i64().unwrap_or(0),
-                        end_ms: seg["offsets"]["to"].as_i64().unwrap_or(0),
-                        text: seg["text"].as_str().unwrap_or("").to_string(),
-                        confidence: 1.0,
-                        words_json: None,
-                    });
+            if !json_path.exists() {
+                return Err(anyhow!(
+                    "Whisper completed without producing output: {}",
+                    json_path.display()
+                ));
+            }
+            let json_content = std::fs::read_to_string(&json_path)?;
+            let data: serde_json::Value = serde_json::from_str(&json_content)?;
+            let mut segments = Vec::new();
+            if let Some(transcription) = data.get("transcription") {
+                if let Some(items) = transcription.as_array() {
+                    for seg in items {
+                        segments.push(TranscriptSegment {
+                            start_ms: seg["offsets"]["from"].as_i64().unwrap_or(0),
+                            end_ms: seg["offsets"]["to"].as_i64().unwrap_or(0),
+                            text: seg["text"].as_str().unwrap_or("").to_string(),
+                            confidence: 1.0,
+                            words_json: None,
+                        });
+                    }
                 }
             }
-        }
-        let _ = std::fs::remove_file(json_path);
-        Ok(segments)
+            let _ = std::fs::remove_file(json_path);
+            Ok(segments)
         }
     }
 

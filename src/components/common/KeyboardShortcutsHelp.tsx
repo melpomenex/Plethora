@@ -34,6 +34,7 @@ const CATEGORY_LABEL_KEYS: Record<ShortcutCategory, string> = {
   [ShortcutCategory.Editing]: "keyboardShortcutsHelp.global",
   [ShortcutCategory.View]: "keyboardShortcutsHelp.global",
   [ShortcutCategory.Review]: "keyboardShortcutsHelp.review",
+  [ShortcutCategory.ReadingActions]: "readingStop.title",
   [ShortcutCategory.Documents]: "keyboardShortcutsHelp.queue",
   [ShortcutCategory.Flashcards]: "keyboardShortcutsHelp.global",
   [ShortcutCategory.General]: "keyboardShortcutsHelp.global",
@@ -47,6 +48,7 @@ const CATEGORY_ORDER: ShortcutCategory[] = [
   ShortcutCategory.View,
   ShortcutCategory.Review,
   ShortcutCategory.Documents,
+  ShortcutCategory.ReadingActions,
   ShortcutCategory.Flashcards,
   ShortcutCategory.VimReading,
 ];
@@ -72,7 +74,7 @@ function getShortcutGroups(t: (key: string) => string): ShortcutGroup[] {
     const formatted = formatKeyCombo(combo);
     grouped.get(s.category)?.shortcuts.push({
       keys: [formatted],
-      description: s.description,
+      description: s.category === ShortcutCategory.ReadingActions ? t(s.id) : s.description,
     });
   }
 

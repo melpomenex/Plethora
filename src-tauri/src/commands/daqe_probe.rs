@@ -368,21 +368,48 @@ pub async fn daqe_decision_request(
     key_store: State<'_, AIKeyStore>,
 ) -> Result<DaqeHttpResponse> {
     let url = resolve_url(&request)?;
+    if crate::laya_runtime::qwen::is_managed_route(&url) {
+        let ready = request.provider == DecisionProvider::SystemOne
+            && request.model.as_deref() == Some("qwen")
+            && crate::laya_runtime::qwen::candidate_limit().is_some();
+        // Qwen verifies a synthetic comparison before publishing ready.
+        // Do not forward arbitrary WebView request text to its worker.
+        return Ok(DaqeHttpResponse {
+            ok: ready,
+            status: if ready { 200 } else { 503 },
+            url,
+            body: ready.then(|| serde_json::json!({"routing":{"model":"qwen"}})),
+            error: (!ready).then(|| "Start managed Qwen in Smart Queues first.".into()),
+            reason: (!ready).then(|| "unreachable".into()),
+        });
+    }
     let timeout = request.timeout_ms.unwrap_or(12_000).clamp(500, 60_000);
 
     // An explicit key wins; otherwise read the provider's keychain slot. The
     // frontend never holds the secret, so this is where it is resolved.
-    let api_key = match request.api_key.as_deref().map(str::trim) {
-        Some(key) if !key.is_empty() => Some(key.to_string()),
-        _ => match key_slot(request.provider) {
-            Some(slot) => key_store.get_key(slot).await.unwrap_or(None),
-            None => None,
-        },
+    let managed_vega_key = crate::laya_runtime::vega::managed_key(&url)?;
+    let is_managed_vega = managed_vega_key.is_some();
+    let api_key = if is_managed_vega {
+        managed_vega_key
+    } else {
+        match request.api_key.as_deref().map(str::trim) {
+            Some(key) if !key.is_empty() => Some(key.to_string()),
+            _ => match key_slot(request.provider) {
+                Some(slot) => key_store.get_key(slot).await.unwrap_or(None),
+                None => None,
+            },
+        }
     };
 
-    let client = reqwest::Client::builder()
+    let mut client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_millis(timeout))
-        .user_agent("Plethora/3 (decision-model)")
+        .user_agent("Plethora/3 (decision-model)");
+    if is_managed_vega {
+        client = client
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none());
+    }
+    let client = client
         .build()
         .map_err(|error| crate::error::PlethoraError::Internal(format!("http client: {error}")))?;
 

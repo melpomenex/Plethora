@@ -226,14 +226,15 @@ interface SseRecord {
   data: string;
 }
 
-async function* readSse(response: Response, signal: AbortSignal): AsyncGenerator<SseRecord> {
+async function* readSse(response: Response, signal: AbortSignal, trailerDone?: AbortSignal): AsyncGenerator<SseRecord> {
   const body = response.body;
   if (!body) return;
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  const cancelRead = () => { void reader.cancel(); };
+  const cancelRead = () => { void reader.cancel().catch(() => {}); };
   signal.addEventListener("abort", cancelRead, { once: true });
+  trailerDone?.addEventListener("abort", cancelRead, { once: true });
 
   const parseRecord = (record: string): SseRecord | undefined => {
     let event: string | undefined;
@@ -248,6 +249,7 @@ async function* readSse(response: Response, signal: AbortSignal): AsyncGenerator
   try {
     while (true) {
       if (signal.aborted) throw Object.assign(new Error("Stream aborted"), { code: "cancelled" });
+      if (trailerDone?.aborted) break;
       const { value, done } = await reader.read();
       buffer += decoder.decode(value, { stream: !done });
       let boundary = buffer.search(/\r?\n\r?\n/);
@@ -266,6 +268,8 @@ async function* readSse(response: Response, signal: AbortSignal): AsyncGenerator
     }
   } finally {
     signal.removeEventListener("abort", cancelRead);
+    trailerDone?.removeEventListener("abort", cancelRead);
+    cancelRead();
     reader.releaseLock();
   }
 }
@@ -310,6 +314,8 @@ export async function streamBrowserLLM(request: LLMRequest, options: StreamOptio
   let sawRefusal = false;
   let sawReasoning = false;
   let sawTool = false;
+  const trailerDone = new AbortController();
+  let trailerTimer: ReturnType<typeof setTimeout> | undefined;
   const abort = () => controller.abort();
 
   if (options.signal?.aborted) {
@@ -349,7 +355,7 @@ export async function streamBrowserLLM(request: LLMRequest, options: StreamOptio
     }
     if (!response.body) throw new Error("This endpoint did not provide a readable stream.");
 
-    for await (const record of readSse(response, controller.signal)) {
+    for await (const record of readSse(response, controller.signal, trailerDone.signal)) {
       if (controller.signal.aborted || terminal) break;
       if (record.data === "[DONE]") break;
       let data: Record<string, unknown>;
@@ -391,6 +397,15 @@ export async function streamBrowserLLM(request: LLMRequest, options: StreamOptio
         }
         if (eventType === "message_stop") break;
       } else {
+        const streamError = object(data.error);
+        if (built.provider === "openrouter" && Object.keys(streamError).length) {
+          const status = Number(streamError.code);
+          if (Number.isInteger(status) && status >= 400 && status <= 599) {
+            const upstream = object(streamError.metadata).limit_source === "upstream_provider_shared_pool";
+            throw new Error(`openrouter API error (${status}): ${upstream ? '{"error":{"metadata":{"limit_source":"upstream_provider_shared_pool"}}}' : ''}`);
+          }
+          throw new Error("OpenRouter interrupted the model stream.");
+        }
         const choices = Array.isArray(data.choices) ? data.choices.map(object) : [];
         const choice = choices[0];
         const delta = object(choice?.delta);
@@ -399,7 +414,14 @@ export async function streamBrowserLLM(request: LLMRequest, options: StreamOptio
           text += chunkText;
           options.onChunk(chunkText);
         }
-        if (typeof choice?.finish_reason === "string") finishReason = choice.finish_reason;
+        if (typeof choice?.finish_reason === "string") {
+          finishReason = choice.finish_reason;
+          if (trailerTimer === undefined &&
+              ["stop", "end_turn", "stop_sequence", "completed", "length", "max_tokens", "max_output_tokens",
+                "content_filter", "refusal", "tool_calls", "function_call"].includes(finishReason)) {
+            trailerTimer = setTimeout(() => trailerDone.abort(), 2000);
+          }
+        }
         if (typeof delta.refusal === "string" && delta.refusal) sawRefusal = true;
         if (typeof delta.reasoning_content === "string" || typeof delta.reasoning === "string") sawReasoning = true;
         sawTool ||= Boolean(delta.tool_calls) || Boolean(delta.function_call);
@@ -428,6 +450,7 @@ export async function streamBrowserLLM(request: LLMRequest, options: StreamOptio
     }
     throw error;
   } finally {
+    clearTimeout(trailerTimer);
     options.signal?.removeEventListener("abort", abort);
   }
 }

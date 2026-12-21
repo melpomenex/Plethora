@@ -10,13 +10,13 @@ describe("TTS adapter registry", () => {
         "fal",
         "groq",
         "pocket",
+        "kokoro",
         "system",
         "openrouter",
         "elevenlabs",
         "openai",
         "openai-compatible",
         "android",
-        "plethora",
       ])
     );
   });

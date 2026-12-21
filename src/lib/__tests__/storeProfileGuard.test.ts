@@ -19,9 +19,9 @@ describe("scanForForbiddenStoreArtifacts", () => {
 
   it("passes clean production code", () => {
     const code = `
-      const api = fetch("https://api.useplethora.com/v1/billing");
+      const api = fetch("https://api.example.org/test");
       const xmlns = "http://www.w3.org/1999/xhtml";
-      const secure = "wss://sync.plethora.app";
+      const secure = "wss://example.org";
     `;
     expect(scanForForbiddenStoreArtifacts(code)).toEqual([]);
   });
@@ -29,6 +29,14 @@ describe("scanForForbiddenStoreArtifacts", () => {
   it("reports file name and line numbers", () => {
     const violations = scanForForbiddenStoreArtifacts("a\nb\nfetch('http://localhost')", "chunk-abc.js");
     expect(violations[0]).toMatch(/^chunk-abc\.js:3: .+ \(http:\/\/localhost\)$/);
+  });
+
+  it("allows only the reviewed managed Vega address on its runtime chunk", () => {
+    const file = "assets/layaRuntime-AbCd1234.js";
+    expect(scanForForbiddenStoreArtifacts('const u="http://127.0.0.1:8001";', file)).toEqual([]);
+    expect(scanForForbiddenStoreArtifacts('const u="http://127.0.0.1:8001";', "assets/other-AbCd1234.js")).toHaveLength(1);
+    expect(scanForForbiddenStoreArtifacts('const u="http://127.0.0.1:8001/debug";', file)).toHaveLength(1);
+    expect(scanForForbiddenStoreArtifacts('fetch("http://127.0.0.1:8001")', file)).toHaveLength(1);
   });
 
   it("rejects reviewedLoopback bypasses outside exact Rollup chunk names or inside fetch()", () => {

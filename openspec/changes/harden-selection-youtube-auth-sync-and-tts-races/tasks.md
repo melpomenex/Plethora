@@ -19,25 +19,6 @@
 - [x] 3.3 Replace URL-only observer with rAF-debounced ensure
 - [x] 3.4 Add `browser_extension/tests/youtube-save-button.test.cjs`
 
-## 4. Auth refresh ownership (BUG C)
-
-- [x] 4.1 Delegate Tauri `accountStore.refresh()` to `account_refresh` command
-- [x] 4.2 Add PWA single-flight `refreshInFlight` mutex
-- [x] 4.3 Add stale refresh token guard before signOut
-- [x] 4.4 Update Rust `account_refresh` to check newer token before sign-out
-- [x] 4.5 Add accountStore tests for concurrent/stale refresh
-
-## 5. Server capability resolution
-
-- [x] 5.1 Create `server/src/capabilities/resolve.ts`
-- [x] 5.2 Refactor `requireCloudSync` and entitlements route to use resolver
-- [x] 5.3 Add capability parity tests
-
-## 6. Native sync error mapping
-
-- [x] 6.1 Map sync 403 error codes in `api_error.rs`
-- [x] 6.2 Add Rust unit tests for error mapping
-
 ## 7. TTS generated audio epoch (BUG D)
 
 - [x] 7.1 Add epoch guards to audio.onplay/onpause/onended/onerror
@@ -53,10 +34,7 @@
 
 - [x] 9.1 Run selection interaction tests
 - [x] 9.2 Run browser extension tests
-- [x] 9.3 Run accountStore / entitlementStore tests
-- [x] 9.4 Run server auth/sync tests (capability resolver)
 - [x] 9.5 Run TTS race tests
-- [ ] 9.6 Run targeted Rust tests for plethora_auth and sync (blocked: pre-existing Swift plugin build failure)
 
 ## 10. Adversarial review
 

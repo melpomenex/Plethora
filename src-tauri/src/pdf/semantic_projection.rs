@@ -22,23 +22,32 @@ pub(crate) struct EvidenceBlock {
 }
 
 fn compact_blocks(page: &PdfCanonicalPage) -> Vec<EvidenceBlock> {
-    let mut blocks = page.blocks.iter().filter(|block| {
-        block.role == PdfCanonicalRole::Body
-            && block.extraction != PdfWordSource::Graphical
-            && block.page_number == page.page_number
-            && !block.text.trim().is_empty()
-    }).collect::<Vec<_>>();
+    let mut blocks = page
+        .blocks
+        .iter()
+        .filter(|block| {
+            block.role == PdfCanonicalRole::Body
+                && block.extraction != PdfWordSource::Graphical
+                && block.page_number == page.page_number
+                && !block.text.trim().is_empty()
+        })
+        .collect::<Vec<_>>();
     blocks.sort_by_key(|block| block.reading_order);
-    blocks.into_iter().map(|block| EvidenceBlock {
-        id: block.id.clone(),
-        text: block.text.clone(),
-        extraction: block.extraction,
-        confidence: block.confidence,
-        regions: block.source_regions.iter()
-            .filter(|region| region.page_number == page.page_number)
-            .cloned()
-            .collect(),
-    }).collect()
+    blocks
+        .into_iter()
+        .map(|block| EvidenceBlock {
+            id: block.id.clone(),
+            text: block.text.clone(),
+            extraction: block.extraction,
+            confidence: block.confidence,
+            regions: block
+                .source_regions
+                .iter()
+                .filter(|region| region.page_number == page.page_number)
+                .cloned()
+                .collect(),
+        })
+        .collect()
 }
 
 pub(crate) async fn store_page(
@@ -50,10 +59,13 @@ pub(crate) async fn store_page(
     if page.state != PdfCanonicalPageState::Ready {
         return Ok(());
     }
-    let Some(document) = repo.get_document(document_id).await? else { return Ok(()); };
+    let Some(document) = repo.get_document(document_id).await? else {
+        return Ok(());
+    };
     if document.file_type != FileType::Pdf
         || document.is_ai_excluded
-        || registered_pdf_revision(Path::new(&document.file_path)).as_deref() != Some(revision) {
+        || registered_pdf_revision(Path::new(&document.file_path)).as_deref() != Some(revision)
+    {
         return Ok(());
     }
     let blocks = compact_blocks(page);
@@ -110,7 +122,12 @@ pub(crate) async fn load_pages(
     .bind(PDF_PROJECTION_VERSION)
     .fetch_all(repo.pool())
     .await?;
-    Ok(rows.into_iter().filter_map(|(page, json)| {
-        serde_json::from_str(&json).ok().map(|blocks| (page, blocks))
-    }).collect())
+    Ok(rows
+        .into_iter()
+        .filter_map(|(page, json)| {
+            serde_json::from_str(&json)
+                .ok()
+                .map(|blocks| (page, blocks))
+        })
+        .collect())
 }

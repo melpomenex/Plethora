@@ -1041,9 +1041,7 @@ pub async fn run_palette_search(
                  WHERE 1=1",
             );
             for pat in &like_terms {
-                ext_like_qb.push(
-                    " AND (lower(COALESCE(e.page_title, '')) LIKE ",
-                );
+                ext_like_qb.push(" AND (lower(COALESCE(e.page_title, '')) LIKE ");
                 ext_like_qb.push_bind(pat.clone());
                 ext_like_qb.push(" OR lower(COALESCE(e.content, '')) LIKE ");
                 ext_like_qb.push_bind(pat.clone());

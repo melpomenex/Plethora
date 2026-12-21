@@ -23,7 +23,7 @@ function fieldOf(action: Action) {
  * payload, including its clock, renderer anchor and observed heads. */
 export function createReaderStopSession({ document, initial, calendar, submit }: SessionOptions) {
   let checkpointRequest = initial.currentRequest;
-  const heads = { ...initial.heads };
+  let heads = { ...initial.heads };
   const actions = new Map<string, string>();
   let pending: { requestId: string; signature: string; field: string; input: Command } | null =
     null;
@@ -83,6 +83,16 @@ export function createReaderStopSession({ document, initial, calendar, submit }:
   }
 
   return {
+    refresh: (context: ReaderContext) => {
+      if (context.owner !== initial.owner || context.generation !== initial.generation)
+        return "replaced";
+      if (working) return "busy";
+      checkpointRequest = context.currentRequest;
+      // Position captures still belong to the source revision opened by the
+      // reader. A remote content edit cannot relabel those coordinates.
+      heads = { ...context.heads };
+      return "updated";
+    },
     commit: (requestId: string, action: Action, capture: () => DocumentPosition | null) =>
       run(
         requestId,

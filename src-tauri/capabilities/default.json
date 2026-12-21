@@ -50,8 +50,6 @@
     "notification:allow-request-permission",
     "notification:allow-notify",
     "plethora-folder-import:default",
-    "plethora-storekit:default",
-    "plethora-playbilling:default",
     "plethora-healthkit:default",
     "plethora-healthconnect:default",
     "plethora-android-tts:default",

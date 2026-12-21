@@ -1,6 +1,7 @@
 //! Snapshot adapter for the legacy SQLite reading schedule, before any epoch
 //! can be enabled. Only schedule/identity columns are read: no titles, file
 //! paths, document text or arbitrary metadata enter the staging journal.
+pub use super::migrations::local_reading_upgrade_eligible;
 use super::reading_migration_staging::StagedRow;
 use crate::algorithms::reading_continuation::{
     calendar::{Calendar, Zone},
@@ -266,10 +267,7 @@ pub(super) async fn activate_staged_local_library(
     actor: &str,
 ) -> Result<usize> {
     let mut tx = super::connection::begin_write(pool).await?;
-    let existing: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM reading_owners")
-        .fetch_one(&mut *tx)
-        .await?;
-    if existing != 0 || owner.is_empty() || actor.is_empty() || generation.is_empty() {
+    if !local_reading_upgrade_eligible(&mut tx).await? || owner.is_empty() || actor.is_empty() || generation.is_empty() {
         return Err(invalid(
             "Reading migration requires an unactivated local library",
         ));
@@ -327,20 +325,18 @@ pub(super) async fn activate_staged_local_library(
     Ok(current.rows.len())
 }
 
-/// Supported opt-in flow used by the desktop upgrade command. Nothing has
+/// Supported opt-in flow used by the native upgrade command. Nothing has
 /// changed if a backup fails or if the staged plan is stale under the write lock.
 pub async fn upgrade_existing_library_on_device(
     pool: &SqlitePool,
     zone: &Zone,
     now: i64,
 ) -> Result<usize> {
-    let existing: i64 = sqlx::query_scalar("SELECT count(*) FROM reading_owners")
-        .fetch_one(pool)
-        .await?;
-    if existing != 0 {
-        return Err(invalid(
-            "This reading library is already upgraded or paused",
-        ));
+    {
+        let mut conn = pool.acquire().await?;
+        if !local_reading_upgrade_eligible(&mut conn).await? {
+            return Err(invalid("Reading migration requires an unactivated local library"));
+        }
     }
     let owner = "local-reading-v2";
     let actor = uuid::Uuid::new_v4().to_string();

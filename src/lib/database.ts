@@ -11,9 +11,10 @@ import { patchPdfAnnotation, type PdfAnnotationPatch } from './pdf/annotationMod
 import type { VideoExtract } from '../api/video-extracts';
 import { isMarketingCaptureNamespace } from './marketingCapture/namespace';
 import { DEFAULT_COLLECTION_ID } from '../types/collection';
+import { installPwaProfileStores } from "./pwa/profileRepository";
 
 // Database version - increment when schema changes
-const DB_VERSION = 11;
+const DB_VERSION = 13;
 const DEFAULT_DB_NAME = 'plethora';
 // Legacy database name written by Incrementum releases. The one-shot
 // migration below copies its contents into the new database on first run;
@@ -268,6 +269,7 @@ export async function openDatabase(): Promise<IDBDatabase> {
             const target = event.target as IDBOpenDBRequest;
             const database = target.result;
             installReadingStores(database);
+            installPwaProfileStores(database);
 
             if (!database.objectStoreNames.contains(STORES.documents)) {
                 const docStore = database.createObjectStore(STORES.documents, { keyPath: 'id' });

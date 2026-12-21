@@ -2366,13 +2366,10 @@ export interface FullContentResponse {
 }
 
 /**
- * CORS proxy URLs for web mode fetching
+ * Direct fetch only; public third-party CORS relays are forbidden.
  */
-const CORS_PROXIES = [
-  null, // Direct fetch (Tauri bypasses CORS)
-  "https://api.allorigins.win/raw?url=",
-  "https://corsproxy.io/?",
-  "https://api.codetabs.com/v1/proxy?quest=",
+const CORS_PROXIES: readonly (string | null)[] = [
+  null,
 ];
 
 /**

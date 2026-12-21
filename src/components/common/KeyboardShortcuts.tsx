@@ -40,6 +40,7 @@ export enum ShortcutCategory {
   View = "View",
   Review = "Review",
   Documents = "Documents",
+  ReadingActions = "Reading actions",
   Flashcards = "Flashcards",
   General = "General",
   VimReading = "Vim Reading",
@@ -260,6 +261,42 @@ export const DEFAULT_SHORTCUTS: ShortcutAction[] = [
     description: "Open the priority slider for the selected document(s)",
     category: ShortcutCategory.Documents,
     defaultCombo: { key: "p", alt: true },
+  },
+
+  {
+    id: "readingStop.continue",
+    name: "Continue later",
+    description: "Save your place and come back later",
+    category: ShortcutCategory.ReadingActions,
+    defaultCombo: { key: "1", alt: true },
+  },
+  {
+    id: "readingStop.skip",
+    name: "Skip for now",
+    description: "Move on without marking this item done",
+    category: ShortcutCategory.ReadingActions,
+    defaultCombo: { key: "2", alt: true },
+  },
+  {
+    id: "readingStop.done",
+    name: "Done reading",
+    description: "Mark this item done or restore it",
+    category: ShortcutCategory.ReadingActions,
+    defaultCombo: { key: "3", alt: true },
+  },
+  {
+    id: "readingStop.availableNow",
+    name: "Available now",
+    description: "Make this item available today",
+    category: ShortcutCategory.ReadingActions,
+    defaultCombo: { key: "4", alt: true },
+  },
+  {
+    id: "readingStop.changeDate",
+    name: "Change date",
+    description: "Open or close the reading date picker",
+    category: ShortcutCategory.ReadingActions,
+    defaultCombo: { key: "5", alt: true },
   },
 
   // General
@@ -666,11 +703,14 @@ export function formatKeyCombo(combo: KeyCombo): string {
  */
 export function eventMatchesCombo(event: KeyboardEvent, combo: KeyCombo): boolean {
   const comboKey = combo.key.toLowerCase();
-  // macOS remaps Option+<letter> to a diacritic/symbol (e.g. Option+P -> "π"),
+  // macOS remaps Option+<letter or digit> to a diacritic/symbol (e.g. Option+P -> "π"),
   // so event.key won't match a plain letter combo when alt is held. Fall back
   // to the physical, layout-independent event.code ("KeyP") in that case.
   const key =
-    combo.alt && /^[a-z]$/.test(comboKey) && event.code === `Key${comboKey.toUpperCase()}`
+    combo.alt && (
+      (/^[a-z]$/.test(comboKey) && event.code === `Key${comboKey.toUpperCase()}`) ||
+      (/^[0-9]$/.test(comboKey) && event.code === `Digit${comboKey}`)
+    )
       ? comboKey
       : event.key.toLowerCase();
   const isMac = typeof navigator !== "undefined" && navigator.platform.toUpperCase().indexOf("MAC") >= 0;
@@ -697,6 +737,13 @@ export function eventMatchesCombo(event: KeyboardEvent, combo: KeyCombo): boolea
     shiftMatches &&
     metaMatches &&
     primaryModifierMatches
+  );
+}
+
+export function matchingReadingShortcut(event: KeyboardEvent) {
+  return useShortcutStore.getState().shortcuts.find((shortcut) =>
+    shortcut.category === ShortcutCategory.ReadingActions &&
+    eventMatchesCombo(event, shortcut.currentCombo ?? shortcut.defaultCombo)
   );
 }
 

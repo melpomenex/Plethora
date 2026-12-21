@@ -227,7 +227,7 @@ mod tests {
         assert_eq!(created.cloze_text, Some(candidate.question));
         let mut failed = LearningItem::new(ItemType::Qa, "Must roll back".into());
         failed.document_id = Some(document.id.clone());
-        sqlx::query("CREATE TRIGGER fail_card_journal BEFORE INSERT ON sync_outbox WHEN NEW.entity_type = 'learning_item' BEGIN SELECT RAISE(ABORT, 'injected journal failure'); END")
+        sqlx::query("CREATE TRIGGER fail_card_insert BEFORE INSERT ON learning_items BEGIN SELECT RAISE(ABORT, 'injected insert failure'); END")
             .execute(repo.pool()).await.unwrap();
         assert!(repo.create_learning_item(&failed).await.is_err());
         assert!(repo

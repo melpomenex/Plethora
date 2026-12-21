@@ -1161,8 +1161,13 @@ async fn download_artifact_files(
         .map_err(|e| anyhow!("Failed to create {}: {}", parent.display(), e))?;
 
     let staging_dir = parent.join(format!(".staging-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&staging_dir)
-        .map_err(|e| anyhow!("Failed to create staging dir {}: {}", staging_dir.display(), e))?;
+    std::fs::create_dir_all(&staging_dir).map_err(|e| {
+        anyhow!(
+            "Failed to create staging dir {}: {}",
+            staging_dir.display(),
+            e
+        )
+    })?;
 
     let mut artifact_files: Vec<InstalledModelFile> = Vec::new();
     for spec in files {
@@ -1209,7 +1214,9 @@ async fn download_artifact_files(
 
     if !verify_on_disk_strict(staging_dir.to_string_lossy().as_ref(), &artifact_files) {
         let _ = super::downloader::remove_dir_if_exists(&staging_dir);
-        return Err(anyhow!("Staged model artifacts failed whole-model verification."));
+        return Err(anyhow!(
+            "Staged model artifacts failed whole-model verification."
+        ));
     }
 
     // Atomic promotion: preserve any existing working install_dir until promotion succeeds.
@@ -1902,7 +1909,10 @@ mod tests {
             size: 6,
             sha256: None,
         }];
-        assert!(!verify_on_disk_strict(dir.path().to_str().unwrap(), &wrong_size));
+        assert!(!verify_on_disk_strict(
+            dir.path().to_str().unwrap(),
+            &wrong_size
+        ));
 
         #[cfg(unix)]
         {
@@ -1910,7 +1920,10 @@ mod tests {
             let link_path = link_dir.path().join("model.bin");
             std::os::unix::fs::symlink(&model_path, &link_path).unwrap();
             assert!(!verify_on_disk(link_dir.path().to_str().unwrap(), &files));
-            assert!(!verify_on_disk_strict(link_dir.path().to_str().unwrap(), &files));
+            assert!(!verify_on_disk_strict(
+                link_dir.path().to_str().unwrap(),
+                &files
+            ));
         }
     }
 

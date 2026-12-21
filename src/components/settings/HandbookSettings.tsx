@@ -105,7 +105,8 @@ export function HandbookSettings() {
   const handbookMarkdown = useMemo(() => getHandbookMarkdown(locale), [locale]);
   const headings = useMemo(() => parseHeadings(handbookMarkdown), [handbookMarkdown]);
   const rendered = useMemo(() => {
-    const html = renderMarkdown(handbookMarkdown);
+    // Native MathML does not depend on per-glyph inline positioning under desktop CSP.
+    const html = renderMarkdown(handbookMarkdown, { mathOutput: "mathml" });
     return fixInternalLinks(addHeadingIds(html, headings));
   }, [handbookMarkdown, headings]);
   const highlighted = useMemo(
@@ -288,7 +289,7 @@ export function HandbookSettings() {
           </div>
         </aside>
 
-        <article ref={articleRef} className="border border-border rounded-xl bg-card p-6 md:p-8 shadow-sm md:flex-1">
+        <article ref={articleRef} className="w-full min-w-0 border border-border rounded-xl bg-card p-6 md:w-auto md:p-8 shadow-sm md:flex-1">
           <div
             className="prose prose-sm sm:prose-base max-w-none prose-headings:font-semibold prose-h1:text-3xl prose-h1:tracking-tight prose-h1:mt-0 prose-h1:pb-4 prose-h1:border-b prose-h1:border-border prose-h2:text-2xl prose-h2:mt-10 prose-h2:pb-2 prose-h2:border-b prose-h2:border-border/60 prose-h3:text-lg prose-h3:mt-6 prose-hr:my-8 prose-p:leading-relaxed prose-a:font-medium"
             dangerouslySetInnerHTML={{ __html: highlighted.html }}

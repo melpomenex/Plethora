@@ -158,6 +158,89 @@ describe("splitInlineVisualsV2", () => {
     });
   });
 
+  it("recovers bare plethora-svg blocks with blank lines and tagged <plethora-svg> fallbacks", () => {
+    const md = [
+      "A simple pendulum trades energy.",
+      "",
+      "plethora-svg",
+      "",
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400">',
+      "",
+      "<!-- Pivot point -->",
+      "",
+      '<circle cx="320" cy="50" r="5" fill="#333"/>',
+      "",
+      '<circle cx="320" cy="300" r="20" fill="#CC0000"/>',
+      "",
+      "</svg>",
+      "",
+      "Afterward:",
+      '<plethora-svg><svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg></plethora-svg>',
+      "",
+      "```",
+      "plethora-svg",
+      '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="5"/></svg>',
+      "```",
+    ].join("\n");
+
+    const parts = splitInlineVisualsV2(md);
+    const visuals = parts.filter((p) => p.type === "visual-v2");
+    expect(visuals).toHaveLength(3);
+    for (const v of visuals) {
+      expect(v).toMatchObject({
+        type: "visual-v2",
+        format: "plethora-svg",
+        payload: { kind: "svg" },
+        partial: false,
+      });
+    }
+    const textJoined = parts
+      .filter((p) => p.type === "text")
+      .map((p) => p.content)
+      .join("");
+    expect(textJoined).not.toContain("<svg");
+    expect(textJoined).not.toContain("plethora-svg");
+  });
+
+  it("handles bare plethora-svg with nested svg and streaming unclosed svg", () => {
+    const streaming = "Explanation.\n\nplethora-svg\n\n<svg viewBox=\"0 0 100 100\">\n<circle cx=\"10\"";
+    const streamParts = splitInlineVisualsV2(streaming);
+    expect(streamParts.find((p) => p.type === "visual-v2")).toEqual({
+      type: "visual-v2",
+      format: "plethora-svg",
+      partial: true,
+    });
+    const streamText = streamParts
+      .filter((p) => p.type === "text")
+      .map((p) => p.content)
+      .join("");
+    expect(streamText).not.toContain("<svg");
+
+    const nested = 'plethora-svg\n<svg><g><!-- </svg> --><svg><rect/></svg></g></svg>\nAfter.';
+    const nestedParts = splitInlineVisualsV2(nested);
+    const v = nestedParts.find((p) => p.type === "visual-v2");
+    expect(v).toMatchObject({
+      type: "visual-v2",
+      format: "plethora-svg",
+      payload: { kind: "svg", svg: '<svg><g><!-- </svg> --><svg><rect/></svg></g></svg>' },
+      partial: false,
+    });
+    expect(nestedParts.at(-1)).toEqual({ type: "text", content: "\nAfter." });
+  });
+
+  it("ignores bare plethora-svg inside ordinary code blocks and without an svg element", () => {
+    const md = [
+      "```markdown",
+      "plethora-svg",
+      "<svg><rect/></svg>",
+      "```",
+      "plethora-svg",
+      "just prose here",
+    ].join("\n");
+    const parts = splitInlineVisualsV2(md);
+    expect(parts.filter((p) => p.type === "visual-v2")).toHaveLength(0);
+  });
+
   it("rejects SVG payloads larger than 256 KB", () => {
     const huge = `<svg xmlns="http://www.w3.org/2000/svg">${"a".repeat(260 * 1024)}</svg>`;
     const md = `\`\`\`plethora-svg\n${huge}\n\`\`\``;
@@ -344,4 +427,33 @@ describe("executeVisualTool & orchestrateVisualGeneration", () => {
     expect(orch.repairActions).toContain("added_xmlns");
     expect(orch.artifact.validation.structuralValid).toBe(true);
   });
+});
+
+it("expands dense links between adjacent layers only and limits the expanded work", () => {
+  function parse(layers: string[][]) {
+    const text = ["```plethora-diagram", JSON.stringify({kind:"layers",layers}), "```"].join("\n");
+    return splitInlineVisualsV2(text).find(part=>part.type==="visual-v2")?.payload;
+  }
+  const result = parse([["a","b"],["c","d","e"],["f"]]);
+  if (result?.kind !== "scene") throw new Error("Expected scene");
+  const {objects, connections} = result.scene;
+  expect(objects).toHaveLength(6);
+  expect(connections).toHaveLength(9);
+  const levels = new Map(objects.map(o=>[o.id,o.layer!]));
+  for (const edge of connections!) expect(levels.get(edge.to)).toBe(levels.get(edge.from)! + 1);
+  expect(new Set(connections!.map(e=>e.from+"->"+e.to)).size).toBe(9);
+  expect(parse([Array(12).fill("A"),Array(12).fill("B")])).toBeUndefined();
+});
+
+it("stops at a repeated SVG without spending another revision", async () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"></svg>';
+  const reviseWithModel = vi.fn(async()=>({svg}));
+  const result = await runBoundedVisualRevision({
+    svg, report: {status:"revision_required",structuralValid:true,visualQualityScore:50,
+      scientificallyChecked:false,issues:[]},
+    capabilities:resolveModelVisualCapabilities({provider:"openai",modelId:"gpt-4o"}),
+    reviseWithModel,
+  });
+  expect(result.svg).toBe(svg);
+  expect(reviseWithModel).toHaveBeenCalledTimes(1);
 });

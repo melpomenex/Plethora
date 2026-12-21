@@ -1,10 +1,5 @@
 //! Local checkpoint authority and atomic projection into existing source progress.
 use crate::error::{PlethoraError, Result};
-use crate::sync::{
-    journal::{journal_entity, notify_after_commit},
-    payload,
-    types::{EntityType, SyncOperation},
-};
 use serde::{Deserialize, Serialize};
 use sqlx::{Pool, Sqlite};
 
@@ -215,7 +210,7 @@ pub enum CheckpointDisposition {
     Stale,
 }
 
-/// Episode, verified promoted document, sync outbox and checkpoint commit together or roll back.
+/// Episode, verified promoted document, and checkpoint commit together or roll back.
 pub async fn commit_checkpoint(
     pool: &Pool<Sqlite>,
     checkpoint: &AudioCheckpoint,
@@ -295,26 +290,8 @@ async fn commit_checkpoint_under_authority(
             .map(|duration| checkpoint.position_sec.unwrap_or(0.0) / duration * 100.0);
         sqlx::query("UPDATE documents SET position_json = ?1, progress_percent = COALESCE(?2, progress_percent), date_modified = datetime('now') WHERE id = ?3")
             .bind(&position).bind(progress).bind(&document_id).execute(&mut *tx).await?;
-        let encoded = payload::document_position_payload(
-            &document_id,
-            Some(&position),
-            progress,
-            None,
-            None,
-            None,
-        )?;
-        journal_entity(
-            &mut tx,
-            EntityType::Document,
-            &document_id,
-            SyncOperation::Update,
-            None,
-            encoded,
-        )
-        .await?;
     }
     tx.commit().await?;
-    notify_after_commit();
     Ok(CheckpointDisposition::Accepted)
 }
 
@@ -463,12 +440,6 @@ mod tests {
                 .unwrap();
         assert_eq!(episode, 30.0);
         assert!(position.contains("30.0"));
-        let outbox: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM sync_outbox WHERE entity_id = 'promoted'")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert!(outbox > 0);
         let standalone = checkpoint(AudioSourceKind::Podcast, "standalone");
         assert_eq!(
             commit_checkpoint(&pool, &standalone).await.unwrap(),
@@ -500,12 +471,6 @@ mod tests {
             .await
             .unwrap()
             .is_none());
-        let outbox: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM sync_outbox WHERE entity_id = 'promoted'")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert_eq!(outbox, 0);
     }
 
     #[tokio::test]

@@ -73,14 +73,19 @@ impl WearableImportAdapter for GarminExportAdapter {
                     format_label: "Garmin Connect Account Export (.zip)".to_string(),
                     confidence: DetectionConfidence::Confident,
                     score: 98,
-                    reasons: vec!["Archive contains DI_CONNECT/DI-Connect-Wellness sleepData JSON".to_string()],
+                    reasons: vec![
+                        "Archive contains DI_CONNECT/DI-Connect-Wellness sleepData JSON"
+                            .to_string(),
+                    ],
                 });
             }
             return None;
         }
 
         if inspection.extension == "json"
-            && (inspection.text_sample.contains("\"sleepStartTimestampGMT\"")
+            && (inspection
+                .text_sample
+                .contains("\"sleepStartTimestampGMT\"")
                 || inspection.text_sample.contains("\"sleepLevelsMap\"")
                 || inspection.text_sample.contains("\"deepSleepSeconds\""))
         {
@@ -157,7 +162,13 @@ impl WearableImportAdapter for GarminExportAdapter {
                 let val: Value = serde_json::from_slice(&bytes).map_err(|e| {
                     ImportError::InvalidInput(format!("Invalid Garmin sleep JSON: {e}"))
                 })?;
-                parse_garmin_sleep_value(&val, now, &mut batch, &mut invalid_records, &mut row_errors);
+                parse_garmin_sleep_value(
+                    &val,
+                    now,
+                    &mut batch,
+                    &mut invalid_records,
+                    &mut row_errors,
+                );
             }
 
             return Ok(ParsedImportOutput {
@@ -216,7 +227,10 @@ fn parse_garmin_sleep_value(
         let Some(start_ms) = parse_garmin_ts(item.get("sleepStartTimestampGMT")) else {
             *invalid_records += 1;
             if row_errors.len() < 25 {
-                row_errors.push(format!("Record {}: missing sleepStartTimestampGMT", idx + 1));
+                row_errors.push(format!(
+                    "Record {}: missing sleepStartTimestampGMT",
+                    idx + 1
+                ));
             }
             continue;
         };
@@ -312,7 +326,14 @@ fn parse_garmin_sleep_value(
         let is_nap = item
             .get("napTimeSeconds")
             .and_then(|v| v.as_f64())
-            .is_some_and(|n| n > 0.0 && item.get("sleepTimeSeconds").and_then(|s| s.as_f64()).unwrap_or(0.0) <= 0.0);
+            .is_some_and(|n| {
+                n > 0.0
+                    && item
+                        .get("sleepTimeSeconds")
+                        .and_then(|s| s.as_f64())
+                        .unwrap_or(0.0)
+                        <= 0.0
+            });
 
         batch.sleep_sessions.push(RawSleepSession {
             id: raw_id,
@@ -331,7 +352,11 @@ fn parse_garmin_sleep_value(
             light_mins,
             deep_mins,
             rem_mins,
-            sleep_kind: if is_nap { SleepKind::Nap } else { SleepKind::MainSleep },
+            sleep_kind: if is_nap {
+                SleepKind::Nap
+            } else {
+                SleepKind::MainSleep
+            },
             provider_sleep_kind: Some("garmin_sleep".to_string()),
             quality_flags: flags,
             quality_score: 0.9,

@@ -34,6 +34,7 @@
  * through a System One server, but Workers AI is the supported route.
  */
 
+import { LAYA_VEGA_BASE_URL, QWEN_RERANK_BASE_URL } from "../../api/layaRuntime";
 import { CLOUD_PROVIDER_ID } from "../ai/providers/cloudProvider";
 import { LOCAL_DECISION_ENGINE_PROVIDER_ID } from "../ai/providers/localModelProvider";
 
@@ -74,6 +75,9 @@ export const JEV_PROVIDER_ID = "jev";
 export const JEV_BASE_URL = "https://jevmodel.org";
 
 export const LAYA_PROVIDER_ID = "laya";
+export const LAYA_VEGA_PROVIDER_ID = "laya-vega";
+export const QWEN_RERANK_PROVIDER_ID = "qwen-rerank";
+export { LAYA_VEGA_BASE_URL, QWEN_RERANK_BASE_URL };
 /** The default address `laya-serve` listens on. */
 export const LAYA_DEFAULT_BASE_URL = "http://127.0.0.1:8000";
 
@@ -240,6 +244,22 @@ export const DECISION_MODEL_OPTIONS: readonly DecisionModelOption[] = [
     setup: "endpoint",
     docsUrl: "https://huggingface.co/convaiinnovations/laya",
   },
+  {
+    id: QWEN_RERANK_PROVIDER_ID,
+    labelKey: "daqeModel.qwen",
+    descriptionKey: "daqeModel.qwenDesc",
+    privacy: "on-device",
+    setup: "none",
+    docsUrl: "https://huggingface.co/Qwen/Qwen3-Reranker-0.6B",
+  },
+  {
+    id: LAYA_VEGA_PROVIDER_ID,
+    labelKey: "daqeModel.layaVega",
+    descriptionKey: "daqeModel.layaVegaDesc",
+    privacy: "on-device",
+    setup: "none",
+    docsUrl: "https://github.com/NandhaKishorM/laya",
+  },
 ] as const;
 
 /** Look up an option, or `undefined` for an id this build does not know. */
@@ -354,6 +374,10 @@ export function baseUrlFor(id: string, config: DecisionModelConfig): string {
       return override || JEV_BASE_URL;
     case LAYA_PROVIDER_ID:
       return override || LAYA_DEFAULT_BASE_URL;
+    case QWEN_RERANK_PROVIDER_ID:
+      return QWEN_RERANK_BASE_URL;
+    case LAYA_VEGA_PROVIDER_ID:
+      return LAYA_VEGA_BASE_URL;
     case OPENROUTER_DECISIONS_PROVIDER_ID:
       return override || OPENROUTER_BASE_URL;
     case CLEF_PROVIDER_ID:
@@ -384,6 +408,10 @@ export function modelFor(id: string, config: DecisionModelConfig): string | unde
       return config.geminiModelId || "gemini-decision-1";
     case LAYA_PROVIDER_ID:
       return "typed-decisions";
+    case QWEN_RERANK_PROVIDER_ID:
+      return "qwen";
+    case LAYA_VEGA_PROVIDER_ID:
+      return "vega";
     default:
       // A generic `laya-serve` endpoint serves one model unless configured.
       return undefined;

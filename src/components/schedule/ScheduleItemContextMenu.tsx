@@ -11,7 +11,7 @@ import { useI18n } from "../../lib/i18n";
 import { cn } from "../../utils";
 import type { ScheduleDayItem } from "../../types/queue";
 import {
-  actionAppliesTo,
+  actionAppliesToItem,
   runScheduleAction,
   runPostpone,
   POSTPONE_PRESETS,
@@ -96,11 +96,11 @@ export const ScheduleItemContextMenu = memo(function ScheduleItemContextMenu({
     </button>
   );
 
-  const canPostpone = actionAppliesTo("postpone", item.itemType);
-  const canSuspend = actionAppliesTo("suspend", item.itemType);
-  const canUnsuspend = actionAppliesTo("unsuspend", item.itemType);
-  const canDismiss = actionAppliesTo("dismiss", item.itemType);
-  const canDelete = actionAppliesTo("delete", item.itemType);
+  const canPostpone = actionAppliesToItem("postpone", item);
+  const canSuspend = actionAppliesToItem("suspend", item);
+  const canUnsuspend = actionAppliesToItem("unsuspend", item);
+  const canDismiss = actionAppliesToItem("dismiss", item);
+  const canDelete = actionAppliesToItem("delete", item);
 
   return createPortal(
     <>

@@ -18,12 +18,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 
+use windows::core::PWSTR;
 use windows::Win32::Foundation::WIN32_ERROR;
 use windows::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
-use windows::core::PWSTR;
 
 use crate::sparse_identity::{
-    RegistrationOutcome, RegistrationReport, add_appx_package_command, power_shell_args,
+    add_appx_package_command, power_shell_args, RegistrationOutcome, RegistrationReport,
 };
 use crate::{Error, PACKAGE_IDENTITY_MISSING};
 
@@ -167,7 +167,9 @@ fn run_powershell(command: &str) -> std::io::Result<std::process::Output> {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     let mut child = Command::new("powershell.exe");
-    child.args(power_shell_args(command)).creation_flags(CREATE_NO_WINDOW);
+    child
+        .args(power_shell_args(command))
+        .creation_flags(CREATE_NO_WINDOW);
     child.output()
 }
 

@@ -3,14 +3,12 @@ import type { AudioPlaybackOwner } from "./audioPlaybackOwner";
 import { audioSourceId } from "./audioPlaybackPersistence";
 import { useListeningQueueStore, type ListeningQueueItem } from "../../stores/listeningQueueStore";
 import { useListenLaterStore, type ListenLaterItem } from "../../stores/listenLaterStore";
-import { useAccountStore } from "../../stores/accountStore";
 
 const MAX_QUEUE_ITEMS = 128;
 
 /** Account identifiers stay out of display copy; the namespace keys every persisted identity. */
 export function currentAudioProfileKey(): string {
-  const userId = useAccountStore.getState().user?.id;
-  return userId ? `account:${userId}` : "local";
+  return "local";
 }
 
 /** Listen Later items become edition identities only once synthesis created a stable edition. */

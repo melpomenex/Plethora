@@ -4,8 +4,7 @@
 //! - Single-use 32-byte CSPRNG `state` with 10-minute TTL and strict provider binding
 //! - PKCE S256 code verifier / challenge (`OsRng`)
 //! - Desktop loopback callback bound strictly to `127.0.0.1:0`
-//! - Confidential client secrets NEVER live in client binaries; exchanges run via
-//!   configured stateless server broker (`PLETHORA_HEALTH_OAUTH_BROKER_URL`)
+//! - Public OAuth clients only. No application secrets or service discovery.
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -254,28 +253,6 @@ impl HealthOAuthManager {
             true,
         ))
     }
-
-    /// Exchange authorization code via configured stateless server OAuth broker.
-    pub async fn exchange_via_broker(
-        broker_base_url: &str,
-        provider_id: HealthProviderId,
-        code: &str,
-        redirect_uri: &str,
-        code_verifier: &str,
-    ) -> Result<HealthOAuthToken, HealthProviderError> {
-        let body = broker_request(
-            broker_base_url,
-            Some(provider_id),
-            "exchange",
-            Some(serde_json::json!({
-                "code": code,
-                "redirectUri": redirect_uri,
-                "codeVerifier": code_verifier,
-            })),
-        )
-        .await?;
-        decode_token(body)
-    }
 }
 
 pub(crate) fn mobile_callback(url: &url::Url) -> Result<(String, String), HealthProviderError> {
@@ -312,88 +289,158 @@ fn callback_error() -> HealthProviderError {
     HealthProviderError::new("invalid_callback", "Invalid authorization callback.", false)
 }
 
-pub(crate) async fn broker_request(
-    base_url: &str,
-    provider_id: Option<HealthProviderId>,
-    action: &str,
-    body: Option<serde_json::Value>,
-) -> Result<serde_json::Value, HealthProviderError> {
-    let base = url::Url::parse(base_url).map_err(|_| invalid_broker())?;
-    if base.scheme() != "https"
-        || !base.username().is_empty()
-        || base.password().is_some()
-        || base.query().is_some()
-        || base.fragment().is_some()
-        || crate::security::validate_url_not_private(base_url).is_err()
+/// User-supplied OAuth client details. Never follow redirects with a grant.
+pub(crate) struct OAuthClient {
+    pub client_id: String,
+    token: url::Url,
+    revoke: Option<url::Url>,
+}
+
+fn invalid_config() -> HealthProviderError {
+    HealthProviderError::new(
+        "provider_not_configured",
+        "Configure a public OAuth client and HTTPS token endpoint.",
+        false,
+    )
+}
+
+fn endpoint(raw: &str) -> Result<url::Url, HealthProviderError> {
+    let url = url::Url::parse(raw).map_err(|_| invalid_config())?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || crate::security::validate_url_not_private(raw).is_err()
     {
-        return Err(invalid_broker());
+        return Err(invalid_config());
     }
-    let base = base_url.trim_end_matches('/');
-    let path = match provider_id {
-        Some(provider) => format!("{}/{action}", provider.as_str()),
-        None => action.to_owned(),
-    };
-    let url = format!("{base}/v1/health-oauth/{path}");
-    let client = reqwest::Client::builder()
+    Ok(url)
+}
+
+impl OAuthClient {
+    pub fn from_env(provider: HealthProviderId) -> Result<Self, HealthProviderError> {
+        let prefix = format!("PLETHORA_HEALTH_{}", provider.as_str().to_ascii_uppercase());
+        let read = |name: &str| {
+            std::env::var(format!("{prefix}_{name}"))
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+        };
+        Ok(Self {
+            client_id: read("CLIENT_ID").ok_or_else(invalid_config)?,
+            token: endpoint(&read("TOKEN_URL").ok_or_else(invalid_config)?)?,
+            revoke: read("REVOKE_URL").as_deref().map(endpoint).transpose()?,
+        })
+    }
+
+    pub async fn exchange(
+        &self,
+        code: &str,
+        redirect: &str,
+        verifier: &str,
+    ) -> Result<HealthOAuthToken, HealthProviderError> {
+        self.request_token(&[
+            ("grant_type", "authorization_code"),
+            ("client_id", &self.client_id),
+            ("code", code),
+            ("redirect_uri", redirect),
+            ("code_verifier", verifier),
+        ])
+        .await
+    }
+
+    pub async fn refresh(
+        &self,
+        current: &HealthOAuthToken,
+    ) -> Result<HealthOAuthToken, HealthProviderError> {
+        let grant = current.refresh_token.as_deref().ok_or_else(|| {
+            HealthProviderError::new(
+                "permission_revoked",
+                "Reconnect the provider to renew access.",
+                false,
+            )
+        })?;
+        let mut updated = self
+            .request_token(&[
+                ("grant_type", "refresh_token"),
+                ("client_id", &self.client_id),
+                ("refresh_token", grant),
+            ])
+            .await?;
+        if updated.refresh_token.is_none() {
+            updated.refresh_token = Some(grant.to_owned());
+        }
+        Ok(updated)
+    }
+
+    async fn request_token(
+        &self,
+        fields: &[(&str, &str)],
+    ) -> Result<HealthOAuthToken, HealthProviderError> {
+        let response = submit(&self.token, fields).await?;
+        decode_token(response.json().await.map_err(|_| {
+            HealthProviderError::new("parse_error", "The provider returned invalid JSON.", true)
+        })?)
+    }
+
+    pub async fn revoke(&self, token: &str) -> Result<(), HealthProviderError> {
+        if let Some(endpoint) = &self.revoke {
+            submit(
+                endpoint,
+                &[("client_id", &self.client_id), ("token", token)],
+            )
+            .await?;
+        }
+        Ok(())
+    }
+}
+
+async fn submit(
+    endpoint: &url::Url,
+    fields: &[(&str, &str)],
+) -> Result<reqwest::Response, HealthProviderError> {
+    let response = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(10))
         .build()
-        .map_err(|_| invalid_broker())?;
-    broker_response(&client, &url, body).await
-}
-
-async fn broker_response(
-    client: &reqwest::Client,
-    url: &str,
-    body: Option<serde_json::Value>,
-) -> Result<serde_json::Value, HealthProviderError> {
-    let request = match body {
-        Some(payload) => client.post(url).json(&payload),
-        None => client.get(url),
-    };
-    let response = request.send().await.map_err(|_| {
-        HealthProviderError::new(
-            "broker_unreachable",
-            "The wearable authorization broker is unreachable.",
-            true,
-        )
-    })?;
+        .map_err(|_| invalid_config())?
+        .post(endpoint.clone())
+        .form(fields)
+        .send()
+        .await
+        .map_err(|_| {
+            HealthProviderError::new(
+                "provider_unreachable",
+                "The wearable provider is unreachable.",
+                true,
+            )
+        })?;
     let status = response.status();
     if !status.is_success() {
         let code = match status.as_u16() {
-            401 => "permission_revoked",
+            400 | 401 => "permission_revoked",
             403 => "provider_not_approved",
             429 => "rate_limited",
-            _ => "broker_request_failed",
+            _ => "provider_request_failed",
         };
         return Err(HealthProviderError::new(
             code,
-            format!("Wearable broker returned HTTP {status}."),
+            format!("Wearable provider returned HTTP {status}."),
             status.is_server_error() || status.as_u16() == 429,
         ));
     }
-    response.json().await.map_err(|_| {
-        HealthProviderError::new("parse_error", "The broker returned invalid JSON.", true)
-    })
-}
-
-fn invalid_broker() -> HealthProviderError {
-    HealthProviderError::new(
-        "invalid_config",
-        "Configure a public HTTPS wearable authorization broker.",
-        false,
-    )
+    Ok(response)
 }
 
 pub(crate) fn decode_token(
     body: serde_json::Value,
 ) -> Result<HealthOAuthToken, HealthProviderError> {
     let access_token = body
-        .get("accessToken")
+        .get("access_token")
         .and_then(|v| v.as_str())
-        .ok_or_else(|| HealthProviderError::new("parse_error", "Missing accessToken", false))?
+        .ok_or_else(|| HealthProviderError::new("parse_error", "Missing access_token", false))?
         .to_string();
-    let expires_in = body.get("expiresIn").and_then(|v| v.as_i64());
+    let expires_in = body.get("expires_in").and_then(|v| v.as_i64());
     let expires_at_ms = expires_in.and_then(|secs| {
         chrono::Utc::now()
             .timestamp_millis()
@@ -402,12 +449,12 @@ pub(crate) fn decode_token(
     Ok(HealthOAuthToken {
         access_token,
         refresh_token: body
-            .get("refreshToken")
+            .get("refresh_token")
             .and_then(|v| v.as_str())
             .map(str::to_string),
         expires_at_ms,
         token_type: body
-            .get("tokenType")
+            .get("token_type")
             .and_then(|v| v.as_str())
             .unwrap_or("Bearer")
             .to_string(),
@@ -441,31 +488,35 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn broker_refresh_decodes_rotation_and_redacts_revoked_response() {
-        use axum::{http::StatusCode, routing::post, Json, Router};
+    async fn public_client_refresh_decodes_rotation_and_redacts_revoked_response() {
+        use axum::{http::StatusCode, routing::post, Form, Json, Router};
         let app = Router::new()
-            .route("/refresh", post(|Json(value): Json<serde_json::Value>| async move {
-                assert_eq!(value["refreshToken"], "fake_refresh");
-                Json(serde_json::json!({"accessToken": "new", "refreshToken": "rotated", "expiresIn": 3600}))
+            .route("/refresh", post(|Form(value): Form<HashMap<String,String>>| async move {
+                assert_eq!(value["refresh_token"], "fake_refresh");
+                assert_eq!(value["grant_type"], "refresh_token");
+                assert!(!value.contains_key("client_secret"));
+                Json(serde_json::json!({"access_token": "new", "refresh_token": "rotated", "expires_in": 3600}))
             }))
             .route("/revoked", post(|| async { (StatusCode::UNAUTHORIZED, "provider private response") }));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let client = reqwest::Client::new();
-        let body = Some(serde_json::json!({"refreshToken": "fake_refresh"}));
-        let token = decode_token(
-            broker_response(&client, &format!("{base}/refresh"), body.clone())
-                .await
-                .unwrap(),
-        )
-        .unwrap();
+        let mut client = OAuthClient {
+            client_id: "test".into(),
+            token: url::Url::parse(&format!("{base}/refresh")).unwrap(),
+            revoke: None,
+        };
+        let current =
+            decode_token(serde_json::json!({"access_token":"old","refresh_token":"fake_refresh"}))
+                .unwrap();
+        let token = client.refresh(&current).await.unwrap();
         assert_eq!(token.refresh_token.as_deref(), Some("rotated"));
-        let error = broker_response(&client, &format!("{base}/revoked"), body)
-            .await
-            .unwrap_err();
+        client.token = url::Url::parse(&format!("{base}/revoked")).unwrap();
+        let error = client.refresh(&token).await.unwrap_err();
         assert_eq!(error.code, "permission_revoked");
         assert!(!error.message.contains("private response"));
+        assert!(endpoint("http://example.org").is_err());
+        assert!(endpoint("https://user@example.org").is_err());
     }
 
     #[test]

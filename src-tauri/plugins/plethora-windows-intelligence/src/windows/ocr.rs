@@ -1,7 +1,7 @@
 //! Windows System OCR inference via WinRT TextRecognizer.
 
-use crate::{Error, WindowsOcrRecognizeResult, PACKAGE_IDENTITY_MISSING, UNSUPPORTED_OS};
 use crate::winrt::native_bridge;
+use crate::{Error, WindowsOcrRecognizeResult, PACKAGE_IDENTITY_MISSING, UNSUPPORTED_OS};
 
 use super::{current_package_identity, meets_ai_os_requirement, MIN_WIN11_AI_BUILD};
 

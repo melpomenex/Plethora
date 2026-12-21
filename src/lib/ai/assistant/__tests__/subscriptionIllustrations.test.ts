@@ -1,3 +1,9 @@
+import { beforeEach as beforeProviderTest } from "vitest";
+import { setCloudAiDisclosurePresenter } from "../../../privacy/cloudAiDisclosure";
+
+// Exercise the mocked provider after an explicit consent decision.
+beforeProviderTest(() => setCloudAiDisclosurePresenter(async () => true));
+
 import { useLLMProvidersStore } from "../../../../stores/llmProvidersStore";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runAssistantTurn, type AssistantTurnRequest } from "../orchestrator";
@@ -38,7 +44,7 @@ vi.mock("../../../../stores/settingsStore", async (importOriginal) => {
 
 const question = "Why does a straw look bent in water?";
 const answer = "Light changes direction as it crosses the air–water boundary.";
-const illustration = "Generated with your Google Antigravity plan.\n\n```plethora-svg\n<svg/>\n```";
+const illustration = "Generated with your Google Antigravity plan.\n\n```plethora-svg\n<svg viewBox='0 0 120 120'><path d='M10 10 L60 60 L80 110' fill='none' stroke='black'/></svg>\n```";
 type Execute = NonNullable<AssistantTurnRequest["chatExecutor"]>;
 function makeTurn(response: string, extra: Partial<AssistantTurnRequest> = {}) {
   const preview = vi.fn();
@@ -122,7 +128,7 @@ describe("optional subscription illustration", () => {
   });
 
   it("preserves an existing inline figure and avoids duplicate illustrations", async () => {
-    const native = answer + "\n\n```plethora-svg\n<svg/>\n```";
+    const native = answer + "\n\n```plethora-svg\n<svg viewBox='0 0 120 120'><path d='M10 10 L60 60 L80 110' fill='none' stroke='black'/></svg>\n```";
     expect((await makeTurn(native + "\n" + DRAW_MARKER).result).answer).toBe(native);
     expect(draw).not.toHaveBeenCalled();
   });

@@ -40,10 +40,6 @@ describe("PrivacyCenter (Change C §4.1)", () => {
 
   it("marks non-deletable egress disclosures with a rationale note", () => {
     render(<PrivacyCenter />);
-    // store_transactions and web_analytics are the only egress flows with
-    // userDeletable=false; each must carry the rationale note.
-    expect(
-      screen.getAllByText(/cannot be deleted on request because it is required for accounting/)
-    ).toHaveLength(2);
+    expect(screen.queryByText(/required for accounting/)).toBeNull();
   });
 });

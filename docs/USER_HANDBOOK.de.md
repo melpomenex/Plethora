@@ -84,6 +84,14 @@ Lassen Sie uns Ihr erstes Dokument importieren:
 
 ---
 
+### Neuerungen im Reader und auf dem Desktop
+
+- **Aus der Warteschlange lesen.** Mit der neuen Dokumentplanung gilt standardmäßig: **Alt+1** Später weiterlesen, **Alt+2** Vorerst überspringen, **Alt+3** Lesen abschließen, **Alt+4** Jetzt verfügbar, **Alt+5** Datum ändern. Die Tasten lassen sich unter **Einstellungen → Tastenkürzel** anpassen. Der Terminplan aktualisiert sich nach einer Leseaktion; Überspringen erzeugt keinen Termin. Lernkarten werden weiterhin separat bewertet.
+- **Mit Kokoro vorlesen lassen.** Wählen Sie auf einem unterstützten Desktop unter **Einstellungen → Text-to-Speech** den Anbieter **Kokoro-82M (Local)**. Version 1.0 bietet 54 Stimmen. Hören Sie eine Stimme zur Probe an und starten Sie das Vorlesen im Reader. Plethora nutzt die gespeicherte Stimme beim Start der Wiedergabe, nicht schon beim Öffnen des Dokuments.
+- **Die Browser-Version gezielt nutzen.** Desktop und Browser haben unterschiedliche Funktionen. Wenn die installierte Browser-App keine Dateien oder geteilten Inhalte öffnet, wählen Sie die lokale Datei über den Dateidialog. Lässt sich eine Webseite im Browser nicht abrufen, versuchen Sie es mit einer lokalen Kopie. Experimentelle Browser-Funktionen und native Werkzeuge sind nicht in jeder Version verfügbar.
+
+---
+
 ## Dokumentenmanagement
 
 ### Formate importieren
@@ -356,30 +364,92 @@ Bei der freihändigen Audioüberprüfung bestätigt Plethora automatisch die Are
 
 ### Dokumentleseplan (inkrementelles Lesen)
 
-FSRS-7 ist der **Lernkartenplaner** – er trainiert auf Fragen und Antworten, Lückentexten und einfachen Karten, wobei das Ziel die langfristige Erinnerung ist. (Alte Planer wie SM-18 und SM-20 bleiben in der Codebasis, werden aber vor der Benutzeroberfläche ausgeblendet.) **Dokumente** (die Artikel, Aufsätze und Passagen, die Sie über inkrementelles Lesen lesen) werden von einem **modifizierten FSRS-7** – dem *Engaging*-Planer – geplant, der auf ein anderes Ziel abgestimmt ist: Inhalte in regelmäßiger Rotation zu halten, anstatt die langfristige Aufbewahrung einer einzelnen Tatsache zu maximieren. Es läuft in einer eigenen FSRS-Instanz, getrennt von Ihrem Flashcard-Planer, sodass die Werte **Stabilität**, **Stabilität (schnell)** und **Schwierigkeit**, die Sie für ein Dokument in der Zeitplanansicht sehen, echte FSRS-7-Speicherparameter sind.
+Die Lesefortsetzung plant, wann ein ganzes Dokument wieder in die Lesewarteschlange aufgenommen werden kann. Es handelt sich um eine Kalender- und Prioritätsrichtlinie, nicht um ein Speichermodell. Der von Ihnen gewählte Lernplaner verwaltet weiterhin Lernkarten und unabhängig bewertete Auszüge. Wenn Sie mit dem Lesen aufhören, gibt es keine Dokumentrückrufnote, kein FSRS-Stabilitätsupdate oder kein Lernkartentraining.
 
-**Zwei Planungsspuren, nicht eine.** Dies ist die größte Quelle der Verwirrung:
+Wenn die Upgrade-Schaltfläche verfügbar ist, öffnen Sie **Warteschlange → Lesewarteschlange** und wählen Sie **Dokumentplanung aktualisieren**. Bestätigen Sie die lokale Sicherung und öffnen Sie dann eine neue Lesesitzung. Bibliotheken, die nicht aktualisiert wurden, zeigen möglicherweise weiterhin die alten Dokumentbewertungen an. Öffnen Sie nach dem Upgrade **Warteschlange → Zeitplan**, um gespeicherte Lesedaten anzuzeigen. Nach einer Leseentscheidung ist kein Neustart erforderlich.
 
-- **Lernkarten** → FSRS-7 (Produktionsplaner in den Lerneinstellungen) → schreibt in den Überprüfungsverlauf, der den FSRS-Optimierer trainiert.
-- **Dokumente** → ein **modifiziertes FSRS-7** (der *Engaging*-Planer, der überall dort verwendet wird, wo Sie ein Dokument in der App bewerten; ein *Inkrementeller*-Planer mit festen Intervallen wird nur als Fallback für API/MCP verwendet) → wird separat verfolgt und **speist den Flashcard-Planer überhaupt nicht.**
+#### Was die Aktionen des Lesers bewirken
 
-Beim Bewerten eines Dokuments werden die **gleichen vier Schaltflächen** wie bei einer Karteikarte verwendet – Wieder / Schwer / Gut / Leicht – aber die Bewertung geht an eine **separate** FSRS-Instanz, die Ihre Karteikarten-Algorithmen nicht trainiert. Das erzeugte Intervall hängt davon ab, welcher Scheduler die Bewertung verarbeitet:
+- **Später weiterlesen**: Speichert Ihre Leseposition, sofern die Leseansicht sie erfassen kann, und markiert das Dokument zum Weiterlesen. Ein bereits eingetragener künftiger Lesetermin bleibt bestehen. Andernfalls gilt der Beginn des nächsten Tages in der aktuellen Zeitzone, nicht 24 Stunden nach dem Klick. Wiederholtes Weiterlesen verlängert das Intervall nicht automatisch.
+- **Vorerst überspringen**: Das gespeicherte Datum und die Priorität bleiben unverändert. Die Markierung zum Weiterlesen wird entfernt, und bis zum Beginn des nächsten Tages wird das Dokument nicht automatisch vorgeschlagen. Bis zum Beginn des siebten Tages nach der Aktion wird es bei der Auswahl nach Priorität zurückgestellt. In der fairen Reihenfolge kann es früher erscheinen. Im Zeitplan entsteht kein neuer Termin.
+- **Datum ändern**: Ersetzt das Datum, hebt sowohl die Sperre durch Überspringen als auch die vorübergehende Zurückstellung auf und markiert das Dokument zum Weiterlesen. Wählbar sind heute, morgen, in drei oder sieben Tagen oder, wenn angeboten, ein eigenes Datum. Heute hebt einen künftigen Termin sofort auf. Vergangene Daten sind nicht zulässig.
+- **Fertig gelesen** / **Lesestatus wiederherstellen**: Behalten Sie das Dokument in Ihrer Bibliothek, schließen Sie es jedoch von automatischen Leseangeboten aus. Durch das Wiederherstellen des Lesevorgangs wird die Markierung „Fertig“ gelöscht, ohne dass das vorhandene Datum oder der Fortsetzungsstatus gelöscht wird.
 
-- **Engagement von FSRS-7 (das von der App verwendete).** Wenn Sie ein Dokument aus der Warteschlange oder dem Dokumentbetrachter bewerten, führt Plethora FSRS-7 mit einem Zielbindungsziel von 0,9 aus und wendet dann einen begrenzten *Engagement*-Multiplikator (0,25×–2,0×) für Neuheit, Vielfalt und Zufall an. Die Intervalle werden vom FSRS berechnet und sind daher **variabel** – sie wachsen mit der Dual-Trace-Stabilität des Dokuments, genau wie die einer Karte, und nicht mit den unten aufgeführten festen Werten. Bei langen Inhalten, die Sie nur teilweise lesen, wird durch eine dauerabhängige Obergrenze das Gut/Einfach-Intervall auf 1–4 Tage zurückgesetzt, basierend darauf, wie viel des Dokuments Sie tatsächlich abgedeckt haben.
-- **Inkrementeller Leseplaner (der Fallback).** Der einfache API/MCP-Bewertungspfad verwendet einen separaten Nicht-FSRS-Planer mit kurzen, **festen** Intervallen und einer festen 30-Tage-Obergrenze:
+#### Berechtigung, Zeitzonen und Priorität
 
-| Bewertung | Inkrementelles (Fallback-)Intervall | Flashcard-Intervall (variiert je nach Algorithmus) |
-|--------|---------------------------------|---------------------------|
-| **Schon wieder** | ~4 Stunden | Minuten |
-| **Schwer** | ~1 Tag | 1–2 Tage |
-| **Gut** | ~3 Tage | Tage–Wochen |
-| **Einfach** | ~7 Tage | Wochen |
+Ein Dokument muss aktiv, in seinem Umfang und verfügbar sein und sowohl sein geplantes Datum als auch alle vorübergehenden Sperrfristen überschritten haben, bevor es automatisch angeboten werden kann. Erledigtes, archiviertes, entlassenes, suspendiertes oder entferntes Material ist ausgeschlossen. Wenn Sie die höchste Priorität haben, wird ein zukünftiges Dokument nicht in eine Nur-Fälle-Warteschlange verschoben. Das Öffnen eines Elements aus Ihrer Bibliothek ist nicht dasselbe wie das Annehmen eines automatischen Warteschlangenvorschlags.
 
-Im Fallback-Planer fügen aufeinanderfolgende Bewertungen von „Gut/Einfach“ einen kleinen Bonus und aufeinanderfolgende Bewertungen von „Wieder/Schwer“ eine kleine Strafe hinzu, und die Intervalle sind auf ungefähr **30 Tage** begrenzt, sodass das Material im Wechsel bleibt. (Der Engaging FSRS-7-Pfad, den Sie aus der Warteschlange aufrufen, hat keine pauschale 30-Tage-Obergrenze – seine einzige Obergrenze ist die oben genannte dauerbezogene Obergrenze.)
+Ein geplantes Datum besteht aus drei Teilen: dem gewählten Kalendertag, seiner Zeitzone und dem genauen Zeitpunkt, zu dem der Artikel berechtigt wird. Der Planer verwendet den ersten gültigen Zeitpunkt an diesem bürgerlichen Tag, auch bei Übergängen zur Sommerzeit. Der Kalender zeigt das gespeicherte Datum an, nicht die vorübergehende Sperrfrist. Ein manuelles Datum, das in der gewählten Zeitzone nicht existiert, wird abgelehnt.
 
-**Engagement wirkt sich sowohl auf die Reihenfolge als auch auf den Abstand aus.** Die Engagement-Ebene bewirkt zwei Dinge: Sie formt, *welches* Dokument als nächstes erscheint (Neuheitsinjektion, Sortenausgleich, Serendipity), und sie skaliert das FSRS-7-Intervall innerhalb seines 0,25×–2,0×-Bandes. Es baut auf der FSRS-7-Mathematik auf; es ersetzt es nicht.
+#### Wie automatische Warteschlangenvorschläge bestellt werden
 
-**Praktische Erkenntnis.** Dokumentüberprüfungen laufen über ihre **eigene** FSRS-7-Instanz und werden separat verfolgt – sie trainieren **nicht** den Flashcard-FSRS-Optimierer, der nur aus Flashcard-Überprüfungen lernt. Wenn Sie personalisierte FSRS-Gewichte wünschen, benötigen Sie Lernkarten, die im Tagesabstand überprüft werden.
+Im adaptiven Modus wechseln sich bei automatischen Dokumentvorschlägen Fortsetzen, faire Reihenfolge und Priorität ab. Das sind Auswahlrunden im Dokumentplaner; in einer gemischten Sitzung ist nicht zwangsläufig jedes dritte Element ein Dokument.
+
+- **Fortsetzen:** Vorrang hat ein verfügbares, nicht zurückgestelltes Dokument mit einer noch ungenutzten Markierung zum Weiterlesen. Zuerst zählt die früheste Freigabezeit, dann die ältere Markierung. Andernfalls folgt die Auswahl nach Priorität und danach die faire Reihenfolge.
+- **Faire Reihenfolge:** Wählt unter den verfügbaren Dokumenten dasjenige mit der ältesten Reihenfolgemarke, unabhängig von Priorität oder der siebentägigen Zurückstellung. So kommen auch Dokumente mit niedriger Priorität an die Reihe.
+- **Priorität:** Wählt das verfügbare Dokument mit der höchsten gespeicherten Priorität von 0 bis 100. Bei Gleichstand entscheiden zuerst die älteste Reihenfolgemarke und dann die Dokument-ID. Zurückgestellte Dokumente konkurrieren hier nicht; ist kein Dokument verfügbar, gilt die faire Reihenfolge.
+
+Die Reihenfolgemarke hält fest, wann ein Dokument zuletzt an der Reihe war. Vorschau, Vorladen oder ein fehlgeschlagenes Öffnen zählen nicht als Runde. Erst wenn sich das vorgeschlagene Dokument in der aktiven Leseansicht öffnen lässt, wird seine Marke erneuert und die Rotation fortgesetzt. Eine ungenutzte Markierung zum Weiterlesen wird verbraucht, unabhängig davon, welche Gruppe das Dokument ausgewählt hat.
+
+**Strict Manual** sortiert verfügbare Elemente nach ihrer gespeicherten Priorität von 0 bis 100 und verwendet nicht die Rotation aus Fortsetzen, fairer Reihenfolge und Priorität. Bei Gleichstand entscheiden Fälligkeitsdatum, Elementtyp und ID. Filter und Datumsgrenzen gelten weiterhin. Der Modus ändert weder Lesetermine noch Lernkartenintervalle.
+
+#### Rückgängig machen und ein Beispiel
+
+Rückgängig stellt das betroffene Planungsfeld wieder her, sofern es seither unverändert ist. Die Leseposition und bereits erfasste Auswahlschritte bleiben bestehen.
+
+Beispiel: Am Montag legt **Später weiterlesen** normalerweise Dienstag fest. Wenn Freitag bereits gewählt war, bleibt es bei Freitag. **Vorerst überspringen** ersetzt Freitag nicht durch Dienstag, sondern unterdrückt automatische Vorschläge für den Rest des Montags und stellt das Dokument vorübergehend zurück. Um Freitag vorzuziehen, wählen Sie in **Datum ändern** heute.
+
+#### Die Mathematik des Leseplans
+
+Für ein Dokument sei `p_i` seine gespeicherte Priorität, `g_i` sein geplanter Freigabezeitpunkt, `s_i` sein vorübergehender Skip-Hold, `q_i` sein vorübergehender Ausschluss aus der prioritätsbasierten Auswahl, `T_i` sein Rotationsticket und `r_i` seine unbenutzte Markierung für die Rückkehr zu einem Dokument. Verwenden Sie für eine Abwesenheitszeit die negative Unendlichkeit. Das Rotationsticket und die Markierung werden jeweils lexikografisch nach logischer Uhr, Gerätekennung und dann Sequenznummer sortiert. Es handelt sich nicht um Zeitstempel einer Wanduhr.
+
+Sei `B_Z(d)` der erste Zeitpunkt am bürgerlichen Tag `d` in der Zeitzone `Z`. Für eine Aktion am lokalen Tag `d_0` behält „Fortfahren“ `g_i` bei, wenn es in der Zukunft liegt; Andernfalls wird `g_i` auf den Beginn des nächsten Tages gesetzt. Beim Überspringen bleiben `g_i` und die Priorität unverändert, die Markierung wird gelöscht und die Sperre und der Ausschluss werden wie folgt festgelegt. Datum ändern setzt `g_i` auf den ausgewählten Tag. Mit „Weiter“ und „Datum ändern“ werden beide vorübergehenden Einschränkungen gelöscht und eine neue Markierung erstellt.
+
+$$\mathrm{Continue}:\ g_i^{\prime}=\begin{cases}g_i & g_i>t\\ B_Z(d_0+1) & g_i\le t\end{cases}$$
+
+$$\mathrm{Skip}:\ (s_i^{\prime},q_i^{\prime})=(B_Z(d_0+1),B_Z(d_0+7))$$
+
+Lassen Sie `a_i(t)` zum Zeitpunkt `t` wahr sein, wenn das Dokument aktiv, live, in diesem Warteschlangenbereich zulässig ist, keine ungelöste Reparatur aufweist und für diesen Lauf nicht gesehen oder als fehlgeschlagen markiert wurde. Berechtigung ist der untenstehende boolesche Ausdruck. Durch das Erreichen eines Datums werden keine Prioritätspunkte hinzugefügt.
+
+$$E_i(t)=a_i(t)\ \land\ \bigl[t\ge\max(g_i,s_i)\bigr]$$
+
+$$P_i(t)=E_i(t)\ \land\ [t\ge q_i]$$
+
+Wählen Sie die erste nicht leere berechtigte Gruppe aus, die für die aktuelle Phase angezeigt wird. Nehmen Sie innerhalb dieser Gruppe das kleinste Tupel in lexikografischer Reihenfolge: Vergleichen Sie das erste Element, dann das zweite, wenn es gleich ist, und so weiter. `i` ist die Dokument-ID, der letzte entscheidende Faktor.
+
+| Gruppe | Voraussetzung | Sortierschlüssel, aufsteigend |
+| --- | --- | --- |
+| Fortsetzen | Verfügbar, nicht zurückgestellt, Marke ungenutzt | `(g_i, r_i, i)` |
+| Faire Reihenfolge | Verfügbar | `(T_i, i)` |
+| Priorität | Verfügbar, nicht zurückgestellt | `(-p_i, T_i, i)` |
+
+| Phase | Erste nicht leere Gruppe |
+| --- | --- |
+| R | Fortsetzen → Priorität → Faire Reihenfolge |
+| F | Faire Reihenfolge |
+| P | Priorität → Faire Reihenfolge |
+
+$$R\to F\to P\to R$$
+
+Eine erfolgreiche Aktivierung in der sichtbaren Leseansicht schaltet die Phase genau einmal weiter, vergibt eine neue Reihenfolgemarke und merkt das Dokument für diesen Lauf als gesehen. Eine ungenutzte Fortsetzungsmarke wird verbraucht, auch wenn die faire Reihenfolge oder die Priorität zur Auswahl geführt hat. Die Phase gilt pro Warteschlangenbereich. Eine Vorschau kann mehrere Schritte simulieren, speichert sie aber nicht. Eine fehlgeschlagene oder veraltete Aktivierung zählt nicht als Runde. Ein neuer Bereich beginnt mit R; ein neuer Lauf im selben Bereich setzt die Phase nicht zurück. Eine identische Wiederholung einer bereits bestätigten Anfrage schreitet nicht erneut voran.
+
+#### Einen Warteschlangenlauf nachrechnen
+
+Beispiel: Jetzt ist Dienstag um 09:00 Uhr. A hat einen fälligen Marker, B wurde am Montag übersprungen, C und D stehen bei 85 unentschieden und E ist erst am Donnerstag fällig. Zur besseren Lesbarkeit wird in der Ticketspalte nur die logische Uhr angezeigt. Die anderen Komponenten haben keinen Einfluss auf dieses Beispiel.
+
+| Dokument | Priorität | Reihenfolgemarke | Lesefreigabe | Sperre endet | Prioritätsausschluss bis | Ungenutzte Fortsetzungsmarke |
+| --- | --- | --- | --- | --- | --- | --- |
+| A | 20 | 40 | Mo 00:00 | — | — | ja |
+| B | 10 | 5 | — | Di 00:00 | nächster Mo 00:00 | nein |
+| C | 85 | 30 | — | — | — | nein |
+| D | 85 | 20 | — | — | — | nein |
+| E | 100 | 1 | Do 00:00 | — | — | nein |
+
+Ab R lautet die Reihenfolge **A → B → D → C**. A gewinnt über Fortsetzen. B ist am Dienstag wieder verfügbar und hat die älteste verbleibende Marke; die faire Reihenfolge wählt es trotz des vorübergehenden Prioritätsausschlusses. D und C haben dieselbe Priorität. D hat die ältere Marke und gewinnt in P. Im nächsten R gibt es keine ungenutzte Fortsetzungsmarke mehr. Die Auswahl fällt auf Priorität zurück und wählt C. E ist noch nicht verfügbar.
+
+Vergleichen Sie in **Strict Manual** das folgende Tupel, anstatt die Stufen zu wechseln. Das Minuszeichen sortiert höhere Prioritäten zuerst. Ein fehlendes Datum ist bei dieser Sortierung positiv unendlich, daher wird bei gleicher Priorität an letzter Stelle sortiert. Dadurch werden weder die Berechtigung noch die Filter umgangen.
+
+$$\bigl(-p_i,\operatorname{due}_i,\operatorname{type}_i,i\bigr)$$
 
 ### Bewertungssystem
 
@@ -553,7 +623,7 @@ Wählen Sie mithilfe der Kontrollkästchen mehrere Karten aus und verwenden Sie 
 **Gemischte Überprüfungssitzungen (Karten + Dokumente):**
 - Überprüfungssitzungen können **Lernelemente** und **Dokumente** umfassen, die zum Lesen anstehen.
 - Wenn ein Dokument erscheint, können Sie es direkt von der Sitzungskarte aus öffnen.
-- Die Bewertung eines Dokuments plant seinen nächsten Lesetermin über den **Engaging FSRS-7**-Planer (ein modifizierter FSRS-7 mit kurzen, rotationsfreundlichen Intervallen) – getrennt vom Karteikarten-Planer verfolgt. Siehe [Dokumentleseplan](#document-reading-schedule-incremental-reading).
+- Verwenden Sie in einer aktualisierten Bibliothek die Lesesteuerung für ganze Dokumente und nicht die Bewertungsschaltflächen für Lernkarten. Lesetermine werden separat erfasst und trainieren den Lernkartenplaner nicht.
 
 **Bewertungsschnittstelle:**
 Nachdem Sie die Antwort angezeigt haben, erscheinen vier Bewertungsschaltflächen:
@@ -740,8 +810,8 @@ Artikel mit höherer Priorität werden in gemischten Bewertungen häufiger angez
 Wenn Sie verstehen, wie die Warteschlange Artikel anordnet und warum sich Positionen ändern, können Sie Ihren Lernablauf optimieren:
 
 1. **FSRS-Planung und dynamische Prioritätsbewertung**:
-   - Die Position jedes Elements wird anhand seiner FSRS-Speicherparameter (Fälligkeitsdatum, Intervall, Stabilität, Stabilität schnell, Abrufbarkeitsverfall) in Kombination mit Ihrer ausgewählten Smart Queue-Strategie oder der Voreinstellung für das adaptive Ranking (*Retention maximieren*, *Aggressives Aufholen*, *Zeit minimieren*, *Exploratorisch*, *Deep Work Sprint*, *Müde/mobiles Pendeln*, *Ruthless Triage* oder *Balanced Discovery*) berechnet. Für Dokumente stammen diese Parameter aus dem *Engaging* FSRS-7-Scheduler, der unter [Dokumentleseplan](#document-reading-schedule-incremental-reading) beschrieben wird – also ja, FSRS-Speicherwerte gelten sowohl für Dokumente als auch für Karten. Der einzige Unterschied besteht darin, dass die FSRS-Überprüfungen eines Dokuments separat verfolgt werden und den Lernkartenplaner nicht trainieren. Ausführliche Informationen finden Sie unten unter [Smart Queues & Adaptive Ranking (DAQE)](#smart-queues--adaptive-ranking-daqe).
-   - Wenn Sie Überprüfungen abschließen, Elemente verschieben oder Notizen machen, werden die Speicherparameter aktualisiert und die Elemente werden bei der Rückkehr in die Warteschlange automatisch neu eingestuft.
+   - Adaptive Warteschlangen können Speicherparameter wie Fälligkeitsdatum, Intervall, Stabilität und Schwierigkeit für Rückrufelemente verwenden. Bei aktualisierten ganzen Dokumenten wird stattdessen die Lesefortsetzung verwendet: Wenden Sie zunächst die Berechtigung an und wählen Sie dann ein Dokument mithilfe der Leserotation aus. **Strict Manual** sortiert geeignete Artikel nach gespeicherter Priorität.
+   - Eine Überprüfung der Karteikarte kann die Speicherschätzungen ändern. Eine Entscheidung zum Lesen eines Dokuments aktualisiert die Leseabsicht oder Berechtigung, ohne dass eine Gedächtnisüberprüfung erstellt wird.
 
 2. **Gewichtete Auswahl-Randomisierung**:
    - Die Überprüfungs-Engine wendet beim Abrufen von Elementen aus dem Backend einen subtilen Algorithmus mit gewichtetem Abfall an (standardmäßig „Zufälligkeit = 0,3“). Dadurch bleiben Elemente mit ähnlichen Prioritäten ganz oben, während gleichzeitig eine leichte Abwechslung eingeführt wird, um eine Ermüdung der Warteschlange zu vermeiden.
@@ -880,18 +950,13 @@ Presets sind vorkonfigurierte Vektoren der sechs Regler. Sie können die Voreins
 
 ##### Entscheidungsmodelle und Local-First-Datenschutz
 
-Adaptive Ranking kann optional eine Verbindung zu einem KI-Entscheidungsmodell herstellen, das das einfache Bewertungsprotokoll **System One** („evaluateScore“, „evaluateChoice“, „evaluateNoul“) implementiert:
+Wählen Sie unter **Einstellungen → Intelligente Warteschlangen** einen Entscheidungsdienst. Die Warteschlange wird zunächst lokal sortiert. Der Dienst kann den Leseaufwand für eine begrenzte Vorauswahl einschätzen. Die lokale Zielbewertung wird nur dann durch eine Modellbewertung ersetzt, wenn Sie den Dokumentkontext für genau diesen Dienst und dieses Modell in der aktuellen App-Sitzung erlauben.
 
-- **Keine (deterministischer lokaler Fallback)**: Die Standardeinstellung. Keine Netzwerkanfragen, keine Tokenkosten, 100 % offline. Verwendet lokales Keyword-Matching für Ziele und Heuristiken zur Elementtypkomplexität.
-- **Spine**: Leitet Auswertungen über Ihren primären KI-Anbieter weiter, der in Einstellungen → KI konfiguriert ist.
-- **Laya (Lokal / Auf dem Gerät)**: Offenes kleines Apache 2.0-Modell (~0,4B Parameter von Convai). Läuft vollständig auf Ihrem Computer über heruntergeladene Gewichte oder einen lokalen Server (`http://127.0.0.1:8000`). Daten verlassen niemals Ihr Gerät.
-- **Jev (gehostet)**: Spezialisiertes Entscheidungsmodell von TypeSafe AI (0,042 $/M Eingabe-Tokens, kostenlose Ausgabe-Tokens; erfordert API-Schlüssel).
-- **Clef (Cloudflare Workers AI)**: Offenes Apache 2.0-Modell, gehostet auf Workers AI („clef-flash“ 9B, „clef“ 27B; erfordert Cloudflare-API-Token und Konto-ID).
-- **OpenRouter-Entscheidungen**: Zugriff auf Entscheidungsmodelle wie „inception/mercury-decide:free“ (kostenlos nutzbar), „liquid/d1“ und „upstage/solar-decide“.
-- **OpenAI-Entscheidungen**: OpenAI-Echtzeit-Entscheidungsmodelle über die Decisions API.
+Mit Freigabe sendet Plethora das Sitzungsziel, den Dokumenttitel und einige begrenzte Textpassagen aus dem Original, darunter passende Stellen zum Ziel. Die Datei selbst, Markierungen, Notizen und Karteninhalte werden nicht gesendet. Von KI ausgeschlossene Dokumente werden übersprungen. Rein lokale Dokumente bleiben auf dem Gerät. Externe Dienste erfordern eine gesonderte Freigabe und HTTPS. Gibt es keine geeigneten Textstellen oder enthält sich das Modell, bleibt die lokale Zielbewertung bestehen. Fälligkeitstermine ändern sich nicht.
 
-> [!TIP]
-> **Privacy Gate**: Artikelinhalte verlassen Ihr Gerät niemals ohne ausdrückliche Zustimmung. Selbst wenn Remote-Modelle aktiviert sind, überträgt Plethora nur nicht identifizierende Strukturumrisse (Überschriftenskelett, Elementtyp, Zeichenlänge) – niemals Textkörper, Hervorhebungen oder Benutzernotizen. Alle Modellurteile werden lokal in SQLite per Inhalts-Hash zwischengespeichert.
+Wählen Sie **Laya Vega (long context)** und klicken Sie auf **Download & start**, um das Modell einzurichten. Beim ersten Start werden rund 1,84 GB Modelldaten und bei Bedarf die Laufzeitumgebung geladen. Die Dateien werden geprüft und wiederverwendet. Geben Sie den Dokumentkontext separat frei. Der Server läuft auf diesem Gerät und wird beim Beenden von Plethora gestoppt.
+
+Für das lesergestützte Laya-0.5-Modell verwenden Sie **My local model server**, einen Laya-Server auf diesem Gerät mit installierten Vega- und Reader-Gewichten und die Modell-ID `vega`. Das verwaltete Laya-Profil nutzt weiterhin das kleinere klassische Modell.
 
 ---
 
@@ -1178,9 +1243,21 @@ Markiere im Reader eine passende Textstelle und wähle **Practice this passage**
 
 ### Diagramme in Antworten und PDF-Abbildungen
 
-Stell im **Assistant**, in **Document Q&A** oder bei einem unterstützten Tutor im Lernplan eine normale Frage. Das Modell kann ein Diagramm ergänzen, ohne dass du darum bittest. **Expand diagram** vergrößert es. Möglich sind Abläufe, Beziehungsgraphen, Kraftdiagramme für schiefe Ebenen, quadratische Funktionsgraphen und 2D-Molekülstrukturen. Frag etwa „Wie sieht Aspirin aus?“ und wähle **Look up structure**. Plethora sendet nur den Namen der Verbindung an PubChem, nicht den Chat oder das Dokument, und zeigt den Quelldatensatz neben der Struktur. Plethora zeichnet die geprüfte Struktur nach Möglichkeit als skalierbare SVG-Grafik; andernfalls kennzeichnet die App das PubChem-Referenzbild. Wähle bei mehreren Treffern den passenden Datensatz. Einige gängige Strukturen sind offline verfügbar; weitere brauchen eine Verbindung und einen verwendbaren PubChem-Datensatz. Ohne Treffer wird keine Struktur geraten. Prüfe generierte Diagramme und Gleichungen anhand der Quelle.
+Stell im **Assistant**, in **Fragen** oder bei einem unterstützten Tutor im Lernplan eine normale Frage. Das Modell kann ein Diagramm ergänzen, ohne dass du darum bittest. **Expand diagram** vergrößert es. Möglich sind Abläufe, Beziehungsgraphen, Kraftdiagramme für schiefe Ebenen, quadratische Funktionsgraphen und 2D-Molekülstrukturen. Frag etwa „Wie sieht Aspirin aus?“ und wähle **Look up structure**. Plethora sendet nur den Namen der Verbindung an PubChem, nicht den Chat oder das Dokument, und zeigt den Quelldatensatz neben der Struktur. Plethora zeichnet die geprüfte Struktur nach Möglichkeit als skalierbare SVG-Grafik; andernfalls kennzeichnet die App das PubChem-Referenzbild. Wähle bei mehreren Treffern den passenden Datensatz. Einige gängige Strukturen sind offline verfügbar; weitere brauchen eine Verbindung und einen verwendbaren PubChem-Datensatz. Ohne Treffer wird keine Struktur geraten. Prüfe generierte Diagramme und Gleichungen anhand der Quelle.
 
 Wähle in der PDF-Werkzeugleiste **Explain figure** und ziehe auf einer Seite einen Rahmen um die Originalabbildung. Prüfe den Ausschnitt, wähle ein aktiviertes Modell mit Bildverarbeitung und fordere die Erklärung an. Nummerierte Pfeile sind optional. Ein unterstütztes Ollama-Bildmodell auf dem Gerät hält den Ausschnitt lokal. Beim Klick auf **Send crop and explain** erhält das Cloud-Modell nur den gezeigten Ausschnitt. Reine Textmodelle werden nicht angeboten. Ist Ollama noch beschäftigt, brich ab und versuche es später erneut. Von KI ausgeschlossene Dokumente sind gesperrt; Nur-lokal-Regeln blockieren Cloud-Modelle.
+
+**SVG: Diagramme direkt lesen und exportieren.** Fragen Sie unter **Fragen**, im **Assistant** oder in einem unterstützten Lernplan-Tutor: „Zeige, wie die binäre Suche den Suchbereich eingrenzt.“ Das 2D-Diagramm erscheint direkt in der Antwort, ohne **Zeig es mir**. Über **Expand** öffnen Sie die größere Ansicht. Wenn verfügbar, exportieren **SVG** und **PNG** eine Vektor- bzw. Rastergrafik.
+
+**Interaktives 3D: das Objekt aus anderen Blickwinkeln betrachten.** Fragen Sie: „Zeige zwei spiegelbildliche tetraedrische Moleküle mit H, F, Cl und Br. Lass mich beide drehen, um zu sehen, warum sie sich nicht zur Deckung bringen lassen.“ Ist eine Szene verfügbar, wählen Sie **Zeig es mir** neben der passenden Textstelle. Ziehen Sie zum Drehen der Ansicht, zoomen Sie und probieren Sie die Bedienelemente der Szene aus. Nicht jede Frage braucht Tiefe oder Bewegung; dann reichen ein 2D-Diagramm oder Text.
+
+**Eine Textstelle visualisieren.** Markieren Sie einen Absatz und wählen Sie per Rechtsklick **Visualize (3D / Diagram)**. Probieren Sie es mit einem Abschnitt darüber, wie die Neigung der Erde den Sonneneinfall im Jahresverlauf verändert. Mit **Esc** kehren Sie zur Textstelle zurück. Hier entsteht eine neue Illustration; **Explain figure** in der PDF-Werkzeugleiste erklärt dagegen eine vorhandene Abbildung.
+
+**Das Modell einmal auswählen.** Wählen Sie unter **Einstellungen → KI** → **Default AI model** einen eingerichteten Anbieter mit Modell für Fragen und den Assistant-Chat. Die Schritte unter **Interactive 3D** übernehmen es normalerweise über **Use default**. Wählen Sie nur bei Bedarf ein anderes Modell für einen einzelnen Schritt. Die Bildprüfung braucht ein bildfähiges Modell; manche anderen KI-Werkzeuge haben eigene Einstellungen.
+
+**Was die Diagrammprüfung leistet.** Plethora kann ein Diagramm lokal prüfen und, sofern Einstellungen und Zustimmung es erlauben, ein Bildmodell zur Prüfung und Korrektur einsetzen. Bei strenger Prüfung kann das Diagramm ausgeblendet bleiben, wenn keine Prüfung möglich ist oder es nicht besteht. Die Textantwort kann trotzdem verfügbar sein. Eine Online-Prüfung kann das gerenderte Bild und zugehörigen Text an den Anbieter senden und dessen Kontingent nutzen. Sie garantiert keine wissenschaftliche Richtigkeit.
+
+**PDF-Ausschnitte und Nutzungslimits.** Auf dem Desktop kann ein bildfähiges Modell Ihres ChatGPT-Tarifs den Ausschnitt ohne separaten API-Schlüssel erklären. Prüfen Sie die Vorschau: Zur Erklärung wird nur der Ausschnitt gesendet, nicht das ganze PDF oder der umgebende Text. Meldet ChatGPT ein Limit, bleibt der Ausschnitt sichtbar. Über **Manage ChatGPT usage** prüfen Sie Ihr Kontingent; Plethora wechselt nicht automatisch den Anbieter.
 
 ### Optionale Sprachprofile
 
@@ -1326,7 +1403,7 @@ Plethora unterstützt ein umfassendes Spektrum an Datenerfassungsoptionen – vo
 Gesundheitsdaten sind sensibel und unterliegen einer strikten lokalen Isolierung:
 
 - **Dedicated Health Vault**: Gespeichert in einer separaten SQLite-Datenbank auf dem Gerät (`<app_data_dir>/health/health.db`), physisch isoliert von der Hauptbibliotheksdatenbank (`plethora.db`).
-- **Zero Cloud & AI Egress**: Gesundheitsdatensätze werden niemals in Plethora Cloud-Backups, E2EE-Gerätesynchronisierung, semantische Chunk-Indizierung oder AI/LLM-Eingabeaufforderungskontexte einbezogen.
+- **Zero Cloud & AI Egress**: Gesundheitsdatensätze werden niemals in Plethora-Backups, semantische Chunk-Indizierung oder AI/LLM-Eingabeaufforderungskontexte einbezogen.
 - **Safe Vault-Löschung**: Löschen Sie einzelne Einträge oder führen Sie eine vollständige Vault-Löschung mit Datenbankkomprimierung unter **Einstellungen → Integrationen → Gesundheit & Wearables** durch.
 
 ---
@@ -1410,13 +1487,8 @@ Plethora plant Flashcard-Überprüfungen mit **FSRS-7**, dem Production Spaced-R
 - Begrenzen Sie die längsten Intervalle (Standardeinstellung: 365 Tage).
 - Verhindert, dass Karten zu weit im Voraus geplant werden
 
-**Lange Sicherheitskappe (Videos/Artikel):**
-- Bei langen Videos/Artikeln sind positive Bewertungen („Gut“/„Einfach“) berichterstattungsabhängig.
-- Wenn Sie weniger als **25 %** der geschätzten Inhaltszeit verbringen, ist das nächste Intervall auf **1 Tag** begrenzt.
-- Wenn Sie weniger als **50 %** ausgeben, ist das nächste Intervall auf **2 Tage** begrenzt.
-- Wenn Sie weniger als **75 %** ausgeben, ist das nächste Intervall auf **4 Tage** begrenzt.
-- Dadurch wird verhindert, dass lange Inhalte nach einem Teilfortschritt zu weit nach hinten eingeplant werden.
-- Bei Anwendung enthält der Planergrund zur Transparenz einen Hinweis zur **Dauerabhängigen Obergrenze**.
+**Intervallobergrenze für längere Inhalte im alten Planer:**
+- Die dauerabhängige Intervallobergrenze gilt für den Bewertungsfluss für ältere Dokumente. Dies gilt nicht nach dem Upgrade auf Reading Continuation; Ganze Dokumente folgen dann den Kalenderregeln, die im Abschnitt „Zeitplan für das Lesen von Dokumenten“ beschrieben sind.
 
 #### Persönlicher Lerncoach & optionale Motivation
 
@@ -1475,57 +1547,9 @@ Konfigurieren Sie unter **Einstellungen → Lernen → Persönlicher Lerncoach**
 - Verfolgen Sie die Anzahl der Karten
 - Aktualisierungsintervall (Echtzeit vs. periodisch)
 
-### Synchronisierungseinstellungen
+### Sichern und Wiederherstellen
 
-Plethora synchronisiert Ihre Lesedaten auf Ihren Geräten über einen **gemeinsamen Synchronisierungsraum**. Es gibt kein Konto, keine Serveranmeldung und keinen API-Schlüssel – jedes Gerät, das denselben Synchronisierungscode kennt, tritt demselben Raum bei und teilt dieselben Daten. Dies ist das einzige Synchronisierungssystem in der App.
-
-#### Wie es funktioniert
-
-- Jedes Gerät generiert einen **Synchronisierungscode** (eine zufällige Zeichenfolge), wenn Sie die Synchronisierungseinstellungen zum ersten Mal öffnen.
-- Teilen Sie diesen Code mit Ihren anderen Geräten – entweder kopieren Sie ihn oder scannen Sie den in den Synchronisierungseinstellungen angezeigten QR-Code.
-- Wenn zwei Geräte einen Code teilen, werden ihre Lesedaten (Dokumente, Auszüge, Lernelemente, Überprüfungsverlauf, Einstellungen) automatisch synchronisiert, wenn sie gleichzeitig online sind. An Ihre Dokumente angehängte Dateien werden im selben Raum synchronisiert.
-- Der Synchronisierungscode ist das Einzige, was den Zugang zu einem Raum gewährt. Halten Sie es privat – jeder, der es nutzt, kann Ihre synchronisierten Daten lesen.
-
-#### Verbinden Sie Ihre Geräte
-
-1. Öffnen Sie **Einstellungen → Synchronisieren** auf Ihrem ersten Gerät (z. B. Desktop). Notieren Sie sich den dort angezeigten Synchronisierungscode oder zeigen Sie dessen QR-Code an.
-2. Öffnen Sie **Einstellungen → Synchronisieren** auf Ihrem zweiten Gerät (z. B. Ihrem Telefon).
-3. Entweder:
-   - Tippen Sie auf **Scannen** und richten Sie die Kamera auf den QR-Code auf dem ersten Gerät, oder
-   - Fügen Sie den Synchronisierungscode in das Feld „Anderem Code beitreten“ ein und tippen Sie auf **Beitreten**.
-4. Das zweite Gerät tritt dem Raum bei und beginnt sofort mit der Synchronisierung – kein Neuladen oder Neustart erforderlich.
-5. Wiederholen Sie den Vorgang für jedes Gerät, das Sie synchronisieren möchten.
-
-> **Tipp:** Die Schaltfläche „Neu“ generiert einen neuen Synchronisierungscode. Verwenden Sie es nur, wenn Sie von vorne beginnen möchten – Geräte mit dem alten Code werden nicht mehr mit Geräten mit dem neuen synchronisiert.
-
-#### Was synchronisiert wird
-
-- Dokumente und ihre Metadaten
-- Auszüge (Highlights und Notizen)
-- Lernelemente (Lernkarten, Lückentexte, Fragen und Antworten)
-- Überprüfen Sie den Verlauf und den Planungsstatus
-- App-Einstellungen
-- An Dokumente angehängte Dateien (PDFs, EPUBs usw.)
-
-#### Datei automatisch herunterladen
-
-Wählen Sie unter **Dateisynchronisierung** aus, wie aggressiv neue Dateien auf jedes Gerät gezogen werden:
-
-- **Immer** – Laden Sie jede Datei automatisch herunter, sobald sie im Raum erscheint.
-- **Nur WLAN** – automatischer Download nur über WLAN (nützlich bei mobilen Datentarifen).
-- **Manuell** – niemals automatisch herunterladen; Jede Datei zeigt eine Download-Schaltfläche, auf die Sie bei Bedarf tippen können.
-
-#### Ende-zu-Ende-Verschlüsselung (optional)
-
-Die Synchronisierung läuft standardmäßig im Modus „Nur TLS“: Ihre Daten werden verschlüsselt über das Netzwerk übertragen und der Synchronisierungscode fungiert als gemeinsames Geheimnis. Wenn Sie einen stärkeren Schutz wünschen, können Sie die **End-to-End-Verschlüsselung** aktivieren, die Ihre Daten auf Ihrem Gerät verschlüsselt, bevor sie es überhaupt verlassen, sodass der Synchronisierungsserver immer nur Chiffretext sieht.
-
-Wenn die Verschlüsselung aktiviert ist, bettet der QR-Code Ihr Zimmergeheimnis ein – teilen Sie es nur mit Geräten, denen Sie vertrauen.
-
-#### Datenschutz
-
-Alle Ihre Lesedaten werden zunächst lokal auf Ihren Geräten gespeichert. Die Synchronisierung ist eine optionale Funktion, die die Daten auf Ihren Geräten in Ihrem gemeinsamen Raum spiegelt. Es wird nichts an einen Server gesendet, außer an die von Ihnen persönlich konfigurierten KI-Anbieter.
-
-#### Sichern und Wiederherstellen
+Diese Ausgabe synchronisiert Ihre Bibliothek nicht automatisch zwischen Geräten. Verwenden Sie **Sichern und Wiederherstellen**, um eine lokale Kopie Ihrer Bibliothek zu übertragen.
 
 Plethora bietet ein vollständiges Sicherungs- und Wiederherstellungssystem zum Schutz Ihrer Lerndaten und zur Migration zwischen Geräten.
 
@@ -2542,18 +2566,6 @@ Die Funktion **Vorschauintervall** zeigt Ihnen genau an, wann jede Karte für al
 4. **Kontext hinzufügen**: Weitere Informationen in den Antworten
 5. **Karten vereinfachen**: Teilen Sie komplexe Karten in einfachere auf
 
-#### Synchronisierungskonflikte
-
-**Symptome:** Doppelte Karten, Datenkonflikte nach der Synchronisierung
-
-**Lösungen:**
-1. Konfliktlösungsstrategie wählen (Einstellungen → Synchronisieren)
-   - **Lokale Erfolge**: Behalten Sie Ihre Änderungen bei
-   - **Remote Wins**: Serveränderungen akzeptieren
-   - **Fragen**: Lösen Sie jeden Konflikt manuell
-2. Synchronisieren Sie regelmäßig, um Konflikte zu minimieren
-3. Verwenden Sie ein primäres Gerät
-
 #### Importfehler
 
 **Symptome:** Der Dokumentimport schlägt fehl oder es treten Fehler auf
@@ -2817,10 +2829,10 @@ A: Durch das Sperren werden Karten vorübergehend ausgeblendet (die Sperre kann 
 A: Täglich ist ideal. Wenn Sie Tage verpassen, sammeln sich die Karten an, gehen aber nicht „verloren“ – holen Sie einfach nach, wenn Sie können.
 
 **F: Kann ich Plethora auf mehreren Geräten verwenden?**
-A: Noch nicht direkt, aber Sie können Daten über Dropbox/Google Drive synchronisieren oder die Browser-Erweiterung verwenden.
+A: Diese Ausgabe synchronisiert Ihre Bibliothek nicht automatisch zwischen Geräten. Verwenden Sie **Sichern und Wiederherstellen**, um eine lokale Kopie Ihrer Bibliothek zu übertragen.
 
 **F: Sind meine Daten privat?**
-A: Ja! Alle Daten lokal gespeichert. Die Cloud-Synchronisierung erfolgt verschlüsselt. Es werden keine Daten an Server außer konfigurierten KI-Anbietern gesendet.
+A: Ihre Bibliothek wird auf Ihrem Gerät gespeichert. Optionale Dienste wie konfigurierte KI-Anbieter oder Speicherintegrationen können Daten erhalten, wenn Sie sie verwenden.
 
 **F: Wie exportiere ich meine Karten?**
 A: Einstellungen → Backup → Exportieren, oder verwenden Sie Anki Sync, um in das .apkg-Format zu exportieren.

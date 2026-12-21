@@ -1,3 +1,4 @@
+import {admitLesson} from "../../../visuals/science/lesson";
 import { wrapUntrustedBlock, UNTRUSTED_CONTAINMENT_CLAUSE } from '../containment';
 import { runTask } from '../runTask';
 import type { AITaskDefinition, AITaskRunOptions } from '../types';
@@ -40,6 +41,11 @@ export function parseVisualExercise(value: unknown): VisualResult | null {
   const hints=value.hints.map(h=>obj(h)?{text:clean(h.text,300),visual:parseLessonVisual(h.visual)}:null);
   if (!hints.every((h):h is NonNullable<typeof h>=>!!h?.text)) return null;
   return {title,quote:quote??'',sourceIndex:value.sourceIndex,question:initial,transfer,hints,visual:parseLessonVisual(value.visual)};
+}
+function admitExercise(result:VisualResult|null,topic:string){
+ if(!result||"insufficient" in result)return result;
+ const context=result.question.prompt+" "+result.quote;
+ return {...result,visual:admitLesson(result.visual,topic,context),hints:result.hints.map(h=>({...h,visual:admitLesson(h.visual,topic,context+" "+h.text)}))};
 }
 export function hasExactVisualSource(exercise: VisualExercise, excerpts: string[]): boolean {
   if (exercise.sourceIndex<0||exercise.quote.trim().length<16) return false;
@@ -85,7 +91,7 @@ export const visualLessonTask: AITaskDefinition<VisualInput,VisualResult>={
    ...(context?.style?[wrapUntrustedBlock('lesson style',context.style.slice(0,60))]:[]),
    ...(context?.visual?[wrapUntrustedBlock('current diagram',JSON.stringify(context.visual))]:[]),
    ...excerpts.slice(0,4).map((v,i)=>wrapUntrustedBlock('excerpt-'+i,v)),schema.json].join('\n')}),
- validate:(raw)=>{const result=parseVisualExercise(raw);return result?{ok:true,value:result}:{ok:false,errors:['Invalid visual exercise structure']};}
+ validate:(raw,input)=>{const result=admitExercise(parseVisualExercise(raw),input?.topic??"");return result?{ok:true,value:result}:{ok:false,errors:['Invalid visual exercise structure']};}
 };
 // The prerequisite check is intentionally much smaller than a guided lesson.
 // Hints and artwork aren't required to open a prediction + independent problem.
@@ -109,13 +115,13 @@ export const adaptiveStartingPointTask: AITaskDefinition<VisualInput,VisualResul
     ...(context?.objective?[wrapUntrustedBlock('objective',context.objective.slice(0,300))]:[]),
     ...excerpts.map((excerpt,index)=>wrapUntrustedBlock('excerpt-'+index,excerpt)),
   ].join('\n')}),
-  validate:(raw)=>{
+  validate:(raw,input)=>{
     // Guided-only hints are not part of the model contract here. Store an
     // empty-visual hint from validated feedback for the shared saved schema.
     const value=obj(raw)&&obj(raw.question)&&raw.insufficient!==true
       ? {...raw,hints:[{text:typeof raw.question.feedback==='string'?raw.question.feedback.slice(0,300):null}]}
       : raw;
-    const parsed=parseVisualExercise(value);
+    const parsed=admitExercise(parseVisualExercise(value),input?.topic??"");
     return parsed?{ok:true,value:parsed}:{ok:false,errors:['Invalid starting-point prediction or transfer problem']};
   },
 };

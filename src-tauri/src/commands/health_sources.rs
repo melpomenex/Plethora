@@ -445,7 +445,7 @@ pub async fn health_disconnect_provider(
         .await
         .map_err(operation_error)?
     {
-        // Local disconnect remains available while the broker is offline.
+        // Local disconnect remains available when remote revocation is unavailable.
         let _ = super::health_cloud::revoke(&token.access_token, provider_id).await;
     }
     vault

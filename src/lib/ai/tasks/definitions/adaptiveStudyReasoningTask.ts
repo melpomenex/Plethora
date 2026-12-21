@@ -1,3 +1,4 @@
+import {admitLesson} from "../../../visuals/science/lesson";
 import { wrapUntrustedBlock, UNTRUSTED_CONTAINMENT_CLAUSE } from '../containment';
 import { runTask } from '../runTask';
 import type { AITaskDefinition, AITaskRunOptions } from '../types';
@@ -21,7 +22,7 @@ export function parseAdaptiveReasoning(raw:unknown,input:AdaptiveReasoningInput)
     !compact(input.reasoning.slice(0,ADAPTIVE_REASONING_LIMIT)).includes(compact(reasoningQuote)) ||
     typeof feedback!=='string' || !feedback.trim() || feedback.length>500 || /[<>]/.test(feedback)) return null;
   return { verdict,reasoningQuote:compact(reasoningQuote),feedback:feedback.trim(),
-    visual: !input.transfer && verdict==='gap' ? parseLessonVisual(visual) : undefined,
+    visual: !input.transfer && verdict==='gap' ? admitLesson(parseLessonVisual(visual),input.topic,input.question.prompt) : undefined,
     bridge: verdict==='gap' && !input.modelOnly
       ? parseLessonConceptBridge(bridge,input.excerpt,[input.question.prompt,input.otherPrompt??''])
       : undefined };

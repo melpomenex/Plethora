@@ -22,6 +22,18 @@ export const ALLOWED_SVG_ELEMENTS = new Set([
   "radialGradient",
   "stop",
   "pattern",
+  "filter",
+  "feBlend",
+  "feColorMatrix",
+  "feComposite",
+  "feDropShadow",
+  "feFlood",
+  "feGaussianBlur",
+  "feMerge",
+  "feMergeNode",
+  "feMorphology",
+  "feOffset",
+  "style",
   "title",
   "desc",
   "path",
@@ -33,6 +45,7 @@ export const ALLOWED_SVG_ELEMENTS = new Set([
   "ellipse",
   "text",
   "tspan",
+  "textPath",
 ]);
 
 const RENDERABLE_MARK_ELEMENTS = new Set([
@@ -139,6 +152,29 @@ const ALLOWED_ATTRIBUTES = new Set([
   "fx",
   "fy",
   "fr",
+  "filter",
+  "stdDeviation",
+  "in",
+  "in2",
+  "result",
+  "mode",
+  "values",
+  "type",
+  "flood-color",
+  "flood-opacity",
+  "operator",
+  "k1",
+  "k2",
+  "k3",
+  "k4",
+  "startOffset",
+  "method",
+  "spacing",
+  "vector-effect",
+  "shape-rendering",
+  "text-rendering",
+  "paint-order",
+  "baseline-shift",
   "role",
   "aria-label",
   "aria-hidden",
@@ -195,33 +231,45 @@ interface ParsedSvgNode {
 }
 
 const NAMED_HTML_ENTITIES: Record<string, string> = {
-  nbsp: "&#160;",
-  ndash: "&#8211;",
-  mdash: "&#8212;",
-  lsquo: "&#8216;",
-  rsquo: "&#8217;",
-  ldquo: "&#8220;",
-  rdquo: "&#8221;",
-  bull: "&#8226;",
-  hellip: "&#8230;",
-  times: "&#215;",
-  divide: "&#247;",
-  minus: "&#8722;",
-  plusmn: "&#177;",
-  deg: "&#176;",
-  alpha: "&#945;",
-  beta: "&#946;",
-  gamma: "&#947;",
-  delta: "&#948;",
-  theta: "&#952;",
-  lambda: "&#955;",
-  mu: "&#956;",
-  pi: "&#960;",
-  sigma: "&#963;",
-  omega: "&#969;",
-  Delta: "&#916;",
-  Sigma: "&#931;",
-  Omega: "&#937;",
+  nbsp: "\u00A0",
+  ndash: "–",
+  mdash: "—",
+  lsquo: "‘",
+  rsquo: "’",
+  ldquo: "“",
+  rdquo: "”",
+  bull: "•",
+  hellip: "…",
+  times: "×",
+  divide: "÷",
+  minus: "−",
+  plusmn: "±",
+  deg: "°",
+  alpha: "α",
+  beta: "β",
+  gamma: "γ",
+  delta: "δ",
+  epsilon: "ε",
+  theta: "θ",
+  lambda: "λ",
+  mu: "μ",
+  pi: "π",
+  sigma: "σ",
+  phi: "φ",
+  omega: "ω",
+  Delta: "Δ",
+  Sigma: "Σ",
+  Omega: "Ω",
+  le: "≤",
+  ge: "≥",
+  ne: "≠",
+  approx: "≈",
+  rarr: "→",
+  larr: "←",
+  harr: "↔",
+  copy: "©",
+  reg: "®",
+  trade: "™",
 };
 
 const VALID_XML_ENTITIES = new Set(["amp", "lt", "gt", "quot", "apos"]);
@@ -229,11 +277,12 @@ const VALID_XML_ENTITIES = new Set(["amp", "lt", "gt", "quot", "apos"]);
 function preflightRepairSvg(rawSvg: string): string {
   let repaired = rawSvg.trim();
 
-  // Strip optional UTF-8 BOM and XML declaration
+  // Strip optional UTF-8 BOM, XML declaration, and harmless <metadata> blocks
   repaired = repaired.replace(/^\uFEFF/, "");
   repaired = repaired.replace(/^<\?xml[^?]*\?>\s*/i, "");
+  repaired = repaired.replace(/<metadata\b[^>]*>[\s\S]*?<\/metadata>/gi, "");
 
-  // Normalize &nbsp; -> &#160; and common HTML entities, plus bare &
+  // Normalize &nbsp; and common HTML entities to Unicode characters, plus bare &
   repaired = repaired.replace(
     /&([a-zA-Z][a-zA-Z0-9]*|#\d+|#x[0-9a-fA-F]+);|&/g,
     (match, entityName?: string) => {
@@ -247,6 +296,9 @@ function preflightRepairSvg(rawSvg: string): string {
       return mapped ?? `&amp;${entityName};`;
     }
   );
+
+  // Escape bare '<' in text (e.g. "ΔG < 0" or "x <5") that cannot start an XML tag
+  repaired = repaired.replace(/<(?=\s|[\d=])/g, "&lt;");
 
   return repaired;
 }
@@ -306,7 +358,7 @@ function hasUnsafeUrlOrCss(value: string, attrName: string): string | null {
     for (const declaration of value.split(";")) {
       if (!declaration.trim()) continue;
       const property = declaration.split(":")[0].trim().toLowerCase();
-      if (!/^(?:fill|stroke|font|text|stop|opacity|color|dominant-baseline|letter-spacing|word-spacing|alignment-baseline|visibility|display)(?:-[a-z-]+)?$/.test(property)) {
+      if (!/^(?:fill|stroke|font|text|stop|opacity|color|dominant-baseline|letter-spacing|word-spacing|alignment-baseline|baseline-shift|visibility|display|marker|vector-effect|shape-rendering|paint-order|mix-blend-mode|isolation|white-space|overflow|background|clip-path|mask|filter|user-select|pointer-events|cursor)(?:-[a-z-]+)?$/.test(property)) {
         return "Only SVG presentation styles are allowed";
       }
     }
@@ -919,6 +971,25 @@ export function sanitizeSvg(
   const walk = (node: ParsedSvgNode) => {
     if (RENDERABLE_MARK_ELEMENTS.has(node.tag)) {
       renderableMarkCount += 1;
+    }
+    if (node.tag === "style" && node.textContent) {
+      const css = node.textContent;
+      const hasExternalUrl = Array.from(css.matchAll(/url\s*\(([^)]*)\)/gi)).some((m) => {
+        const inner = m[1].trim().replace(/^['"]|['"]$/g, "");
+        return !inner.startsWith("#");
+      });
+      const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
+      if (
+        hasExternalUrl ||
+        /@import|expression\s*\(|javascript\s*:|vbscript\s*:|data\s*:\s*text\/html|(?:https?|file):\/\/|\\/i.test(cssNoComments)
+      ) {
+        issues.push({
+          code: "FORBIDDEN_URI_OR_CSS",
+          severity: "error",
+          category: "security",
+          suggestion: "Unsafe CSS construct inside <style>.",
+        });
+      }
     }
     if (node.tag === "path") {
       const d = node.attrs.get("d") ?? "";

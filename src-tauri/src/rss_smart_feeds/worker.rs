@@ -1045,10 +1045,7 @@ async fn evaluate_inner(
                                     let pids: Vec<String> =
                                         passages.iter().map(|p| p.id.clone()).collect();
                                     let mut cached = repository::load_passage_embeddings(
-                                        pool,
-                                        &pids,
-                                        prov_ref,
-                                        mod_ref,
+                                        pool, &pids, prov_ref, mod_ref,
                                     )
                                     .await
                                     .unwrap_or_default();
@@ -1067,8 +1064,10 @@ async fn evaluate_inner(
                                             backend_ref.embed_texts(&missing_texts).await
                                         {
                                             let mut to_store = Vec::new();
-                                            for (i, v) in
-                                                missing_idx.iter().copied().zip(new_vecs.into_iter())
+                                            for (i, v) in missing_idx
+                                                .iter()
+                                                .copied()
+                                                .zip(new_vecs.into_iter())
                                             {
                                                 if !v.is_empty() {
                                                     p_vecs[i] = Some(v);
@@ -1085,9 +1084,10 @@ async fn evaluate_inner(
                                                     ));
                                                 }
                                             }
-                                            let _ =
-                                                repository::upsert_passage_embeddings(pool, &to_store)
-                                                    .await;
+                                            let _ = repository::upsert_passage_embeddings(
+                                                pool, &to_store,
+                                            )
+                                            .await;
                                         }
                                     }
                                 }

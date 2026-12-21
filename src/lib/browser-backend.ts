@@ -1,4 +1,5 @@
 import { compareManualQueueOrder, resolveDisplaySlider } from "../utils/queueManualOrder";
+import { admitAndExecuteCommand } from "./pwa/capabilities";
 import { browserChatCompletion, prepareBrowserContextRequest } from "./browserLlmTransport";
 import { registerBrowserLanguageHandlers } from "./browserLanguageBackend";
 import { registerBrowserSmartFeedHandlers } from "./browserSmartFeedsBackend";
@@ -4290,12 +4291,9 @@ const commandHandlers: Record<string, CommandHandler> = {
     fetch_url_content: async (args) => {
         const url = args.url as string;
 
-        // List of CORS proxies to try
-        const corsProxies = [
-            null, // Try direct fetch first (might work for CORS-enabled resources)
-            'https://api.allorigins.win/raw?url=',
-            'https://corsproxy.io/?',
-            'https://api.codetabs.com/v1/proxy?quest='
+        // Direct fetch only; public third-party CORS relays are forbidden.
+        const corsProxies: readonly (string | null)[] = [
+            null,
         ];
 
         let lastError: Error | null = null;
@@ -4892,12 +4890,8 @@ const commandHandlers: Record<string, CommandHandler> = {
     fetch_rss_feed_url: async (args) => {
         const feedUrl = args.feedUrl as string;
 
-        // List of CORS proxies to try
-        const corsProxies = [
-            'https://api.allorigins.win/raw?url=',
-            'https://corsproxy.io/?',
-            'https://api.codetabs.com/v1/proxy?quest='
-        ];
+        // Direct fetch only; public third-party CORS relays are forbidden.
+        const corsProxies: readonly string[] = [];
 
         let lastError: Error | null = null;
 
@@ -5101,12 +5095,12 @@ const commandHandlers: Record<string, CommandHandler> = {
                             name?: string; 
                             context_length?: number;
                             pricing?: Record<string, unknown>;
-                        }) => createModelInfo(
-                            m.id, 
-                            m.name || m.id, 
-                            m.context_length,
-                            normalizeOpenRouterPricing(m.pricing)
-                        )).sort((a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id));
+                            architecture?: { input_modalities?: string[] };
+                        }) => ({
+                            ...createModelInfo(m.id, m.name || m.id, m.context_length, normalizeOpenRouterPricing(m.pricing)),
+                            ...(Array.isArray(m.architecture?.input_modalities)
+                                ? { imageInput: m.architecture.input_modalities.includes("image") } : {}),
+                        })).sort((a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id));
                         return models;
                     }
                 }
@@ -5379,36 +5373,6 @@ const commandHandlers: Record<string, CommandHandler> = {
                     isError: true,
                 };
         }
-    },
-
-    // Sync commands - browser uses Yjs WebSocket sync instead of cloud sync
-    // These are stub handlers to prevent errors when the settings UI polls for status
-    get_sync_log: async () => {
-        // Return empty log for browser mode (sync is handled via Yjs)
-        return [];
-    },
-
-    sync_now: async () => {
-        // In browser mode, sync is handled via Yjs WebSocket provider
-        // This is a stub to prevent errors
-        console.warn('[Browser] sync_now called - browser uses Yjs WebSocket sync, not cloud sync');
-        return {
-            status: 'Synced',
-            uploaded: 0,
-            downloaded: 0,
-            conflicts: 0,
-        };
-    },
-
-    get_sync_status: async () => {
-        // In browser mode, check if Yjs sync is connected
-        // For now, return Idle status
-        return 'Idle';
-    },
-
-    resolve_sync_conflict: async () => {
-        // Yjs handles conflicts automatically
-        return;
     },
 
     get_browser_sync_config: async () => readBrowserSyncConfig(),
@@ -6087,35 +6051,24 @@ registerBrowserSmartFeedHandlers(commandHandlers);
 registerBrowserLanguageHandlers(commandHandlers);
 
 /**
- * Execute a browser command
+ * Execute a browser command through C1 admission and structured error handling.
  */
 export async function browserInvoke<T>(
     command: string,
     args?: Record<string, unknown>
 ): Promise<T> {
     const handler = commandHandlers[command];
-
-    if (handler) {
-        try {
-            const result = await handler(args || {});
-            return result as T;
-        } catch (error) {
-            console.error(`[Browser] Command "${command}" failed:`, error);
-            throw error;
+    return admitAndExecuteCommand<T>(
+        command,
+        Boolean(handler),
+        async () => {
+            try {
+                const result = await handler!(args || {});
+                return result as T;
+            } catch (error) {
+                console.error(`[Browser] Command "${command}" failed:`, error);
+                throw error;
+            }
         }
-    }
-
-    // For unknown commands, return appropriate defaults
-    console.warn(`[Browser] Unknown command "${command}", returning default`);
-
-    if (command.startsWith('get_')) {
-        return (command.includes('list') || command.endsWith('s') ? [] : null) as T;
-    }
-
-    // Commands starting with 'list_' should return an empty array
-    if (command.startsWith('list_')) {
-        return [] as T;
-    }
-
-    return undefined as T;
+    );
 }

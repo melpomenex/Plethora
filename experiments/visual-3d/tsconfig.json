@@ -1,0 +1,1 @@
+{"extends":"../../tsconfig.json","include":["*.tsx","../../src/lib/frontendStartupAttempt.ts","../../src/lib/visuals/three/**/*.ts","../../src/**/*.d.ts"]}

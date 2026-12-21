@@ -4,6 +4,7 @@ pub mod audio;
 pub mod epub;
 pub mod html;
 pub mod markdown;
+pub mod other;
 pub mod pdf;
 
 use crate::error::Result;
@@ -34,6 +35,7 @@ pub async fn extract_content(file_path: &str, file_type: FileType) -> Result<Ext
         FileType::Epub => epub::extract_epub_content(file_path).await,
         FileType::Markdown => markdown::extract_markdown_content(file_path).await,
         FileType::Html => html::extract_html_content(file_path).await,
+        FileType::Other => other::extract_other_content(file_path).await,
         _ => Ok(ExtractedContent {
             text: String::new(),
             title: None,

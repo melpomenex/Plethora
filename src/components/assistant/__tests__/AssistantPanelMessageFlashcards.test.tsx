@@ -1,3 +1,5 @@
+import "./mockAssistantConsent";
+
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { AssistantPanel } from "../AssistantPanel";
@@ -17,7 +19,13 @@ const mcpMocks = vi.hoisted(() => ({
 
 vi.mock("../../../api/llm", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../api/llm")>();
-  return { ...actual, chatWithContext: llmMocks.chatWithContext };
+  return { ...actual, chatWithContext: llmMocks.chatWithContext,
+    streamChatWithContext: async (...args: Parameters<typeof actual.streamChatWithContext>) => {
+      const [provider, model, messages, context, stream, ...rest] = args;
+      const response = await llmMocks.chatWithContext(provider, model, messages, context, ...rest);
+      stream.onChunk(response.content);
+      stream.onDone?.({ responseKind: "final-text" });
+    } };
 });
 
 vi.mock("../../../api/documents", async (importOriginal) => {

@@ -100,7 +100,10 @@ impl SessionTracker {
     }
 
     pub fn current_session(&self) -> SessionRecord {
-        self.current.lock().map(|g| g.clone()).unwrap_or_else(|e| e.into_inner().clone())
+        self.current
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_else(|e| e.into_inner().clone())
     }
 
     pub fn previous_session(&self) -> Option<SessionRecord> {

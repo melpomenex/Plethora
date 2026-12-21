@@ -5,9 +5,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use crate::health::models::{
-    HealthDataCategory, HealthProviderId, RawSleepSession,
-};
+use crate::health::models::{HealthDataCategory, HealthProviderId, RawSleepSession};
 use crate::health::provider::NormalizedIngestionBatch;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -370,7 +368,9 @@ impl ParsedImportOutput {
                     HealthDataCategory::RestingHeartRate
                 }
                 crate::health::models::PhysiologicalMetricType::Hrv => HealthDataCategory::Hrv,
-                crate::health::models::PhysiologicalMetricType::Spo2 => HealthDataCategory::Recovery,
+                crate::health::models::PhysiologicalMetricType::Spo2 => {
+                    HealthDataCategory::Recovery
+                }
                 crate::health::models::PhysiologicalMetricType::SkinTempDeviation => {
                     HealthDataCategory::Temperature
                 }
@@ -391,7 +391,11 @@ impl ParsedImportOutput {
     }
 }
 
-pub fn update_session_range(session: &RawSleepSession, min_ms: &mut Option<i64>, max_ms: &mut Option<i64>) {
+pub fn update_session_range(
+    session: &RawSleepSession,
+    min_ms: &mut Option<i64>,
+    max_ms: &mut Option<i64>,
+) {
     *min_ms = Some(min_ms.map_or(session.start_at_ms, |v| v.min(session.start_at_ms)));
     *max_ms = Some(max_ms.map_or(session.end_at_ms, |v| v.max(session.end_at_ms)));
 }

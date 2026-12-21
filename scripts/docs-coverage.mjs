@@ -108,7 +108,6 @@ export const CORE_FEATURE_INVENTORY = [
 
   // 12. Settings, Appearance, Sync & Security
   { id: "settings.themes", name: "100+ Themes & Custom Fonts", domain: "settings", codeRefs: ["src/contexts/ThemeContext.tsx", "src/index.css"] },
-  { id: "sync.yjs_cloud", name: "End-to-End Encrypted Cloud Sync", domain: "settings", codeRefs: ["src-tauri/src/commands/cloud_sync.rs"] },
   { id: "security.privacy_toggle", name: "AI Paid Billing Safety Gate", domain: "settings", codeRefs: ["src/lib/ai/aiBillingConsent.ts"] },
 ];
 

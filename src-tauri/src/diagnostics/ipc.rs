@@ -132,9 +132,13 @@ impl IpcTracker {
         IpcSummary {
             pending_count: pending.len(),
             pending,
-            total_recorded: self.total_recorded.load(std::sync::atomic::Ordering::Relaxed),
+            total_recorded: self
+                .total_recorded
+                .load(std::sync::atomic::Ordering::Relaxed),
             slow_count: self.slow_count.load(std::sync::atomic::Ordering::Relaxed),
-            failure_count: self.failure_count.load(std::sync::atomic::Ordering::Relaxed),
+            failure_count: self
+                .failure_count
+                .load(std::sync::atomic::Ordering::Relaxed),
             avg_latency_ms,
             slowest_recent: slowest,
         }

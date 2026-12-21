@@ -2,7 +2,8 @@ import { ReviewQueueView } from "../review/ReviewQueueView";
 import { MobileQueueView } from "../mobile/MobileQueueView";
 import { useReviewStore, useTabsStore } from "../../stores";
 import type { QueueItem } from "../../types/queue";
-import { ReviewTab, DocumentViewer, ExtractReader } from "./TabRegistry";
+import { ReviewTab, ExtractReader } from "./TabRegistry";
+import { openDocumentAtLocation } from "../../utils/openDocumentAtLocation";
 import { QueueScrollPage } from "../../pages/QueueScrollPage";
 import { usePaneId } from "../common/Tabs";
 import { useMobileShell } from "../../hooks/useMobileShell";
@@ -32,19 +33,17 @@ export function QueueTab() {
 
   const handleOpenDocument = (item: QueueItem) => {
     if (item.itemType === "video-extract") {
-      addTab({
-        title: item.entityTitle ?? item.documentTitle,
-        icon: <TextT className="w-4 h-4 text-muted-foreground" />,
-        type: "document-viewer",
-        content: DocumentViewer,
-        closable: true,
-        data: {
-          documentId: item.documentId,
-          focusedVideoExtractId: item.entityId ?? item.id,
+      void openDocumentAtLocation(
+        item.documentId,
+        {
+          paneId,
           openedFrom: "queue",
+          titleOverride: item.entityTitle ?? item.documentTitle,
+          focusedVideoExtractId: item.entityId ?? item.id,
           hideRatingOrbs: true,
         },
-      }, paneId);
+        addTab
+      );
       return;
     }
 
@@ -66,23 +65,21 @@ export function QueueTab() {
       }, paneId);
       return;
     }
-    addTab({
-      title: item.documentTitle,
-      icon: item.hasAudioEdition ? (
-        <Headphones className="w-4 h-4 text-primary" />
-      ) : (
-        <TextT className="w-4 h-4 text-muted-foreground" />
-      ),
-      type: "document-viewer",
-      content: DocumentViewer,
-      closable: true,
-      data: {
-        documentId: item.documentId,
+    void openDocumentAtLocation(
+      item.documentId,
+      {
+        paneId,
         openedFrom: "queue",
-        ...(item.hasAudioEdition ? { listenToEdition: true, autoPlay: true } : {}),
-        ...(item.extractId ? { focusedExtractId: item.extractId } : {}),
+        titleOverride: item.documentTitle,
+        iconOverride: item.hasAudioEdition ? (
+          <Headphones className="w-4 h-4 text-primary" />
+        ) : undefined,
+        listenToEdition: Boolean(item.hasAudioEdition),
+        autoPlay: Boolean(item.hasAudioEdition),
+        focusedExtractId: item.extractId,
       },
-    }, paneId);
+      addTab
+    );
   };
 
   const handleOpenScrollMode = (options?: {

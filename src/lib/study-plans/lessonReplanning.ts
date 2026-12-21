@@ -18,6 +18,7 @@ const words = (value: string) => value.normalize('NFKC').toLowerCase().match(/[\
 const normalize = (value: string) => words(value).join(' ');
 const compact = (value: string) => value.replace(/\s+/gu, ' ').trim();
 const plain = (value: unknown, max: number) =>
+  // eslint-disable-next-line no-control-regex -- reject control characters except tab and line feed
   typeof value === 'string' && value.length <= max && !/[<>\x00-\x08\x0b-\x1f]/u.test(value)
     ? compact(value) : '';
 

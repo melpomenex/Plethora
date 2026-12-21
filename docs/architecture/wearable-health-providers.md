@@ -9,7 +9,9 @@ The native app opens a separate SQLite vault at `health/health.db`. Commands in 
 
 ## Cloud sources
 
-Set `PLETHORA_HEALTH_OAUTH_BROKER_URL` to the HTTPS broker including its `/v1/health-oauth` route. The broker must expose `GET /providers` and the provider-specific `exchange`, `refresh`, `revoke`, and webhook handlers. Configure OAuth credentials on the broker only. Its public provider directory exposes approved public client IDs and readiness. The client uses PKCE S256 and single-use state. Register callback URLs permitted by the provider for the desktop loopback or mobile app flow.
+Optional wearable sign-in requires a user-configured OAuth public client that supports PKCE. For each enabled provider, set `PLETHORA_HEALTH_<PROVIDER>_CLIENT_ID` and `PLETHORA_HEALTH_<PROVIDER>_TOKEN_URL`. The token URL must use HTTPS. You can also set `PLETHORA_HEALTH_<PROVIDER>_REVOKE_URL`. Supported identifiers are `OURA`, `WHOOP`, `GOOGLE_HEALTH`, and `GARMIN`. Where provider access requires approval, set `PLETHORA_HEALTH_APPROVED_PROVIDERS` to a comma-separated list of approved provider IDs in lowercase.
+
+Register the native redirect URI with the provider before connecting. Use endpoints operated by the provider or by an OAuth service you trust. Providers that require a confidential client secret at token exchange cannot use direct public-client sign-in. Manual import works without provider configuration.
 
 Add a provider by implementing `CloudHealthConnector`, registering its supported categories and readiness in `health/providers/catalog.rs`, and mapping its data into `NormalizedIngestionBatch`. Use stable provider record IDs, original source time offsets, provider-specific recovery scales, and explicit RMSSD or SDNN method labels. Use the shared HTTP client for bounded pagination, response-size limits, and rate-limit handling. Mock the upstream contract before testing with an authorized vendor account.
 

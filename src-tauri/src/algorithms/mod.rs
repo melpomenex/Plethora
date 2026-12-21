@@ -23,10 +23,10 @@ pub mod incremental_scheduler;
 pub mod neural_queue;
 pub mod optimizer;
 pub mod postpone;
-pub mod reading_continuation;
 pub mod precision;
 pub mod priority_queue;
 pub mod queue_selector;
+pub mod reading_continuation;
 pub mod relevance;
 
 // Re-exports

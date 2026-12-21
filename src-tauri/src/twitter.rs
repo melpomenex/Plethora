@@ -3499,9 +3499,13 @@ Third post text.
 
     #[test]
     fn cache_video_helpers_enforce_allowlist_and_safe_filename() {
-        assert!(is_allowlisted_video_url("https://video.twimg.com/ext_tw_video/1/vid.mp4"));
+        assert!(is_allowlisted_video_url(
+            "https://video.twimg.com/ext_tw_video/1/vid.mp4"
+        ));
         assert!(!is_allowlisted_video_url("https://evil.example/vid.mp4"));
-        assert!(!is_allowlisted_video_url("https://pbs.twimg.com/media/img.jpg"));
+        assert!(!is_allowlisted_video_url(
+            "https://pbs.twimg.com/media/img.jpg"
+        ));
         assert_eq!(sanitize_post_id("123456").unwrap(), "123456");
         assert!(sanitize_post_id("../..").is_err());
         let name = cached_video_filename("123", "https://video.twimg.com/a.mp4");

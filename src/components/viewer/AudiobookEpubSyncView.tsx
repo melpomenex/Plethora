@@ -35,6 +35,12 @@ import { GLOBAL_AUDIO_PLAYBACK_ENABLED } from "../../services/audio/audioPlaybac
 import { runAudioAction } from "../audio/audioPlayerActions";
 import { useAudioProfileKey, sameAudioSourceKey } from "../audio/AudioSourceControls";
 import { useAudioPlaybackStore } from "../../stores/audioPlaybackStore";
+import { useReaderStopSession } from "../../lib/readingContinuation/useReaderStopSession";
+import { cfiPosition } from "../../api/position";
+import { useMobileShell } from "../../hooks/useMobileShell";
+import { useIsActiveTab } from "../common/Tabs";
+import { usePriorityPopup } from "../documents/usePriorityPopup";
+import { ReadingStopActions, ReadingStopUnavailable } from "./ReadingStopActions";
 
 type SyncTranscriptSegment = {
   text: string;
@@ -109,6 +115,13 @@ export function AudiobookEpubSyncView({
   const activeTranscriptBookId = useTranscriptionStore((s) => s.activeTranscriptBookId);
   const audioDoc = documents.find((d) => d.id === audioDocumentId);
   const epubDoc = documents.find((d) => d.id === epubDocumentId);
+  const readingStopHost = useReaderStopSession(epubDoc?.id);
+  const readingSession = readingStopHost.session;
+  const readingCfiRef = useRef<(() => string | null) | null>(null);
+  const isMobile = useMobileShell();
+  const isReaderActive = useIsActiveTab();
+  const updateDocument = useDocumentStore((s) => s.updateDocument);
+  const priorityPopup = usePriorityPopup({ updateDocument });
   const containerRef = useRef<HTMLDivElement>(null);
   const [epubKey, setEpubKey] = useState(0);
 
@@ -682,6 +695,8 @@ export function AudiobookEpubSyncView({
             fileName={epubDoc.title}
             documentId={epubDoc.id}
             doc={epubDoc}
+            readingCfiRef={readingCfiRef}
+            initialCfi={readingSession?.initialJump?.kind === "epub" ? readingSession.initialJump.cfi : undefined}
             onLoad={handleEpubLoad}
             onAllSpeechSectionsChange={handleSpeechSections}
             syncSegments={useWordSync ? undefined : syncSegments}
@@ -699,12 +714,31 @@ export function AudiobookEpubSyncView({
           />
         </div>
       )}
+      {!isLoading && (readingSession || readingStopHost.failed) && (
+        <div data-reading-controls-dock data-edge="bottom"
+          className="max-h-[45%] shrink-0 overflow-auto overscroll-contain border-t border-border bg-background px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] text-sm">
+          {readingSession
+            ? <ReadingStopActions key={epubDoc.id} {...readingSession}
+              compact={isMobile}
+              onOpenPriority={() => void priorityPopup.open([epubDoc.id], [epubDoc])}
+              commit={(request, action) => readingSession.commit(request, action, () => {
+                const cfi = isReaderActive && readingCfiRef.current?.();
+                return cfi ? cfiPosition(cfi) : null;
+              })} />
+            : <ReadingStopUnavailable onRetry={readingStopHost.refresh} />}
+        </div>
+      )}
     </div>
   );
 
   return (
     <div ref={containerRef} className="h-full w-full bg-background">
-      <ResizableSplit left={audioPanel} right={epubPanel} defaultLeftWidth={40} />
+      {isMobile ? (
+        <div className="grid h-full min-h-0 grid-rows-[minmax(0,1fr)_minmax(0,2fr)]">
+          <div className="min-h-0 overflow-auto">{audioPanel}</div>
+          <div className="min-h-0">{epubPanel}</div>
+        </div>
+      ) : <ResizableSplit left={audioPanel} right={epubPanel} defaultLeftWidth={40} />}
     </div>
   );
 }

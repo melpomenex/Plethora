@@ -1,3 +1,4 @@
+import type { LLMResponse } from "../../api/llm";
 import { Channel, invoke } from "@tauri-apps/api/core";
 
 export interface ChatGptPlanStatus {
@@ -31,8 +32,8 @@ export const listChatGptPlanModels = () =>
 export async function completeChatGptPlan(
   model: string,
   messages: ChatGptPlanMessage[],
-  options: { signal?: AbortSignal; onDelta?: (delta: string) => void } = {},
-): Promise<{ text: string }> {
+  options: { reviewImage?: string; figureImage?: string; signal?: AbortSignal; onDelta?: (delta: string) => void } = {},
+): Promise<{ text: string; usage?: LLMResponse["usage"] }> {
   const signal = options.signal;
   signal?.throwIfAborted();
   const operationId = globalThis.crypto.randomUUID();
@@ -42,8 +43,9 @@ export async function completeChatGptPlan(
   };
   signal?.addEventListener("abort", cancel, { once: true });
   try {
-    const result = await invoke<{ text: string }>("chatgpt_plan_complete", {
-      model, messages, operationId, events, streamDeltas: Boolean(options.onDelta),
+    const result = await invoke<{ text: string; usage?: LLMResponse["usage"] }>("chatgpt_plan_complete", {
+      model, messages, operationId, events, reviewImage: options.reviewImage,
+      ...(options.figureImage ? { figureImage: options.figureImage } : {}), streamDeltas: Boolean(options.onDelta),
     });
     signal?.throwIfAborted();
     return result;

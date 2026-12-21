@@ -115,8 +115,6 @@ export const DEEPGRAM_LISTEN_URL = `${DEEPGRAM_API_BASE}/listen`;
 export const DEEPGRAM_WS_URL = "wss://api.deepgram.com/v1/listen";
 export const DEEPGRAM_NOVA3_MODEL = "nova-3";
 
-/** Default monthly premium transcription allowance (minutes). */
-export const DEFAULT_PREMIUM_MONTHLY_ALLOWANCE_MINUTES = 120;
 
 /** OpenRouter ASR model strings (not scattered in provider code). */
 export const OPENROUTER_ASR_MODELS = {

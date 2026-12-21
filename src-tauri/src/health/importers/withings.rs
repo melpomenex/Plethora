@@ -64,7 +64,9 @@ impl WearableImportAdapter for WithingsExportAdapter {
                     format_label: "Withings Health Data Export (.zip)".to_string(),
                     confidence: DetectionConfidence::Confident,
                     score: 97,
-                    reasons: vec!["Archive contains Withings sleep.csv (light (s), deep (s))".to_string()],
+                    reasons: vec![
+                        "Archive contains Withings sleep.csv (light (s), deep (s))".to_string()
+                    ],
                 });
             }
             return None;
@@ -77,7 +79,9 @@ impl WearableImportAdapter for WithingsExportAdapter {
             .collect();
         if headers_lower.iter().any(|h| h == "from")
             && headers_lower.iter().any(|h| h == "to")
-            && headers_lower.iter().any(|h| h == "light (s)" || h == "deep (s)")
+            && headers_lower
+                .iter()
+                .any(|h| h == "light (s)" || h == "deep (s)")
         {
             return Some(DetectionCandidate {
                 provider_id: HealthProviderId::Withings,
@@ -116,17 +120,36 @@ impl WearableImportAdapter for WithingsExportAdapter {
             let idx = archive
                 .entries()
                 .iter()
-                .find(|e| !e.is_dir && e.normalized_path.to_ascii_lowercase().ends_with("sleep.csv"))
+                .find(|e| {
+                    !e.is_dir
+                        && e.normalized_path
+                            .to_ascii_lowercase()
+                            .ends_with("sleep.csv")
+                })
                 .map(|e| e.index)
                 .ok_or_else(|| {
                     ImportError::UnsupportedFormat("Withings archive missing sleep.csv".into())
                 })?;
             archive.stream_entry(idx, cancel, |r| {
-                parse_withings_sleep_csv(r, streaming_limits, cancel, now, &mut batch, &mut invalid_records)
+                parse_withings_sleep_csv(
+                    r,
+                    streaming_limits,
+                    cancel,
+                    now,
+                    &mut batch,
+                    &mut invalid_records,
+                )
             })?;
         } else {
             let file = File::open(path).map_err(|e| ImportError::Io(e.to_string()))?;
-            parse_withings_sleep_csv(file, streaming_limits, cancel, now, &mut batch, &mut invalid_records)?;
+            parse_withings_sleep_csv(
+                file,
+                streaming_limits,
+                cancel,
+                now,
+                &mut batch,
+                &mut invalid_records,
+            )?;
         }
 
         Ok(ParsedImportOutput {
@@ -157,7 +180,9 @@ fn parse_withings_sleep_csv<R: Read>(
 ) -> Result<(), ImportError> {
     let mut csv = CsvStreamReader::new(reader, ',', *limits);
     let Some(headers) = csv.next_row()? else {
-        return Err(ImportError::InvalidInput("Withings sleep.csv is empty".into()));
+        return Err(ImportError::InvalidInput(
+            "Withings sleep.csv is empty".into(),
+        ));
     };
     let col: HashMap<String, usize> = headers
         .iter()
@@ -176,11 +201,15 @@ fn parse_withings_sleep_csv<R: Read>(
         let get = |name: &str| -> Option<&str> {
             col.get(name).and_then(|&i| row.get(i)).map(|s| s.trim())
         };
-        let Ok((start_ms, s_off)) = parse_timestamp_with_offset(row.get(from_idx).map(|s| s.as_str()).unwrap_or("")) else {
+        let Ok((start_ms, s_off)) =
+            parse_timestamp_with_offset(row.get(from_idx).map(|s| s.as_str()).unwrap_or(""))
+        else {
             *invalid_records += 1;
             continue;
         };
-        let Ok((end_ms, e_off)) = parse_timestamp_with_offset(row.get(to_idx).map(|s| s.as_str()).unwrap_or("")) else {
+        let Ok((end_ms, e_off)) =
+            parse_timestamp_with_offset(row.get(to_idx).map(|s| s.as_str()).unwrap_or(""))
+        else {
             *invalid_records += 1;
             continue;
         };
@@ -189,13 +218,26 @@ fn parse_withings_sleep_csv<R: Read>(
             continue;
         }
 
-        let light_mins = get("light (s)").and_then(|v| v.parse::<f64>().ok()).map(|s| s / 60.0);
-        let deep_mins = get("deep (s)").and_then(|v| v.parse::<f64>().ok()).map(|s| s / 60.0);
-        let rem_mins = get("rem (s)").and_then(|v| v.parse::<f64>().ok()).map(|s| s / 60.0);
-        let awake_mins = get("awake (s)").and_then(|v| v.parse::<f64>().ok()).map(|s| s / 60.0);
+        let light_mins = get("light (s)")
+            .and_then(|v| v.parse::<f64>().ok())
+            .map(|s| s / 60.0);
+        let deep_mins = get("deep (s)")
+            .and_then(|v| v.parse::<f64>().ok())
+            .map(|s| s / 60.0);
+        let rem_mins = get("rem (s)")
+            .and_then(|v| v.parse::<f64>().ok())
+            .map(|s| s / 60.0);
+        let awake_mins = get("awake (s)")
+            .and_then(|v| v.parse::<f64>().ok())
+            .map(|s| s / 60.0);
         let span_mins = (end_ms - start_ms) as f64 / 60_000.0;
-        let asleep_sum = light_mins.unwrap_or(0.0) + deep_mins.unwrap_or(0.0) + rem_mins.unwrap_or(0.0);
-        let duration_mins = if asleep_sum > 0.0 { asleep_sum } else { span_mins };
+        let asleep_sum =
+            light_mins.unwrap_or(0.0) + deep_mins.unwrap_or(0.0) + rem_mins.unwrap_or(0.0);
+        let duration_mins = if asleep_sum > 0.0 {
+            asleep_sum
+        } else {
+            span_mins
+        };
 
         let ext_id = format!("withings_sleep_{start_ms}_{end_ms}");
         let mut flags = Vec::new();
@@ -222,7 +264,11 @@ fn parse_withings_sleep_csv<R: Read>(
             light_mins,
             deep_mins,
             rem_mins,
-            sleep_kind: if duration_mins < 180.0 { SleepKind::Nap } else { SleepKind::MainSleep },
+            sleep_kind: if duration_mins < 180.0 {
+                SleepKind::Nap
+            } else {
+                SleepKind::MainSleep
+            },
             provider_sleep_kind: None,
             quality_flags: flags,
             quality_score: 0.88,

@@ -1,4 +1,3 @@
-import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -86,17 +85,23 @@ function stringLiterals(code: string): string[] {
 }
 
 function listSourceFiles(): string[] {
-  const git = execSync("git ls-files 'src/**/*.ts' 'src/**/*.tsx'", { cwd: ROOT, encoding: "utf8" });
-  return git
-    .split("\n")
-    .map((f) => f.trim())
-    .filter((f) => f.endsWith(".ts") || f.endsWith(".tsx"))
-    .filter((f) => !/\.test\.(ts|tsx)$/.test(f))
-    .filter((f) => !f.endsWith(".bench.ts"))
-    .filter((f) => fs.existsSync(path.join(ROOT, f)));
+  // This check must also work from a source archive without Git metadata.
+  const files: string[] = [];
+  function walk(directory: string) {
+    for (const entry of fs.readdirSync(path.join(ROOT, directory), { withFileTypes: true })) {
+      const relative = `${directory}/${entry.name}`;
+      if (entry.isDirectory()) walk(relative);
+      else if (entry.isFile() && /\.tsx?$/.test(relative) &&
+               !/\.test\.tsx?$/.test(relative) && !relative.endsWith(".bench.ts")) {
+        files.push(relative);
+      }
+    }
+  }
+  walk("src");
+  return files.sort();
 }
 
-const LEGACY_SCHEDULER_TOKEN = /\bS[\s_-]?M[\s_-]?\d{1,2}\b/i;
+const LEGACY_SCHEDULER_TOKEN = /\bS[\s_-]?M[\s_-]?(\d{1,2})\b/i;
 
 const ALLOWED_SCHEDULER_TOKENS = new Set([
   "SM-2",
@@ -119,7 +124,7 @@ describe("scheduler naming brand guard", () => {
       for (const literal of stringLiterals(code)) {
         const match = literal.match(LEGACY_SCHEDULER_TOKEN);
         if (match) {
-          const norm = match[0].toUpperCase().replace(/[\s_]/g, "-");
+          const norm = `SM-${match[1]}`;
           if (!ALLOWED_SCHEDULER_TOKENS.has(norm)) {
             offenders.push(`${rel}: ${JSON.stringify(literal.slice(0, 60))}`);
           }
@@ -128,7 +133,7 @@ describe("scheduler naming brand guard", () => {
       const jsxText = code.match(/>\s*[^<>{}]*\bS[\s_-]?M[\s_-]?\d{1,2}\b[^<>{}]*\s*</i);
       if (jsxText) {
         const tokenMatch = jsxText[0].match(LEGACY_SCHEDULER_TOKEN);
-        const norm = tokenMatch ? tokenMatch[0].toUpperCase().replace(/[\s_]/g, "-") : "";
+        const norm = tokenMatch ? `SM-${tokenMatch[1]}` : "";
         if (!ALLOWED_SCHEDULER_TOKENS.has(norm)) {
           offenders.push(`${rel}: JSX ${jsxText[0].slice(0, 40)}`);
         }

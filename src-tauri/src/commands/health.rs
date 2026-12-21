@@ -56,21 +56,9 @@ pub(super) async fn vault(app: &AppHandle) -> Result<HealthVault, String> {
 #[tauri::command]
 pub async fn health_list_providers(app: AppHandle) -> Result<Vec<HealthProviderInfo>, String> {
     let vault = vault(&app).await?;
-    let (config, broker_offline) = super::health_cloud::provider_config().await;
+    let config = crate::health::provider::ProviderConfigContext::from_env();
     let connections = vault.get_connections().await?;
     let mut providers = build_provider_catalog(&config, &connections);
-    if broker_offline {
-        for provider in &mut providers {
-            if provider.category == ProviderCategory::CloudOauth
-                && !connections
-                    .iter()
-                    .any(|link| link.provider_id == provider.id)
-            {
-                provider.readiness_state = ProviderReadinessState::TemporarilyUnavailable;
-                provider.readiness_reason = "The wearable sign-in service is offline.".into();
-            }
-        }
-    }
     #[cfg(target_os = "android")]
     if let Some(provider) = providers
         .iter_mut()
@@ -637,9 +625,7 @@ pub async fn health_get_provider_export_guides(
 }
 
 #[tauri::command]
-pub async fn health_pick_wearable_import_files(
-    app: AppHandle,
-) -> Result<Vec<String>, String> {
+pub async fn health_pick_wearable_import_files(app: AppHandle) -> Result<Vec<String>, String> {
     let (send, receive) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()
@@ -853,10 +839,7 @@ pub async fn health_list_watched_folders(
 }
 
 #[tauri::command]
-pub async fn health_remove_watched_folder(
-    app: AppHandle,
-    folder_id: String,
-) -> Result<(), String> {
+pub async fn health_remove_watched_folder(app: AppHandle, folder_id: String) -> Result<(), String> {
     let vault = vault(&app).await?;
     crate::health::importers::watched::remove_watched_folder(&vault, &folder_id)
         .await

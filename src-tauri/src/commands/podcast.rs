@@ -791,12 +791,7 @@ pub(crate) async fn run_transcription_job(
     let ad_ep_id = episode_id.clone();
     tokio::spawn(async move {
         let _ = crate::podcast::ad::pipeline::run_episode_ad_detection(
-            ad_ep_id,
-            ad_app,
-            ad_repo,
-            ad_tokens,
-            false,
-            false,
+            ad_ep_id, ad_app, ad_repo, ad_tokens, false, false,
         )
         .await;
     });
@@ -2549,17 +2544,15 @@ pub async fn save_podcast_transcript_segments(
 
     // Run ad detection on the newly saved transcript segments
     let ad_repo = repo.inner().clone();
-    let ad_tokens = app_handle.state::<PodcastTranscriptionTokens>().inner().clone();
+    let ad_tokens = app_handle
+        .state::<PodcastTranscriptionTokens>()
+        .inner()
+        .clone();
     let ad_app = app_handle.clone();
     let ad_ep_id = episode_id.clone();
     tokio::spawn(async move {
         let _ = crate::podcast::ad::pipeline::run_episode_ad_detection(
-            ad_ep_id,
-            ad_app,
-            ad_repo,
-            ad_tokens,
-            false,
-            false,
+            ad_ep_id, ad_app, ad_repo, ad_tokens, false, false,
         )
         .await;
     });
@@ -2944,17 +2937,15 @@ pub async fn download_podcast_episode(
 
     // Trigger chapter ingestion + ad detection for the downloaded episode
     let ad_repo = repo.inner().clone();
-    let ad_tokens = app_handle.state::<PodcastTranscriptionTokens>().inner().clone();
+    let ad_tokens = app_handle
+        .state::<PodcastTranscriptionTokens>()
+        .inner()
+        .clone();
     let ad_app = app_handle.clone();
     let ad_ep_id = episode_id.clone();
     tokio::spawn(async move {
         let _ = crate::podcast::ad::pipeline::run_episode_ad_detection(
-            ad_ep_id,
-            ad_app,
-            ad_repo,
-            ad_tokens,
-            false,
-            true,
+            ad_ep_id, ad_app, ad_repo, ad_tokens, false, true,
         )
         .await;
     });

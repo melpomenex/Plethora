@@ -1,3 +1,5 @@
+import {fnv1aHash} from "../../ai/providers/types";
+import {attachMeasurements,blocked} from "../science/svg";
 import type { VisualThemeMode } from "../designTokens";
 import { compileInteractiveFallbackSvg } from "../interactive/compiler";
 import { compileSceneGraph } from "../scene/compiler";
@@ -237,10 +239,13 @@ function buildVisualArtifactInternal(
     };
   }
 
+  validation=attachMeasurements(validation,sanitized.sanitizedSvg);
   const now = Date.now();
   const dimensions: VisualDimensions = sanitized.dimensions;
   const artifact: VisualArtifactV2 = {
-    id: input.id?.trim() || `visual-${now}`,
+    id: input.id?.trim() || (input.conversationId && input.messageId
+      ? `visual-${fnv1aHash(input.conversationId)}-${fnv1aHash(input.messageId)}-${fnv1aHash(JSON.stringify(payload))}`
+      : `visual-${globalThis.crypto?.randomUUID?.() ?? now}`),
     schemaVersion: VISUAL_ARTIFACT_SCHEMA_VERSION,
     conversationId: input.conversationId,
     messageId: input.messageId,
@@ -351,9 +356,7 @@ export async function orchestrateVisualGeneration(
   };
 
   if (input.signal?.aborted) {
-    const fallbackArtifact =
-      input.priorArtifact ??
-      buildVisualArtifactInternal({
+    const fallbackArtifact = buildVisualArtifactInternal({
         id: input.id,
         payload: input.payload,
         title: input.title,
@@ -423,6 +426,7 @@ export async function orchestrateVisualGeneration(
 
   // Tier 3: Bounded model-assisted revision if needed and permitted
   if (
+    artifact.kind === "svg" &&
     artifact.validation.status !== "valid" &&
     input.capabilities.preferredTier >= 2 &&
     budget.maxRevisions > 0 &&
@@ -446,10 +450,7 @@ export async function orchestrateVisualGeneration(
 
     if (revisionResult.privacyBlocked || revisionResult.aborted) {
       return {
-        artifact:
-          !artifact.validation.structuralValid && input.priorArtifact
-            ? input.priorArtifact
-            : artifact,
+        artifact,
         tierUsed,
         repairedLocally: built.repairedLocally,
         repairActions: built.repairActions,
@@ -461,28 +462,27 @@ export async function orchestrateVisualGeneration(
     }
 
     if (revisionResult.improved) {
-      const sanitized = sanitizeSvg(revisionResult.svg);
+      input.signal?.throwIfAborted();
       const now = Date.now();
-      const updatedPayload: VisualArtifactPayload =
-        artifact.kind === "svg"
-          ? { kind: "svg", svg: revisionResult.svg }
-          : artifact.payload;
-
+      const updatedPayload: VisualArtifactPayload = {kind:"svg",svg:revisionResult.svg};
+      const checked = buildVisualArtifactFromPayload(updatedPayload,{proseContext:input.proseContext});
+      if(blocked(checked.validation))return {artifact,tierUsed,repairedLocally:built.repairedLocally,repairActions:built.repairActions,revisionsUsed:revisionResult.revisionsUsed,error:"Revision failed validation"};
       artifact = {
         ...artifact,
+        kind:"svg",
         payload: updatedPayload,
-        sanitizedSvg: sanitized.valid ? sanitized.sanitizedSvg : revisionResult.svg,
-        dimensions: sanitized.valid ? sanitized.dimensions : artifact.dimensions,
-        validation: revisionResult.report,
+        sanitizedSvg: checked.sanitizedSvg,
+        dimensions: checked.dimensions,
+        validation: checked.validation,
         revisions: [
-          ...artifact.revisions,
+          ...artifact.revisions.filter(r=>!blocked(r.validation)),
           {
             revision: artifact.revisions.length + 1,
             timestamp: now,
             summary: `Model-assisted revision (${revisionResult.revisionsUsed} attempt${revisionResult.revisionsUsed === 1 ? "" : "s"})`,
             payload: updatedPayload,
-            sanitizedSvg: sanitized.valid ? sanitized.sanitizedSvg : revisionResult.svg,
-            validation: revisionResult.report,
+            sanitizedSvg: checked.sanitizedSvg,
+            validation: checked.validation,
             model: {
               provider: input.capabilities.provider,
               modelId: input.capabilities.modelId,

@@ -217,11 +217,7 @@ pub async fn query_visual_fts(
 
 /// Spawn a non-blocking background worker that indexes up to `batch_size` unindexed
 /// `image_assets` when Mirage is available.
-pub fn spawn_background_visual_indexer(
-    repo: Repository,
-    engine: MirageEngine,
-    batch_size: usize,
-) {
+pub fn spawn_background_visual_indexer(repo: Repository, engine: MirageEngine, batch_size: usize) {
     tokio::spawn(async move {
         if !engine.status().available {
             return;

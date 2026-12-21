@@ -24,7 +24,7 @@ test at scripts/__tests__/applyIosProjectOverrides.test.mjs:222:1
 ✖ applyIosProjectOverrides consumes share-extension.target.json when present (9.302979ms)
   AssertionError [ERR_ASSERTION]: Got unwanted exception.
   Actual message: "spawnSync plutil ENOENT"
-      at TestContext.<anonymous> (file:///home/ubuntu/Code/Plethora/scripts/__tests__/applyIosProjectOverrides.test.mjs:269:10)
+      at TestContext.<anonymous> (file://<checkout>/scripts/__tests__/applyIosProjectOverrides.test.mjs:269:10)
       at Test.runInAsyncScope (node:async_hooks:226:14)
       at Test.run (node:internal/test_runner/test:1402:25)
       at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
@@ -34,10 +34,10 @@ test at scripts/__tests__/applyIosProjectOverrides.test.mjs:222:1
         at Object.spawnSync (node:internal/child_process:1144:20)
         at spawnSync (node:child_process:928:24)
         at execFileSync (node:child_process:971:15)
-        at file:///home/ubuntu/Code/Plethora/scripts/__tests__/applyIosProjectOverrides.test.mjs:269:29
+        at file://<checkout>/scripts/__tests__/applyIosProjectOverrides.test.mjs:269:29
         at getActual (node:assert:580:5)
         at strict.doesNotThrow (node:assert:748:32)
-        at TestContext.<anonymous> (file:///home/ubuntu/Code/Plethora/scripts/__tests__/applyIosProjectOverrides.test.mjs:269:10)
+        at TestContext.<anonymous> (file://<checkout>/scripts/__tests__/applyIosProjectOverrides.test.mjs:269:10)
         at Test.runInAsyncScope (node:async_hooks:226:14)
         at Test.run (node:internal/test_runner/test:1402:25)
         at async Test.processPendingSubtests (node:internal/test_runner/test:974:7),
@@ -68,7 +68,7 @@ test at scripts/__tests__/marketingFreshness.test.mjs:12:1
   
   false !== true
   
-      at TestContext.<anonymous> (file:///home/ubuntu/Code/Plethora/scripts/__tests__/marketingFreshness.test.mjs:14:10)
+      at TestContext.<anonymous> (file://<checkout>/scripts/__tests__/marketingFreshness.test.mjs:14:10)
       at Test.runInAsyncScope (node:async_hooks:226:14)
       at Test.run (node:internal/test_runner/test:1402:25)
       at Test.start (node:internal/test_runner/test:1262:17)
@@ -87,7 +87,7 @@ test at scripts/__tests__/memoryBenchMacOs.test.mjs:149:1
   
     assert.ok(env.totalRamBytes > 1_000_000_000)
   
-      at TestContext.<anonymous> (file:///home/ubuntu/Code/Plethora/scripts/__tests__/memoryBenchMacOs.test.mjs:157:41)
+      at TestContext.<anonymous> (file://<checkout>/scripts/__tests__/memoryBenchMacOs.test.mjs:157:41)
       at Test.runInAsyncScope (node:async_hooks:226:14)
       at Test.run (node:internal/test_runner/test:1402:25)
       at Test.processPendingSubtests (node:internal/test_runner/test:974:18)

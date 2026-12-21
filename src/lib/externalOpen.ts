@@ -4,7 +4,6 @@
 
 import type { ExternalOpenPayload } from "../types/externalOpen";
 import type { SharedBatch, SharedItem } from "../types/share";
-import { PLETHORA_AUTH_CALLBACK_URI } from "../config/product";
 import { normalizeArticleUrl } from "../utils/articleImport/urlNormalizer";
 
 /** Deep links handled elsewhere (auth callback route, occlusion composer). */
@@ -12,7 +11,6 @@ export function isInternallyRoutedDeepLink(url: string): boolean {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== "plethora:") return false;
-    if (url.startsWith(PLETHORA_AUTH_CALLBACK_URI)) return true;
     if (parsed.hostname === "auth") return true;
     if (parsed.hostname === "occlusion") return true;
     return false;

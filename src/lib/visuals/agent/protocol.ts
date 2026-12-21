@@ -1,3 +1,4 @@
+import { mediumFor } from "../science/request";
 import { LESSON_VISUAL_PROMPT, parseLessonVisual, type LessonVisual } from "../../ai/schemas/lessonVisual";
 import { DEFAULT_MAX_SVG_BYTES } from "../svg/sanitizer";
 import type {
@@ -6,6 +7,8 @@ import type {
   SceneGraphSpec,
   VisualArtifactPayload,
 } from "../types";
+
+import { textOnly, spatialInstruction, parameterEnvelope, parseInlineSpatialDemo } from "../three/inlineCatalog";
 
 export const MAX_VISUALS_PER_RESPONSE = 4;
 export const MAX_SVG_PAYLOAD_BYTES = DEFAULT_MAX_SVG_BYTES; // 256 KB
@@ -20,6 +23,7 @@ export interface VisualPatchEnvelope {
 
 export type InlineVisualPartV2 =
   | { type: "text"; content: string }
+  | ({ type: "spatial-demo" } & ({ demoId: string } | { rawScene: string }))
   | { type: "visual"; visual?: LessonVisual; partial?: boolean }
   | {
       type: "visual-v2";
@@ -35,9 +39,12 @@ export type InlineVisualPartV2 =
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)\r?\n?$/;
 const V1_TAG_RE = /^\s*plethora-visual[ \t]*:?\s*$/i;
 const V2_DIAGRAM_TAG_RE = /^\s*plethora-diagram[ \t]*:?\s*$/i;
-const V2_SVG_TAG_RE = /^\s*plethora-svg[ \t]*:?\s*$/i;
+const V2_SVG_TAG_RE = /^\s*plethora-svg(?:[ \t]+show-me)?[ \t]*:?\s*$/i;
+const SPATIAL_TAG_RE = /^plethora-3d$/i;
 const TAGGED_OPEN_RE = /<plethora-diagram>/i;
 const TAGGED_CLOSE_RE = /<\/plethora-diagram>/i;
+const TAGGED_SVG_OPEN_RE = /<plethora-svg>/i;
+const TAGGED_SVG_CLOSE_RE = /<\/plethora-svg>/i;
 
 const textEncoder = new TextEncoder();
 
@@ -68,6 +75,59 @@ function balancedObjectLength(text: string, maxChars: number): number {
   return -1;
 }
 
+/** Find a complete <svg>...</svg> element, respecting comments and nested <svg> tags. */
+function balancedSvgLength(text: string, maxChars: number): number {
+  const limit = Math.min(text.length, maxChars);
+  let depth = 0;
+  let i = 0;
+  while (i < limit) {
+    const nextLt = text.indexOf("<", i);
+    if (nextLt === -1 || nextLt >= limit) return -1;
+    if (text.startsWith("<!--", nextLt)) {
+      const commentEnd = text.indexOf("-->", nextLt + 4);
+      if (commentEnd === -1 || commentEnd + 3 > limit) return -1;
+      i = commentEnd + 3;
+      continue;
+    }
+    if (/^<\/svg\s*>/i.test(text.slice(nextLt, Math.min(limit, nextLt + 32)))) {
+      const closeGt = text.indexOf(">", nextLt);
+      if (closeGt === -1 || closeGt >= limit) return -1;
+      depth--;
+      if (depth === 0) return closeGt + 1;
+      i = closeGt + 1;
+      continue;
+    }
+    if (/^<svg(?=[\s/>])/i.test(text.slice(nextLt, Math.min(limit, nextLt + 8)))) {
+      let j = nextLt + 4;
+      let quote: string | undefined;
+      while (j < limit) {
+        const ch = text[j];
+        if (quote) {
+          if (ch === quote) quote = undefined;
+        } else if (ch === '"' || ch === "'") {
+          quote = ch;
+        } else if (ch === ">") {
+          break;
+        }
+        j++;
+      }
+      if (j >= limit) return -1;
+      let k = j - 1;
+      while (k > nextLt && /\s/.test(text[k])) k--;
+      const selfClosing = text[k] === "/";
+      if (selfClosing) {
+        if (depth === 0) return j + 1;
+      } else {
+        depth++;
+      }
+      i = j + 1;
+      continue;
+    }
+    i = nextLt + 1;
+  }
+  return -1;
+}
+
 function parseV1Payload(payload: string): LessonVisual | undefined {
   if (payload.length > MAX_V1_VISUAL_SIZE) return undefined;
   try {
@@ -75,6 +135,31 @@ function parseV1Payload(payload: string): LessonVisual | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** Expand fully connected adjacent layers once, before persistence and editing. */
+function expandLayers(data: Record<string, unknown>): SceneGraphSpec | undefined {
+  const { layers, direction = "LR" } = data;
+  if (!Array.isArray(layers) || layers.length < 2 || layers.length > 8 ||
+      (direction !== "LR" && direction !== "TB") ||
+      Object.keys(data).some(key => !["kind","title","description","layers","direction"].includes(key))) return;
+  const objects: SceneGraphSpec["objects"] = [];
+  const connections: NonNullable<SceneGraphSpec["connections"]> = [];
+  let previous: string[] = [];
+  for (const [layer, labels] of layers.entries()) {
+    if (!Array.isArray(labels) || !labels.length || labels.length > 12 ||
+        objects.length + labels.length > 48 || connections.length + previous.length * labels.length > 128) return;
+    const current: string[] = [];
+    for (const [index, label] of labels.entries()) {
+      if (typeof label !== "string" || !label.trim() || label.length > 80) return;
+      const id = "layer" + layer + "_" + index;
+      objects.push({ id, layer, label, type: label.length <= 3 ? "circle" : "roundedRect" });
+      current.push(id);
+      for (const from of previous) connections.push({ from, to: id, arrowEnd: true, curve: "straight" });
+    }
+    previous = current;
+  }
+  return { objects, connections, direction, title: typeof data.title === "string" ? data.title : undefined };
 }
 
 function parseDiagramEnvelope(raw: string): {
@@ -124,6 +209,12 @@ function parseDiagramEnvelope(raw: string): {
       title,
       description,
     };
+  }
+
+  if (obj.kind === "layers") {
+    const scene = expandLayers(obj);
+    return scene ? { payload: { kind: "scene", scene }, title, description }
+      : { error: "Expected 2–8 dense layers with up to 12 labels each, 48 nodes and 128 links." };
   }
 
   if (obj.kind === "scene") {
@@ -209,10 +300,12 @@ function parseSvgFencePayload(raw: string): {
   if (byteLength(trimmed) > MAX_SVG_PAYLOAD_BYTES) {
     return { error: "SVG payload exceeds 256 KB limit." };
   }
-  if (!/<svg\b/i.test(trimmed)) {
+  const svgMatch = /<svg\b[\s\S]*<\/svg>/i.exec(trimmed);
+  const svg = svgMatch ? svgMatch[0] : /<svg\b/i.test(trimmed) ? trimmed : "";
+  if (!svg) {
     return { error: "plethora-svg block must contain an <svg> element." };
   }
-  return { payload: { kind: "svg", svg: trimmed } };
+  return { payload: { kind: "svg", svg } };
 }
 
 /**
@@ -303,13 +396,15 @@ export function alignSingleInclineV2(parts: InlineVisualPartV2[]): InlineVisualP
  * 100% backward-compatible with `plethora-visual` v1 blocks, and adds support for:
  * - ```plethora-diagram\n{...}\n```
  * - ```plethora-svg\n<svg ...>...</svg>\n```
+ * - a `show-me` modifier on a legacy `plethora-svg` fence (ignored; renders inline)
+ * - a `plethora-3d` fence selecting a vetted interactive scene
  * - <plethora-diagram>...</plethora-diagram>
  * - bare `plethora-diagram` / `plethora-visual` followed by a balanced JSON object
  *
  * Ordinary ```svg``` or ```json``` code examples are never converted into diagrams.
  */
 export function splitInlineVisualsV2(text: string): InlineVisualPartV2[] {
-  if (!/plethora-(?:visual|diagram|svg)/i.test(text)) {
+  if (!/plethora-(?:visual|diagram|svg|3d)/i.test(text)) {
     return [{ type: "text", content: text }];
   }
 
@@ -322,6 +417,7 @@ export function splitInlineVisualsV2(text: string): InlineVisualPartV2[] {
 
   let start = 0;
   let seen = 0;
+  let hasSpatialDemo = false;
   let ordinary: { char: string; length: number } | undefined;
 
   const pushTextUpTo = (charOffset: number) => {
@@ -401,15 +497,20 @@ export function splitInlineVisualsV2(text: string): InlineVisualPartV2[] {
       while (from < lines.length && !lines[from].trim()) from++;
       const firstNonEmpty = lines[from] ?? "";
       const allowTaggedInside = !info || info.toLowerCase() === "json";
+      const allowSvgTaggedInside = !info || /^(?:xml|svg)$/i.test(info);
 
       const isV1 = V1_TAG_RE.test(info) || (allowTaggedInside && V1_TAG_RE.test(firstNonEmpty));
       const isV2Diagram =
         V2_DIAGRAM_TAG_RE.test(info) || (allowTaggedInside && V2_DIAGRAM_TAG_RE.test(firstNonEmpty));
-      const isV2Svg = V2_SVG_TAG_RE.test(info);
+      const svgTag =
+        V2_SVG_TAG_RE.test(info) || (allowSvgTaggedInside && V2_SVG_TAG_RE.test(firstNonEmpty));
+      const isSpatial = SPATIAL_TAG_RE.test(info);
 
-      if (isV1 || isV2Diagram || isV2Svg) {
+      if (isV1 || isV2Diagram || svgTag || isSpatial) {
         const taggedInside =
-          (isV1 && !V1_TAG_RE.test(info)) || (isV2Diagram && !V2_DIAGRAM_TAG_RE.test(info));
+          (isV1 && !V1_TAG_RE.test(info)) ||
+          (isV2Diagram && !V2_DIAGRAM_TAG_RE.test(info)) ||
+          (svgTag && !V2_SVG_TAG_RE.test(info));
         const body = taggedInside ? from + 1 : i + 1;
 
         let close = body;
@@ -438,7 +539,22 @@ export function splitInlineVisualsV2(text: string): InlineVisualPartV2[] {
             !isPartial && count <= MAX_V1_VISUAL_SIZE ? rawBody : undefined,
             isPartial
           );
-        } else if (isV2Svg) {
+        } else if (isSpatial) {
+          // Invalid or partial 3D content never shows a misleading action or raw JSON.
+          pushTextUpTo(offsets[i]);
+          start = endOffset;
+          const demoId = parseInlineSpatialDemo(rawBody);
+          // Shape/size prefilter only; the disclosure offers a button after the
+          // bounded scene compiler accepts the payload.
+          const rawScene = rawBody?.trim();
+          const candidate = rawScene && rawScene.length <= 32768 && (/^\{\s*"scene"\s*:/.test(rawScene)||parameterEnvelope(rawScene));
+          if ((demoId || candidate) && !hasSpatialDemo && seen < MAX_VISUALS_PER_RESPONSE) {
+            hasSpatialDemo = true;
+            seen++;
+            if (demoId) parts.push({ type: "spatial-demo", demoId });
+            else if (rawScene) parts.push({ type: "spatial-demo", rawScene });
+          }
+        } else if (svgTag) {
           addV2(offsets[i], endOffset, "plethora-svg", rawBody, isPartial);
         } else {
           addV2(offsets[i], endOffset, "plethora-diagram", rawBody, isPartial);
@@ -469,9 +585,47 @@ export function splitInlineVisualsV2(text: string): InlineVisualPartV2[] {
       continue;
     }
 
-    // Bare marker fallback: `plethora-visual` or `plethora-diagram` followed by JSON object
+    // Tagged fallback: <plethora-svg>...</plethora-svg>
+    const svgTagOpenMatch = TAGGED_SVG_OPEN_RE.exec(line);
+    if (svgTagOpenMatch) {
+      const openOffset = offsets[i] + svgTagOpenMatch.index;
+      const contentStart = openOffset + svgTagOpenMatch[0].length;
+      const rest = text.slice(contentStart);
+      const tagCloseMatch = TAGGED_SVG_CLOSE_RE.exec(rest);
+      if (!tagCloseMatch) {
+        addV2(openOffset, text.length, "plethora-svg", undefined, true);
+        break;
+      }
+      const rawBody = rest.slice(0, tagCloseMatch.index).trim();
+      const closeEndOffset = contentStart + tagCloseMatch.index + tagCloseMatch[0].length;
+      addV2(openOffset, closeEndOffset, "plethora-svg", rawBody, false);
+      while (i + 1 < lines.length && offsets[i + 1] < closeEndOffset) i++;
+      continue;
+    }
+
+    // Bare marker fallback: `plethora-visual` or `plethora-diagram` followed by JSON object,
+    // or `plethora-svg` followed by an `<svg>...</svg>` element.
     const isBareV1 = V1_TAG_RE.test(line);
     const isBareV2 = V2_DIAGRAM_TAG_RE.test(line);
+    const isBareSvg = V2_SVG_TAG_RE.test(line);
+    if (isBareSvg) {
+      let body = i + 1;
+      while (body < lines.length && !lines[body].trim()) body++;
+      const startMatch = /^(\s*)<svg(?=[\s/>])/i.exec(lines[body] ?? "");
+      if (!startMatch) continue;
+      const first = offsets[body] + startMatch[1].length;
+      const length = balancedSvgLength(text.slice(first, first + MAX_SVG_PAYLOAD_BYTES), MAX_SVG_PAYLOAD_BYTES);
+      if (length < 0) {
+        addV2(offsets[i], text.length, "plethora-svg", undefined, true);
+        break;
+      }
+      const end = first + length;
+      const rawSvg = text.slice(first, end);
+      addV2(offsets[i], end, "plethora-svg", rawSvg, false);
+      i = body;
+      while (i + 1 < lines.length && offsets[i + 1] < end) i++;
+      continue;
+    }
     if (isBareV1 || isBareV2) {
       let body = i + 1;
       while (body < lines.length && !lines[body].trim()) body++;
@@ -501,17 +655,49 @@ export function splitInlineVisualsV2(text: string): InlineVisualPartV2[] {
 }
 
 export interface UniversalVisualInstructionOptions {
+  question?:string;
+  /** Highlighted selection or surrounding source excerpt used to infer the best visual medium and hints when the question itself is brief (e.g. "visualize this"). */
+  sourceContext?: string;
   includeFullSchema?: boolean;
   activeArtifacts?: Array<{ id: string; title: string; kind: string }>;
 }
 
+const GENERIC_VISUAL_REQUEST_RE = /\b(visuali[sz]e|draw|diagram|sketch|illustrate|chart|3[- ]?d(?:\s+viz|\s+visual(?:i[sz]ation)?|\s+model|\s+scene)?|svg|highlighted|selected|selection|excerpt|passage|this)\b/i;
+
 export function buildUniversalVisualInstruction(
   options?: UniversalVisualInstructionOptions
 ): string {
+  const question = options?.question ?? "";
+  if(mediumFor(question)==="table")return "Use a Markdown table. No visual blocks.";
+  if (textOnly(question)) return "Use prose only. No visual blocks.";
+  const contextSnippet = options?.sourceContext?.trim().slice(0, 1600) ?? "";
+  const inferText =
+    contextSnippet && GENERIC_VISUAL_REQUEST_RE.test(question)
+      ? `${question}\n${contextSnippet}`
+      : question;
+  const graph = /\b(flowcharts?|architecture|pipelines?|networks?|state machine|trees?|workflow|process diagram|dependencies|decision diagram|feedback loop|directed graph)\b/i.test(inferText);
+  const plot = /\b(plot|graph of|piecewise|function graph|interference)\b/i.test(inferText);
+  const routing: Record<string,string> = {
+    svg: "Use only plethora-svg for diagrams.",
+    flat: "Use a flat representation. Do not output 3D.",
+    graph: "Use a calibrated flat graph.",
+    "3d": "Use plethora-3d for the requested model. If unavailable, explain the limitation.",
+  };
   const sections: string[] = [
+    routing[mediumFor(question)] ?? "",
     "Include a relevant inline visual in the first answer when it makes a spatial, quantitative, structural, or procedural concept clearer. Do not wait for an explicit request to draw. Respect requests for text only or for no spoilers, and omit a visual that would be guesswork or unsupported by the active sources.",
     "Use at most 4 visuals per response. Choose the simplest format that accurately conveys the concept:",
-    "1) Direct SVG in a fenced block tagged `plethora-svg` (`<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 400\">...</svg>`, max 256 KB, no <script> or external URLs).",
+    "1) Direct SVG in a triple-backtick fenced block:\n```plethora-svg\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 400\">...</svg>\n```\nMax 256 KB, no <script> or external URLs. Never emit raw unfenced <svg> or a bare `plethora-svg` label without triple backticks, and omit blank lines between SVG elements. Leave >=32px outer padding, keep labels concise and non-overlapping (≤6 primary callouts outside shapes), and draw separate directional arrows for opposing flows.",
+    "Render SVG inline immediately after the paragraph it illustrates. Use plain `plethora-svg` for every SVG.",
+    graph && !/\b(?:raw svg|3d)\b/i.test(question)
+      ? 'Prefer automatic SVG layout in `plethora-diagram`. Use {"kind":"scene","title":"...","direction":"TB","objects":[{"id":"a","type":"diamond","label":"Ready?"},{"id":"b","type":"roundedRect","label":"Proceed"}],"connections":[{"from":"a","to":"b","label":"Yes","arrowEnd":true}]}. Use unique IDs, omit positions and sizes. Self-loops and feedback edges are supported.'
+      : spatialInstruction(inferText),
+    graph && /fully connected|dense layer|neural network/i.test(question) && !/\b(?:raw svg|3d)\b/i.test(question)
+      ? 'For all-to-all links between consecutive layers use `plethora-diagram` {"kind":"layers","title":"...","layers":[["X1","X2"],["H1","H2"],["Y"]]}. Use the requested labels and counts. Max 8 layers, 12 nodes per layer, 48 nodes and 128 links overall.'
+      : "",
+    plot && !graph && !/\b(?:3d|svg)\b/i.test(question)
+      ? 'For scalar trends use `plethora-diagram` with {"kind":"interactive","interactive":{"kind":"function-plot","title":"...","parameters":[{"name":"a","label":"Gain","min":0,"max":2,"step":0.1,"defaultValue":1}],"domain":[-3,3],"range":[-2,2],"series":[{"id":"f","label":"f","expression":"a*sin(x)"}]}}. Piecewise iflt(x,cut,left,right).'
+      : "",
     "Use strongly contrasting labels and strokes. Transparent SVGs are shown on white; if you draw light marks, put an explicit solid dark background behind them.",
     "2) Structured diagram JSON in a fenced block tagged `plethora-diagram`: `{ \"kind\": \"scene\" | \"interactive\" | \"specialized\", ... }` or `{ \"op\": \"patch\", \"targetId\": \"...\", ... }` to update an existing diagram.",
     `3) Legacy compact visual in a fenced block tagged \`plethora-visual\`: ${LESSON_VISUAL_PROMPT.replace('Optional field "visual": ', "Each block must contain ")}`,
@@ -537,5 +723,5 @@ export function buildUniversalVisualInstruction(
     );
   }
 
-  return sections.join("\n\n");
+  return sections.filter(Boolean).join("\n\n");
 }

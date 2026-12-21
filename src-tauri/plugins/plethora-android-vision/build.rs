@@ -1,7 +1,4 @@
-const COMMANDS: &[&str] = &[
-    "scan_status",
-    "scan_document",
-];
+const COMMANDS: &[&str] = &["scan_status", "scan_document"];
 
 fn main() {
     tauri_plugin::Builder::new(COMMANDS)

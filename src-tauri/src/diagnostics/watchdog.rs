@@ -1,6 +1,8 @@
 //! Independent OS-thread responsiveness watchdog for frontend heartbeats and backend Tokio executor.
 
-use crate::diagnostics::incidents::{IncidentKind, IncidentRecord, IncidentStore, PRE_INCIDENT_WINDOW_MS};
+use crate::diagnostics::incidents::{
+    IncidentKind, IncidentRecord, IncidentStore, PRE_INCIDENT_WINDOW_MS,
+};
 use crate::diagnostics::schema::{DiagnosticEvent, DiagnosticLevel, DiagnosticSubsystem};
 use crate::diagnostics::sessions::SessionTracker;
 use crate::diagnostics::writer::DiagnosticWriter;
@@ -172,7 +174,11 @@ impl WatchdogState {
                 .map(|g| g.clone())
                 .unwrap_or_else(|_| "unknown".to_string()),
             media_type: self.media_type.try_lock().ok().and_then(|g| g.clone()),
-            ongoing_incident_id: self.ongoing_incident_id.try_lock().ok().and_then(|g| g.clone()),
+            ongoing_incident_id: self
+                .ongoing_incident_id
+                .try_lock()
+                .ok()
+                .and_then(|g| g.clone()),
         }
     }
 

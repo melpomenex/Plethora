@@ -1,3 +1,9 @@
+import { beforeEach as beforeProviderTest } from "vitest";
+import { setCloudAiDisclosurePresenter } from "../privacy/cloudAiDisclosure";
+
+// Exercise the mocked provider after an explicit consent decision.
+beforeProviderTest(() => setCloudAiDisclosurePresenter(async () => true));
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { browserInvoke } from "../browser-backend";
 import fixtures from "../../api/llm/__tests__/fixtures/completions.json";

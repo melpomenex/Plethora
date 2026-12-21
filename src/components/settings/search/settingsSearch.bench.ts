@@ -23,7 +23,6 @@ import {
 } from "./settingsSearch";
 
 const availability: SettingsSearchAvailabilitySnapshot = {
-  cloudAvailable: false,
   platform: "desktop",
   appUpdaterAvailable: true,
   browserExtensionAvailable: true,

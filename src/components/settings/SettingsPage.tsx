@@ -47,11 +47,9 @@ import { isTauri } from "../../lib/tauri";
 import { resolveCurrentAppPlatform } from "../../lib/platformCapabilities";
 import { usePlatformCapability } from "../../hooks/usePlatformCapability";
 import { checkForUpdates, setSkippedVersion, type UpdateInfo } from "../../utils/updateChecker";
-import { useAccountStore, useSettingsStore, useTabsStore } from "../../stores";
-import { PLETHORA_API_URL, isPlethoraCloudAvailable } from "../../config/product";
+import { useSettingsStore, useTabsStore } from "../../stores";
 import type { DefaultStartupView } from "../../stores/settingsStore";
 import { UpdateAvailableDialog } from "./UpdateAvailableDialog";
-import { DeleteAccountFlow } from "./DeleteAccountFlow";
 import { HapticsSettingsControl } from "./HapticsSettingsControl";
 import { InterfaceZoomControl } from "./InterfaceZoomControl";
 import { loadGoogleFont } from "../../utils/fonts";
@@ -164,9 +162,6 @@ const EmbeddingSettings = lazySection("EmbeddingSettings", () =>
 const AiIndexPanel = lazySection("AiIndexPanel", () =>
   import("./AiIndexPanel").then((m) => ({ default: m.AiIndexPanel }))
 );
-const UserProfilePanel = lazySection("UserProfilePanel", () =>
-  import("./UserProfilePanel").then((m) => ({ default: m.UserProfilePanel }))
-);
 const LanguageLearningSettings = lazySection("LanguageLearningSettings", () =>
   import("./LanguageLearningSettings").then((m) => ({ default: m.LanguageLearningSettings }))
 );
@@ -205,7 +200,6 @@ const SETTINGS_SECTION_LOADERS: Array<() => Promise<unknown>> = [
   () => import("./TTSSettings"),
   () => import("./EmbeddingSettings"),
   () => import("./AiIndexPanel"),
-  () => import("./UserProfilePanel"),
   () => import("./LanguageLearningSettings"),
   () => import("./DiagnosticsSettingsPanel"),
 ];
@@ -325,7 +319,6 @@ interface SettingsTabConfig {
 }
 
 const SETTINGS_TAB_ICONS: Record<SettingsTab, React.ElementType> = {
-  [SettingsTab.Account]: User,
   [SettingsTab.General]: Sliders,
   [SettingsTab.LanguageLearning]: GraduationCap,
   [SettingsTab.Appearance]: Palette,
@@ -350,7 +343,6 @@ const SETTINGS_TAB_ICONS: Record<SettingsTab, React.ElementType> = {
 };
 
 const SETTINGS_TAB_DESCRIPTIONS: Record<SettingsTab, string> = {
-  [SettingsTab.Account]: "Account profile, subscription, Pro capabilities, and connected devices",
   [SettingsTab.General]: "Basic application settings, language, and data management",
   [SettingsTab.LanguageLearning]: "Target-language profiles and explicit reader associations",
   [SettingsTab.Appearance]: "Customize the look and feel of the app",
@@ -387,10 +379,7 @@ export const ALL_SETTINGS_TABS: SettingsTabConfig[] = SETTINGS_SECTION_METADATA.
 
 /** Returns the list of settings tabs visible to the user given current product availability. */
 export function getVisibleSettingsTabs(): SettingsTabConfig[] {
-  if (isPlethoraCloudAvailable()) {
-    return ALL_SETTINGS_TABS;
-  }
-  return ALL_SETTINGS_TABS.filter((tab) => tab.id !== SettingsTab.Account);
+  return ALL_SETTINGS_TABS;
 }
 
 export const SETTINGS_TABS: SettingsTabConfig[] = getVisibleSettingsTabs();
@@ -498,11 +487,7 @@ export function SettingsPage() {
   useEffect(() => {
     const initial = localStorage.getItem(initialTabKey) as SettingsTab | null;
     if (initial && Object.values(SettingsTab).includes(initial)) {
-      if (initial === SettingsTab.Account && !isPlethoraCloudAvailable()) {
-        setActiveTab(SettingsTab.General);
-      } else {
-        setActiveTab(initial);
-      }
+      setActiveTab(initial);
       localStorage.removeItem(initialTabKey);
       if (isMobile) {
         setShowMobileMenu(false);
@@ -536,11 +521,9 @@ export function SettingsPage() {
     String(state.settings.tts?.provider ?? "system"),
   );
 
-  const existingAccount = useAccountStore((state) => state.isAuthenticated);
   const searchAvailability = useMemo(
     () =>
       createSettingsSearchAvailabilitySnapshot({
-        existingAccount,
         companionEnabled: searchCompanionEnabled,
         fsrsEnabled: searchFsrsEnabled,
         daqeEnabled: searchDaqeEnabled,
@@ -550,7 +533,6 @@ export function SettingsPage() {
     // unavailable controls disappear rather than becoming dead results.
     [
       localeRevision,
-      existingAccount,
       searchCompanionEnabled,
       searchFsrsEnabled,
       searchDaqeEnabled,
@@ -916,11 +898,6 @@ export function SettingsPage() {
             label={currentTabConfig ? t(currentTabConfig.label) : t("settings.title")}
           >
           <Suspense fallback={<SectionLoadingFallback />}>
-          {activeTab === SettingsTab.Account && isPlethoraCloudAvailable() && (
-            <SettingsSearchTarget id="account.profile" label={t("settings.account")}>
-              <UserProfilePanel />
-            </SettingsSearchTarget>
-          )}
           {activeTab === SettingsTab.General && (
             <GeneralSettings onChange={() => setHasChanges(true)} />
           )}
@@ -2053,37 +2030,6 @@ function ImportExportSettings({ onChange }: { onChange: () => void }) {
 }
 
 function PrivacySettings({ onChange: _onChange }: { onChange: () => void }) {
-  const { isAuthenticated } = useAccountStore();
-  const toast = useToast();
-  const [showDeleteFlow, setShowDeleteFlow] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
-
-  const handleExportData = async () => {
-    setIsExporting(true);
-    try {
-      const token = useAccountStore.getState().tokens?.accessToken;
-      const res = await fetch(`${PLETHORA_API_URL}/v1/auth/export`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) {
-        throw new Error('Export request failed');
-      }
-      const data = await res.json();
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `plethora-cloud-export-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      toast.success('Cloud data exported successfully');
-    } catch {
-      toast.info('Export unavailable — sign in and connect to Plethora cloud to export your account data');
-    } finally {
-      setIsExporting(false);
-    }
-  };
-
   return (
     <div className="space-y-6 max-w-2xl">
       {/* Privacy Center — renders the full disclosure registry (Change C §4.1) */}
@@ -2100,58 +2046,15 @@ function PrivacySettings({ onChange: _onChange }: { onChange: () => void }) {
             <Shield className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
           </div>
           <div>
-            <h3 className="text-lg font-semibold text-foreground">Zero-Knowledge Privacy Guarantee</h3>
-            <p className="text-sm text-muted-foreground">Local-first, client-side encrypted architecture</p>
+            <h3 className="text-lg font-semibold text-foreground">Library privacy</h3>
+            <p className="text-sm text-muted-foreground">Local storage</p>
           </div>
         </div>
         <p className="text-sm text-muted-foreground leading-relaxed">
-          Plethora is built around client-side privacy. Your reading habits, annotations, flashcards, and notes are never sold or trained on. Cloud sync is end-to-end encrypted with AES-256-GCM before leaving your device.
+          Your library stays on this device. Review the disclosures above before connecting external services.
         </p>
       </div>
 
-      {/* Retain export and deletion for existing accounts even when registration is closed. */}
-      {(isAuthenticated || isPlethoraCloudAvailable()) && (
-        <div className="p-6 bg-card border rounded-lg space-y-3">
-          <SettingsSearchTarget id="privacy.exportCloudData" label="Machine-Readable Data Export">
-            <h3 className="text-base font-semibold text-foreground">Machine-Readable Data Export</h3>
-          </SettingsSearchTarget>
-          <p className="text-sm text-muted-foreground">
-            Download a full, unencrypted JSON archive of your cloud account data, devices, and metadata.
-          </p>
-          <button
-            onClick={handleExportData}
-            disabled={isExporting}
-            className="px-4 py-2 bg-primary/10 text-primary hover:bg-primary/20 rounded-lg text-sm font-medium transition-colors"
-          >
-            {isExporting ? 'Exporting…' : 'Export Cloud Data (JSON)'}
-          </button>
-        </div>
-      )}
-
-      {/* In-App Account Deletion (hidden when Plethora Cloud is unavailable) */}
-      {(isAuthenticated || isPlethoraCloudAvailable()) && (
-        <div className="p-6 bg-destructive/5 border border-destructive/20 rounded-lg space-y-3">
-          <SettingsSearchTarget id="privacy.deleteAccount" label="Delete Account & Wipe Cloud Storage">
-            <h3 className="text-base font-semibold text-destructive">Delete Account & Wipe Cloud Storage</h3>
-          </SettingsSearchTarget>
-          <p className="text-sm text-muted-foreground">
-            Permanently delete your user account and all cloud data (sessions, devices, tokens,
-            synced data). Your local on-device library is retained; an Apple subscription is not
-            cancelled by deleting your account. This action cannot be undone.
-          </p>
-          <button
-            onClick={() => setShowDeleteFlow(true)}
-            disabled={!isAuthenticated}
-            className="px-4 py-2 bg-destructive text-destructive-foreground hover:bg-destructive/90 disabled:opacity-50 rounded-lg text-sm font-medium transition-colors"
-          >
-            Delete Account & Erase Cloud Data
-          </button>
-        </div>
-      )}
-
-      {(isAuthenticated || isPlethoraCloudAvailable()) && showDeleteFlow && (
-        <DeleteAccountFlow open onClose={() => setShowDeleteFlow(false)} />
-      )}
     </div>
   );
 }

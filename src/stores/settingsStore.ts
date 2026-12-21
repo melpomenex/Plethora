@@ -1,3 +1,4 @@
+import { withoutRetiredDiagramPreset } from "../lib/visuals/three/preferences";
 import { cleanYouTubeSettings, cleanTranscriptStorage } from "../lib/transcript/retiredSettings";
 import type { SessionTimingPolicy } from "../types/learningActivity";
 import type { SessionFocusProfile } from "../lib/daqe/orchestrator";
@@ -453,6 +454,7 @@ export interface AIControlsSettings {
  * AI Settings
  */
 interface AISettings {
+  spatial?: Partial<import("../lib/visuals/three/preferences").SpatialPreferences>;
   antigravityAutomaticDiagramsEnabled?: boolean;
   strictLocalOnly?: boolean;
   enabled: boolean;
@@ -595,9 +597,6 @@ interface AudioTranscriptionSettings {
   confidenceScores: boolean;
   confidenceThreshold: number;
   groq: GroqTranscriptionSettings;
-  /** Premium transcription quota tracking (minutes). */
-  premiumMinutesUsed?: number;
-  premiumMonthlyAllowance?: number;
   /** BYOK Deepgram credentials for realtime/file transcription. */
   deepgram?: {
     apiKey?: string;
@@ -1537,8 +1536,6 @@ export const defaultSettings: Settings = {
     // Local compute policy for accelerated engines: pick the best available
     // accelerator automatically and fall back to CPU on failure.
     computeMode: "auto",
-    premiumMinutesUsed: 0,
-    premiumMonthlyAllowance: 120,
     deepgram: {
       apiKey: "",
     },
@@ -1830,7 +1827,7 @@ export const useSettingsStore = create<SettingsState>()(
     }),
     {
       name: "plethora-settings",
-      version: 15,
+      version: 16,
       // Dual-read window (rebrand task 3.3): if the pre-migration key is
       // still present (migration could not run or was interrupted), read
       // through to it so settings survive.
@@ -1846,6 +1843,9 @@ export const useSettingsStore = create<SettingsState>()(
       migrate: (persisted: unknown, version: number) => {
         const p = (persisted ?? {}) as Partial<Settings> & { settings?: Partial<Settings> };
         const root = p.settings ?? p;
+        if (version < 16 && root.ai?.spatial) {
+          root.ai.spatial = withoutRetiredDiagramPreset(root.ai.spatial);
+        }
         // v2 -> v3: the floating Document Assistant mic orb used to default to ON.
         // It eats screen space and most users never used it, so it now defaults to
         // OFF and is opt-in via Settings → AI. Reset any previously persisted value
@@ -2157,25 +2157,7 @@ export const useSettingsStore = create<SettingsState>()(
             sessionGoal: coerceSessionGoal(persisted.daqe?.sessionGoal),
             recentGoals: coerceRecentGoals(persisted.daqe?.recentGoals),
           },
-          tts: (() => {
-            const sanitized = sanitizeTTSSettings(persisted.tts);
-            // Field diagnostic (rides the Android consoleLogcatBridge): TTS
-            // provider settings were reported resetting across restarts. This
-            // one line distinguishes "storage lost the value" from
-            // "hydration dropped it" — compare against what the settings UI
-            // showed before the restart.
-            const persistedOpenrouter = (persisted.tts as { providers?: Record<string, { modelId?: string; voiceId?: string }> } | undefined)
-              ?.providers?.openrouter;
-            console.info(
-              "[settings] tts hydration:",
-              `provider=${sanitized.provider}`,
-              `openrouter.persisted=${JSON.stringify(persistedOpenrouter ?? null)}`,
-              `openrouter.hydrated=${JSON.stringify(
-                { modelId: sanitized.providers.openrouter?.modelId, voiceId: sanitized.providers.openrouter?.voiceId }
-              )}`
-            );
-            return sanitized;
-          })(),
+          tts: sanitizeTTSSettings(persisted.tts),
           scrollQueue: mergeScrollQueueSettings(persisted.scrollQueue),
           rssQueue: { ...defaultSettings.rssQueue, ...persisted.rssQueue },
           podcastQueue: { ...defaultSettings.podcastQueue, ...persisted.podcastQueue },

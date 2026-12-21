@@ -143,6 +143,8 @@ export interface ReviewResult {
 
 // Schedule View types
 export interface ScheduleDayItem {
+  /** Use Change date in the reader instead of legacy Schedule mutations. */
+  readingContinuation?: boolean;
   id: string;
   documentId: string;
   documentTitle: string;

@@ -1,9 +1,9 @@
 {
   "version": "1.0.0",
-  "corpusHash": "sha256:9384f88310e83166e269415e4740e4950f77fff1a0f7645b2b1e43f3ef31c02f",
-  "generatedAt": "2026-11-26T10:11:47.370Z",
-  "totalDocs": 77,
-  "totalChunks": 232,
+  "corpusHash": "sha256:35736f4db797e87363cceaa5655715dd7082982c5b589dd090ea828b2b303abf",
+  "generatedAt": "2026-12-21T12:12:20.512Z",
+  "totalDocs": 76,
+  "totalChunks": 229,
   "aliasMap": {
     "incremental reading philosophy & workflow": "concepts.incremental_reading",
     "incremental reading": "concepts.incremental_reading",
@@ -343,11 +343,6 @@
     "paid consent gate": "security.privacy_toggle",
     "privacy toggle": "security.privacy_toggle",
     "credit protection": "security.privacy_toggle",
-    "end-to-end encrypted cloud sync": "sync.yjs_cloud",
-    "cloud sync": "sync.yjs_cloud",
-    "delta sync": "sync.yjs_cloud",
-    "end to end encryption": "sync.yjs_cloud",
-    "cross device sync": "sync.yjs_cloud",
     "100+ themes & custom fonts": "settings.themes",
     "themes": "settings.themes",
     "dark mode": "settings.themes",
@@ -2549,8 +2544,7 @@
       ],
       "related": [
         "reader.pdf.page_mode",
-        "reader.epub.cfi",
-        "sync.yjs_cloud"
+        "reader.epub.cfi"
       ],
       "filePath": "docs/product/features/reading/position-restore.md",
       "sections": {
@@ -3463,8 +3457,7 @@
       ],
       "related": [
         "ai.task_router",
-        "tts.playback",
-        "sync.yjs_cloud"
+        "tts.playback"
       ],
       "filePath": "docs/product/features/settings/billing-safety.md",
       "sections": {
@@ -3475,52 +3468,6 @@
         "Rationale": "Builds radical trust with users. Plethora functions 100% offline and free by default, using paid cloud services only when explicitly requested.",
         "Settings & Defaults": "| Key | Default | Description |\n| :--- | :--- | :--- |\n| `ai.billingConsent.paidTtsEnabled` | `false` | Allow billable cloud TTS voice generation |\n| `ai.billingConsent.paidEmbeddingsEnabled` | `false` | Allow billable cloud embedding API calls |",
         "Platform Behavior": "- **All Platforms**: Zero unexpected network traffic."
-      }
-    },
-    {
-      "id": "sync.yjs_cloud",
-      "title": "End-to-End Encrypted Cloud Sync",
-      "domain": "settings",
-      "status": "implemented",
-      "platforms": [
-        "desktop-macos",
-        "desktop-windows",
-        "desktop-linux",
-        "mobile-android",
-        "mobile-ios"
-      ],
-      "summary": "Plethora Pro delta sync with client-side AES-GCM encryption over authenticated HTTPS push/pull.",
-      "how_to": "Open Settings → Sync. Sign in with Plethora Pro, generate a recovery key, and tap Sync Now.",
-      "why": "Knowledge must be accessible everywhere without trusting third-party cloud providers with unencrypted reading materials and personal notes.",
-      "aliases": [
-        "cloud sync",
-        "delta sync",
-        "end to end encryption",
-        "cross device sync"
-      ],
-      "settings": [
-        "sync.enabled"
-      ],
-      "actions": [
-        {
-          "id": "settings.sync.cloud",
-          "label": "Open Sync Settings",
-          "shortcut": "Alt+,"
-        }
-      ],
-      "related": [
-        "settings.themes",
-        "security.privacy_toggle",
-        "reader.position.restore"
-      ],
-      "filePath": "docs/product/features/settings/encrypted-sync.md",
-      "sections": {
-        "intro": "# End-to-End Encrypted Cloud Sync",
-        "Purpose": "Synchronizes documents, extracts, flashcards, reading positions, and review histories across devices using an encrypted outbox journal and server-side delta storage.",
-        "User-Facing Behavior": "- Sync status in Settings shows pending changes, last sync time, storage usage, and errors.\n- Background sync runs after local edits (debounced), on app resume, when connectivity returns, and on a periodic interval.\n- Offline-first: study offline; changes merge when you reconnect.",
-        "Exact Behavioral Rules": "1. Local mutations are journaled in SQLite before commit; sync pushes encrypted deltas in batches.\n2. All sync payloads are encrypted on-device with AES-GCM before upload; the server stores only ciphertext.\n3. Conflicts surface as sync issues with keep mine / keep theirs / keep both resolution.\n4. Plethora Pro entitlement is required; free accounts see an upgrade prompt.",
-        "Rationale": "Total data privacy and sovereignty with modern multi-device convenience — without real-time CRDT relays.",
-        "Platform Behavior": "- **All Platforms**: Encrypted delta sync over HTTPS to Plethora Cloud (`/v1/sync`, `/v1/blobs`)."
       }
     },
     {
@@ -10799,110 +10746,6 @@
         }
       ],
       "filePath": "docs/product/features/settings/billing-safety.md"
-    },
-    {
-      "id": "sync.yjs_cloud#summary",
-      "docId": "sync.yjs_cloud",
-      "title": "End-to-End Encrypted Cloud Sync",
-      "domain": "settings",
-      "section": "Summary & How-To",
-      "content": "Title: End-to-End Encrypted Cloud Sync\nDomain: settings\nSummary: Plethora Pro delta sync with client-side AES-GCM encryption over authenticated HTTPS push/pull.\nHow to use: Open Settings → Sync. Sign in with Plethora Pro, generate a recovery key, and tap Sync Now.\nRationale: Knowledge must be accessible everywhere without trusting third-party cloud providers with unencrypted reading materials and personal notes.\nAliases: cloud sync, delta sync, end to end encryption, cross device sync\nSettings: sync.enabled",
-      "aliases": [
-        "cloud sync",
-        "delta sync",
-        "end to end encryption",
-        "cross device sync"
-      ],
-      "tags": [
-        "settings",
-        "sync.enabled",
-        "cloud sync",
-        "delta sync",
-        "end to end encryption",
-        "cross device sync"
-      ],
-      "platforms": [
-        "desktop-macos",
-        "desktop-windows",
-        "desktop-linux",
-        "mobile-android",
-        "mobile-ios"
-      ],
-      "actions": [
-        {
-          "id": "settings.sync.cloud",
-          "label": "Open Sync Settings",
-          "shortcut": "Alt+,"
-        }
-      ],
-      "filePath": "docs/product/features/settings/encrypted-sync.md"
-    },
-    {
-      "id": "sync.yjs_cloud#rules",
-      "docId": "sync.yjs_cloud",
-      "title": "End-to-End Encrypted Cloud Sync › Behavioral Rules",
-      "domain": "settings",
-      "section": "Exact Behavioral Rules",
-      "content": "1. Local mutations are journaled in SQLite before commit; sync pushes encrypted deltas in batches.\n2. All sync payloads are encrypted on-device with AES-GCM before upload; the server stores only ciphertext.\n3. Conflicts surface as sync issues with keep mine / keep theirs / keep both resolution.\n4. Plethora Pro entitlement is required; free accounts see an upgrade prompt.",
-      "aliases": [
-        "cloud sync",
-        "delta sync",
-        "end to end encryption",
-        "cross device sync"
-      ],
-      "tags": [
-        "settings",
-        "rules"
-      ],
-      "platforms": [
-        "desktop-macos",
-        "desktop-windows",
-        "desktop-linux",
-        "mobile-android",
-        "mobile-ios"
-      ],
-      "actions": [
-        {
-          "id": "settings.sync.cloud",
-          "label": "Open Sync Settings",
-          "shortcut": "Alt+,"
-        }
-      ],
-      "filePath": "docs/product/features/settings/encrypted-sync.md"
-    },
-    {
-      "id": "sync.yjs_cloud#rationale",
-      "docId": "sync.yjs_cloud",
-      "title": "End-to-End Encrypted Cloud Sync › Purpose & Rationale",
-      "domain": "settings",
-      "section": "Rationale",
-      "content": "Total data privacy and sovereignty with modern multi-device convenience — without real-time CRDT relays.",
-      "aliases": [
-        "cloud sync",
-        "delta sync",
-        "end to end encryption",
-        "cross device sync"
-      ],
-      "tags": [
-        "settings",
-        "rationale",
-        "why"
-      ],
-      "platforms": [
-        "desktop-macos",
-        "desktop-windows",
-        "desktop-linux",
-        "mobile-android",
-        "mobile-ios"
-      ],
-      "actions": [
-        {
-          "id": "settings.sync.cloud",
-          "label": "Open Sync Settings",
-          "shortcut": "Alt+,"
-        }
-      ],
-      "filePath": "docs/product/features/settings/encrypted-sync.md"
     },
     {
       "id": "settings.themes#summary",

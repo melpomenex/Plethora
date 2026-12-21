@@ -182,3 +182,19 @@ describe("Model-Agnostic Visual Agent & Persistence", () => {
     expect(edited?.sanitizedSvg).toContain("#dc2626");
   });
 });
+
+it("orders overlapping edits and protects revisions from remounts", async () => {
+  const { buildVisualArtifactFromPayload } = await import("../agent/orchestrator");
+  const raw = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="40" cy="60" r="12" fill="red"/></svg>';
+  const first = buildVisualArtifactFromPayload({ kind: "svg", svg: raw });
+  await saveVisualArtifact(first);
+  await Promise.all(
+    ["blue", "green"].map((color) =>
+      appendArtifactRevision(first.id, { kind: "svg", svg: raw.replace("red", color) }, color)
+    )
+  );
+  await saveVisualArtifact(first);
+  const final = await getVisualArtifact(first.id);
+  expect(final?.revisions.slice(-2).map((r) => r.summary)).toEqual(["blue", "green"]);
+  expect(final?.sanitizedSvg).toContain("green");
+});

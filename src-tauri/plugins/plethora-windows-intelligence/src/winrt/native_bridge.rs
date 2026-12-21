@@ -68,11 +68,7 @@ mod ffi {
         let token_c = std::ffi::CString::new(token).ok()?;
         let attestation_c = std::ffi::CString::new(attestation).ok()?;
         let rc = unsafe {
-            plethora_phi_try_unlock_laf(
-                feature.as_ptr(),
-                token_c.as_ptr(),
-                attestation_c.as_ptr(),
-            )
+            plethora_phi_try_unlock_laf(feature.as_ptr(), token_c.as_ptr(), attestation_c.as_ptr())
         };
         if rc < 0 {
             None
@@ -82,7 +78,8 @@ mod ffi {
     }
 
     pub fn generate(prompt: &str, max_tokens: u32) -> Result<String, String> {
-        let prompt_c = std::ffi::CString::new(prompt).map_err(|_| "invalid_argument".to_string())?;
+        let prompt_c =
+            std::ffi::CString::new(prompt).map_err(|_| "invalid_argument".to_string())?;
         let mut out = vec![0u8; 64 * 1024];
         let mut err = vec![0u8; 512];
         let rc = unsafe {

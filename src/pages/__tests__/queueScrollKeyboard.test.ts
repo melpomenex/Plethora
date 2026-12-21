@@ -34,6 +34,14 @@ describe("resolveScrollRatingKey", () => {
     }
   });
 
+  it("leaves numeric keys unhandled when the document reader has fenced legacy grades", () => {
+    for (const key of ["1", "2", "3", "4"]) {
+      expect(resolveScrollRatingKey(key, {
+        itemType: "document", flashcardRevealed: false, isRating: false, ratingAllowed: false,
+      })).toBeNull();
+    }
+  });
+
   it("rates a flashcard only after its answer is revealed", () => {
     expect(
       resolveScrollRatingKey("3", { itemType: "flashcard", flashcardRevealed: false, isRating: false })

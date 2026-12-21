@@ -67,6 +67,61 @@ const DEFAULT_INSIDE_PADDING = 16;
 const LAYER_GAP = 80;
 const NODE_GAP = 40;
 
+// Keep server and browser layout identical without a synchronous DOM measurement.
+function emWidth(text: string): number {
+  let em = 0;
+  for (const c of text) {
+    if (/\p{Mark}/u.test(c)) continue;
+    if (/[ilI.,:;'!|\s]/.test(c)) em += 0.36;
+    else if (/[MWmw@%]/.test(c) || c.codePointAt(0)! >= 0x2e80) em += 1.04;
+    else if (/[A-Z]/.test(c)) em += 0.77;
+    else em += 0.64;
+  }
+  return em;
+}
+
+function wrapText(text: string | undefined, width: number, font: number) {
+  if (!text) return text;
+  const limit = width / Math.max(font, 1);
+  return text.split("\n").map((line) => {
+    if (emWidth(line) <= limit) return line;
+    const rows: string[] = [];
+    let row = "";
+    let used = 0;
+    for (const word of line.trim().split(/\s+/)) {
+      if (row && used + emWidth(" ") + emWidth(word) > limit) {
+        rows.push(row);
+        row = "";
+        used = 0;
+      }
+      for (const c of (row ? " " : "") + word) {
+        const advance = emWidth(c);
+        if (row && advance && used + advance > limit) {
+          rows.push(row);
+          row = "";
+          used = 0;
+        }
+        used += advance;
+        row += c;
+      }
+    }
+    return [...rows, row].join("\n");
+  }).join("\n");
+}
+
+function wrapNode(obj: SceneObject): SceneObject {
+  if (obj.height !== undefined || !["rectangle", "roundedRect", "diamond", "text"].includes(obj.type)) return obj;
+  const diamond = obj.type === "diamond";
+  const width = obj.width === undefined ? (diamond ? 135 : 198)
+    : Math.max(28, diamond ? obj.width / 2 - 8 : obj.width - 24);
+  const font = obj.style?.fontSize ?? 14;
+  return {
+    ...obj,
+    label: wrapText(obj.label, width, font),
+    sublabel: wrapText(obj.sublabel, width, Math.max(10, font - 2)),
+  };
+}
+
 export function estimateTextSize(
   label?: string,
   sublabel?: string,
@@ -75,11 +130,11 @@ export function estimateTextSize(
   const mainLines = label ? label.split("\n") : [];
   const subLines = sublabel ? sublabel.split("\n") : [];
 
-  const maxMainChars = mainLines.reduce((m, l) => Math.max(m, l.length), 0);
-  const maxSubChars = subLines.reduce((m, l) => Math.max(m, l.length), 0);
+  const mainEm = mainLines.reduce((m, l) => Math.max(m, emWidth(l)), 0);
+  const subEm = subLines.reduce((m, l) => Math.max(m, emWidth(l)), 0);
 
-  const mainW = maxMainChars * fontSize * 0.58;
-  const subW = maxSubChars * Math.max(10, fontSize - 2) * 0.55;
+  const mainW = mainEm * fontSize;
+  const subW = subEm * Math.max(10, fontSize - 2);
   const width = Math.max(mainW, subW, 24);
 
   const lineH = fontSize * 1.35;
@@ -245,8 +300,8 @@ export function computeIntrinsicSize(
 
   if (obj.type === "diamond") {
     return {
-      width: obj.width ?? Math.max(120, textSize.width + 48),
-      height: obj.height ?? Math.max(72, textSize.height + 36),
+      width: obj.width ?? Math.max(120, 2 * textSize.width + 16),
+      height: obj.height ?? Math.max(72, 2 * textSize.height + 16),
     };
   }
 
@@ -338,12 +393,21 @@ function assignDagLayers(
   }
 
   const visited = new Set<string>();
-  while (queue.length > 0) {
+  // A feedback edge must not collapse all its downstream branches into layer 0.
+  // Resume at the first reachable cycle member, breaking ties in declaration order.
+  while (visited.size < idSet.size) {
+    if (!queue.length) {
+      const entry = objects.find(o => !visited.has(o.id) && layers.has(o.id))
+        ?? objects.find(o => !visited.has(o.id))!;
+      queue.push(entry.id);
+      if (!layers.has(entry.id)) layers.set(entry.id, 0);
+    }
     const curr = queue.shift()!;
     visited.add(curr);
     const currLayer = layers.get(curr) ?? 0;
 
     for (const next of adj.get(curr) ?? []) {
+      if (visited.has(next)) continue;
       const nextObj = objects.find((o) => o.id === next);
       if (nextObj?.layer === undefined) {
         const candidate = currLayer + 1;
@@ -356,13 +420,6 @@ function assignDagLayers(
       if (deg <= 0 && !visited.has(next)) {
         queue.push(next);
       }
-    }
-  }
-
-  // Handle any remaining nodes in cycles
-  for (const o of objects) {
-    if (!layers.has(o.id)) {
-      layers.set(o.id, o.layer ?? 0);
     }
   }
 
@@ -752,7 +809,8 @@ function placeConnectorLabel(
   label: string,
   anchor: Point,
   tangent: Point,
-  obstacles: BoundingBox[]
+  obstacles: BoundingBox[],
+  outward?: Point
 ): { position: Point; bbox: BoundingBox } {
   const size = estimateTextSize(label, undefined, 12);
   const w = size.width + 10;
@@ -765,6 +823,11 @@ function placeConnectorLabel(
   const ty = tangent.y / len;
 
   const offsets: Array<[number, number]> = [
+    [outward ? outward.x * (w / 2 + 4) : 0,
+      outward ? outward.y * (h / 2 + 4) : 0],
+    [-nx * (h / 2 + 4), -ny * (h / 2 + 4)],
+    [nx * (h / 2 + 4), ny * (h / 2 + 4)],
+    [0, 0],
     [0, -14],
     [0, 16],
     [nx * 16, ny * 16],
@@ -774,6 +837,8 @@ function placeConnectorLabel(
     [tx * 24 + nx * 16, ty * 24 + ny * 16],
     [-tx * 24 + nx * 16, -ty * 24 + ny * 16],
     [nx * 42, ny * 42],
+    [0, -h / 2 - 32], [0, h / 2 + 32],
+    [w / 2 + 8, 0], [-w / 2 - 8, 0],
   ];
 
   for (const [ox, oy] of offsets) {
@@ -791,42 +856,124 @@ function placeConnectorLabel(
     }
   }
 
+  // Dense labels may exhaust the local candidates. Reserve the nearest
+  // clear outer row instead of writing over a previous label or node.
+  let top = anchor.y, bottom = anchor.y;
+  for (const box of obstacles) {
+    if (box.x > anchor.x + w / 2 + 2 || box.x + box.width < anchor.x - w / 2 - 2) continue;
+    top = Math.min(top, box.y - h / 2 - 4);
+    bottom = Math.max(bottom, box.y + box.height + h / 2 + 4);
+  }
   const fallbackX = anchor.x;
-  const fallbackY = anchor.y - 14;
+  const fallbackY = anchor.y - top < bottom - anchor.y ? top : bottom;
   return {
     position: { x: fallbackX, y: fallbackY },
     bbox: { x: fallbackX - w / 2, y: fallbackY - h / 2, width: w, height: h },
   };
 }
 
+// Clip the segment parameter interval against both padded slabs.
+function crosses(a: Point, b: Point, box: BoundingBox) {
+  let near = 0, far = 1;
+  for (const axis of ["x", "y"] as const) {
+    const delta = b[axis] - a[axis];
+    const lo = box[axis] - 5;
+    const hi = box[axis] + (axis === "x" ? box.width : box.height) + 5;
+    if (!delta) {
+      if (a[axis] < lo || a[axis] > hi) return false;
+      continue;
+    }
+    const t0 = (lo - a[axis]) / delta, t1 = (hi - a[axis]) / delta;
+    near = Math.max(near, Math.min(t0, t1));
+    far = Math.min(far, Math.max(t0, t1));
+  }
+  return near <= far;
+}
+
+// Try both outside lanes for a blocked connection, or all four sides for a
+// loop. Keep the search linear in the number of nodes even in dense graphs.
+function outsideRoute(
+  a: ResolvedSceneObject, b: ResolvedSceneObject, boxes: BoundingBox[], index: number, vertical: boolean
+): Point[] | undefined {
+  const loop = a === b;
+  const obstacles = boxes.filter(box => box !== a.bbox && box !== b.bbox);
+  const start = a.ports.center, end = b.ports.center;
+  const blocked = loop ? [] : obstacles.filter(box => crosses(start, end, box));
+  if (!loop && !blocked.length) return;
+  const horizontal = Math.abs(start.x - end.x) >= Math.abs(start.y - end.y);
+  let route: Point[] | undefined;
+  let best = Infinity;
+  for (const axis of ["x", "y"] as const) {
+    if (!loop && (axis === "x") === horizontal) continue;
+    const cross = axis === "x" ? "y" : "x";
+    const size = axis === "x" ? "width" : "height";
+    const spread = loop ? Math.min(19, a.bbox[axis === "x" ? "height" : "width"] / 4) : 0;
+    for (const sign of [1, -1]) {
+      let edge = -Infinity;
+      for (const box of [a.bbox, b.bbox, ...blocked]) {
+        edge = Math.max(edge, sign * box[axis] + (sign > 0 ? box[size] : 0));
+      }
+      const lane = sign * (edge + (loop ? 32 + 22 * index : 26));
+      const p = { ...start, [axis]: lane, [cross]: start[cross] - spread };
+      const q = { ...end, [axis]: lane, [cross]: end[cross] + spread };
+      const path = [intersectBoundary(a, p), p, q, intersectBoundary(b, q)];
+      const hits = obstacles.filter(box => crosses(path[0], p, box)
+        || crosses(p, q, box) || crosses(q, path[3], box)).length;
+      const cost = hits * 1e6 + (loop && (axis === "x") !== vertical ? 1e4 : 0) + Math.abs(lane - start[axis]) + Math.abs(lane - end[axis]);
+      if ((loop || !hits) && cost < best) {
+        best = cost;
+        route = path;
+      }
+    }
+  }
+  return route;
+}
+
 function resolveConnectors(
   connections: SceneConnection[],
   objectMap: Record<string, ResolvedSceneObject>,
-  allObjectBoxes: BoundingBox[]
+  allObjectBoxes: BoundingBox[],
+  vertical: boolean
 ): ResolvedConnector[] {
   const result: ResolvedConnector[] = [];
   const placedLabels: BoundingBox[] = [];
 
+  const pairCounts = new Map<string, number>();
+  for (const c of connections) {
+    const key = c.from < c.to ? `${c.from}::${c.to}` : `${c.to}::${c.from}`;
+    pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1);
+  }
+  const pairSeen = new Map<string, number>();
+
   for (let i = 0; i < connections.length; i++) {
-    const conn = connections[i];
+    const source = connections[i];
+    const conn = { ...source, label: wrapText(source.label, 128, 12) };
     const fromObj = objectMap[conn.from];
     const toObj = objectMap[conn.to];
     if (!fromObj || !toObj) continue;
 
+    const pairKey = conn.from < conn.to ? `${conn.from}::${conn.to}` : `${conn.to}::${conn.from}`;
+    const pairTotal = pairCounts.get(pairKey) ?? 1;
+    const pairIdx = pairSeen.get(pairKey) ?? 0;
+    pairSeen.set(pairKey, pairIdx + 1);
+    const hasParallel = pairTotal > 1;
+    // Reversing the endpoints reverses the normal too.
+    const parallelRank = (pairIdx - (pairTotal - 1) / 2) * (conn.from > conn.to ? -1 : 1);
+
     const fromCenter = fromObj.ports.center;
     const toCenter = toObj.ports.center;
 
-    const fromPoint =
+    let fromPoint =
       conn.fromPort && fromObj.ports[conn.fromPort]
         ? fromObj.ports[conn.fromPort]
         : intersectBoundary(fromObj, toCenter);
 
-    const toPoint =
+    let toPoint =
       conn.toPort && toObj.ports[conn.toPort]
         ? toObj.ports[conn.toPort]
         : intersectBoundary(toObj, fromCenter);
 
-    const curve = conn.curve ?? "straight";
+    const curve = conn.curve ?? (hasParallel ? "curved" : "straight");
     let pathD: string;
     let mid: Point;
     let tangent: Point = { x: toPoint.x - fromPoint.x, y: toPoint.y - fromPoint.y };
@@ -836,11 +983,26 @@ function resolveConnectors(
     let maxX = Math.max(fromPoint.x, toPoint.x);
     let maxY = Math.max(fromPoint.y, toPoint.y);
 
-    if (curve === "curved") {
+    const route = (!conn.fromPort && !conn.toPort &&
+      (fromObj === toObj || (!hasParallel && conn.curve !== "straight" && conn.curve !== "curved")))
+      ? outsideRoute(fromObj, toObj, allObjectBoxes, pairIdx, vertical) : undefined;
+    if (route) {
+      const [, p, q] = route;
+      fromPoint = route[0];
+      toPoint = route[3];
+      pathD = route.map(({ x, y }, k) => `${k ? "L" : "M"} ${x.toFixed(2)} ${y.toFixed(2)}`).join(" ");
+      mid = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+      tangent = { x: q.x - p.x, y: q.y - p.y };
+      minX = Math.min(minX, p.x, q.x);
+      minY = Math.min(minY, p.y, q.y);
+      maxX = Math.max(maxX, p.x, q.x);
+      maxY = Math.max(maxY, p.y, q.y);
+    } else if (curve === "curved") {
       const dx = toPoint.x - fromPoint.x;
       const dy = toPoint.y - fromPoint.y;
       const dist = Math.hypot(dx, dy) || 1;
-      const offset = Math.min(44, dist * 0.22);
+      const baseOffset = Math.min(44, dist * 0.22);
+      const offset = hasParallel ? Math.sign(parallelRank) * (20 + Math.abs(parallelRank) * 20) : baseOffset;
       const nx = -dy / dist;
       const ny = dx / dist;
       const cx = (fromPoint.x + toPoint.x) / 2 + nx * offset;
@@ -885,10 +1047,13 @@ function resolveConnectors(
     let labelBBox: BoundingBox | undefined;
 
     if (conn.label) {
+      const outward = fromObj === toObj
+        ? { x: Math.sign(mid.x - fromCenter.x), y: Math.sign(mid.y - fromCenter.y) }
+        : undefined;
       const placed = placeConnectorLabel(conn.label, mid, tangent, [
         ...allObjectBoxes,
         ...placedLabels,
-      ]);
+      ], outward);
       labelPosition = placed.position;
       labelBBox = placed.bbox;
       placedLabels.push(labelBBox);
@@ -977,9 +1142,10 @@ export function layoutSceneGraph(
   const depth = options.depth ?? 0;
 
   const resolved: ResolvedSceneObject[] = [];
-  const objectMap: Record<string, ResolvedSceneObject> = {};
+  const objectMap: Record<string, ResolvedSceneObject> = Object.create(null);
 
-  for (const obj of spec.objects) {
+  for (const raw of spec.objects) {
+    const obj = wrapNode(raw);
     const intrinsic = computeIntrinsicSize(obj, tokens, depth, options.resolveSubfigure);
     const bbox: BoundingBox = {
       x: obj.x ?? obj.position?.at?.[0] ?? 0,
@@ -1002,6 +1168,9 @@ export function layoutSceneGraph(
   const connections = spec.connections ?? [];
   const direction = spec.direction ?? "LR";
 
+  // Reserve final node sizes before positioning the next layer.
+  applyConstraints(spec.constraints?.filter(c => c.type === "sameSize") ?? [], objectMap);
+
   // 1. Layered DAG auto-layout for objects without explicit coordinates
   autoLayoutUnpositioned(resolved, objectMap, connections, direction);
 
@@ -1022,10 +1191,10 @@ export function layoutSceneGraph(
 
   // 5. Route connectors with non-overlapping label placement
   const allBoxes = resolved.map((r) => r.bbox);
-  const connectors = resolveConnectors(connections, objectMap, allBoxes);
+  const connectors = resolveConnectors(connections, objectMap, allBoxes, direction === "TB" || direction === "BT");
 
-  // 6. Compute tight viewBox with padding
-  const padding = spec.canvas?.padding ?? tokens.padding;
+  // 6. Compute tight viewBox with safe-zone padding
+  const padding = Math.max(32, spec.canvas?.padding ?? tokens.padding);
   const viewBox = computeTightViewBox(
     resolved,
     connectors,

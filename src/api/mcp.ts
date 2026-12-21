@@ -3,7 +3,7 @@
  * Manages MCP servers and tool execution
  */
 
-import { invokeCommand } from "../lib/tauri";
+import { invokeCommand, isTauri } from "../lib/tauri";
 
 export interface MCPServerInfo {
   name: string;
@@ -115,6 +115,7 @@ export async function callMCPTool(
  * Get the app's built-in MCP tools
  */
 export async function getAppMCPTools(): Promise<MCPTool[]> {
+  if (!isTauri()) return []; // App tools execute only in the native runtime.
   return await invokeCommand<MCPTool[]>("mcp_get_app_tools");
 }
 

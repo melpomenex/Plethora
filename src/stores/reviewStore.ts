@@ -20,7 +20,6 @@ import { getLearningItem, getLearningItems } from "../api/learning-items";
 import { useCollectionStore } from "./collectionStore";
 import { useSettingsStore } from "./settingsStore";
 import { useStudyDeckStore } from "./studyDeckStore";
-import { getUser } from "../lib/sync-client";
 import { resolveFsrsParamsForScope } from "../utils/fsrsScope";
 import { filterByDecks } from "../utils/studyDecks";
 import { featureFlags } from "../lib/featureFlags";
@@ -51,9 +50,8 @@ interface StoredReviewSession {
 }
 
 const getReviewSessionKey = () => {
-  const user = getUser();
   const collectionId = useCollectionStore.getState().activeCollectionId ?? "default";
-  const userKey = user?.id ?? "demo";
+  const userKey = "demo";
   const captureNamespace = (globalThis as typeof globalThis & { __PLETHORA_CAPTURE_DATABASE__?: unknown }).__PLETHORA_CAPTURE_DATABASE__;
   const prefix = isMarketingCaptureNamespace(captureNamespace) ? `${captureNamespace}:` : "";
   return `${prefix}review-session:${userKey}:${collectionId}`;

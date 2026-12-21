@@ -1,3 +1,5 @@
+import "./mockAssistantConsent";
+
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AssistantPanel } from "../AssistantPanel";
@@ -20,6 +22,12 @@ vi.mock("../../../api/llm", async (importOriginal) => {
   return {
     ...actual,
     chatWithContext: llmMocks.chatWithContext,
+    streamChatWithContext: async (...args: Parameters<typeof actual.streamChatWithContext>) => {
+      const [provider, model, messages, context, stream, ...rest] = args;
+      const response = await llmMocks.chatWithContext(provider, model, messages, context, ...rest);
+      stream.onChunk(response.content);
+      stream.onDone?.({ responseKind: "final-text" });
+    },
   };
 });
 

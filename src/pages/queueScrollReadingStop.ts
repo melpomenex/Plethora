@@ -4,12 +4,12 @@ import type { ReaderContext } from "../lib/readingContinuation/storage";
 type Slot = {
   type: string;
   documentId?: string | null;
-  podcastEpisode?: { documentId?: string | null } | object | null;
+  podcastEpisode?: { id?: string; documentId?: string | null } | object | null;
 };
 
 /** Resolve a whole-document wrapper (including podcast episodes) to its
  * canonical document identity when available. */
-export function canonicalSlotDocumentId(slot: Slot): string | null {
+export function canonicalSlotDocumentId(slot: Slot, podcastDocIds?: Record<string, string>): string | null {
   if (slot.documentId) return slot.documentId;
   if (
     slot.type === "podcast" &&
@@ -21,6 +21,8 @@ export function canonicalSlotDocumentId(slot: Slot): string | null {
   ) {
     return slot.podcastEpisode.documentId;
   }
+  if (slot.type === "podcast" && slot.podcastEpisode && "id" in slot.podcastEpisode &&
+    typeof slot.podcastEpisode.id === "string") return podcastDocIds?.[slot.podcastEpisode.id] ?? null;
   return null;
 }
 
@@ -49,11 +51,12 @@ export async function nextEligibleReadingSlot(
   read: (id: string) => Promise<ReaderContext | null>,
   now: () => number,
   isCurrent: () => boolean,
+  podcastDocIds?: Record<string, string>,
 ): Promise<number | null> {
-  const currentDocId = slots[index] ? canonicalSlotDocumentId(slots[index]) : null;
+  const currentDocId = slots[index] ? canonicalSlotDocumentId(slots[index], podcastDocIds) : null;
   for (let next = index + 1; next < slots.length && isCurrent(); next++) {
     const slot = slots[next];
-    const slotDocId = canonicalSlotDocumentId(slot);
+    const slotDocId = canonicalSlotDocumentId(slot, podcastDocIds);
     if (slot.type === "podcast" && !slotDocId) {
       // Unmapped podcast wrappers may refer to a canonical document not
       // represented by documentId. Do not infer eligibility or bypass.

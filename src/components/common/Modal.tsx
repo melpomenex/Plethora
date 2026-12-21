@@ -3,6 +3,8 @@
  */
 
 import { create } from "zustand";
+import { createPortal } from "react-dom";
+import { PERMISSION_OVERLAY_PRIORITY } from "../../lib/overlayStack";
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle, Info, Warning, X, XCircle } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
@@ -34,6 +36,8 @@ export interface ModalOptions {
   cancelText?: string;
   variant?: "default" | "danger" | "warning";
   closable?: boolean;
+  layer?: "permission";
+  signal?: AbortSignal;
   size?: "sm" | "md" | "lg" | "xl" | "full";
   onConfirm?: () => Promise<boolean | void> | boolean | void;
 }
@@ -51,6 +55,7 @@ interface ModalState {
   cancelText: string;
   variant: "default" | "danger" | "warning";
   closable: boolean;
+  layer?: "permission";
   size: "sm" | "md" | "lg" | "xl" | "full";
   onConfirm?: () => Promise<boolean | void> | boolean | void;
   resolve?: (value: boolean) => void;
@@ -79,7 +84,19 @@ export const useModalStore = create<ModalStore>((set, get) => ({
   },
 
   showModal: (options) => {
+    if (options.signal?.aborted) return Promise.resolve(false);
     return new Promise<boolean>((resolve) => {
+      const finish = (value: boolean) => {
+        options.signal?.removeEventListener("abort", abort);
+        resolve(value);
+      };
+      const abort = () => {
+        if (get().modal.resolve === finish) get().hideModal();
+        else finish(false);
+      };
+      // Replacing a prompt must never leave its caller awaiting an orphaned dialog.
+      get().modal.resolve?.(false);
+      options.signal?.addEventListener("abort", abort, { once: true });
       set({
         modal: {
           visible: true,
@@ -91,9 +108,10 @@ export const useModalStore = create<ModalStore>((set, get) => ({
           cancelText: options.cancelText || "Cancel",
           variant: options.variant || "default",
           closable: options.closable !== false,
+          layer: options.layer,
           size: options.size || "md",
           onConfirm: options.onConfirm,
-          resolve,
+          resolve: finish,
         },
       });
     });
@@ -102,7 +120,7 @@ export const useModalStore = create<ModalStore>((set, get) => ({
   hideModal: () => {
     const { modal } = get();
     modal.resolve?.(false);
-    set({ modal: { ...modal, visible: false } });
+    set({ modal: { ...modal, visible: false, resolve: undefined } });
   },
 }));
 
@@ -151,7 +169,10 @@ export function Modal() {
     }
   }, [modal.closable, handleCancel]);
 
-  const modalRef = useDialogFocus(modal.visible, handleClose);
+  const permissionLayer = modal.layer === "permission";
+  const modalRef = useDialogFocus(modal.visible, handleClose, undefined, {
+    global: true, priority: permissionLayer ? PERMISSION_OVERLAY_PRIORITY : 100,
+  });
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -195,8 +216,9 @@ export function Modal() {
 
   const isConfirm = modal.type === ModalType.Confirm || modal.type === ModalType.Custom;
 
-  return (
-    <div className="fixed inset-0 z-[var(--md-z-dialog)] flex items-center justify-center">
+  return createPortal(
+    <div className={cn("fixed inset-0 flex items-center justify-center",
+      permissionLayer ? "z-[var(--md-z-permission)]" : "z-[var(--md-z-dialog)]")}>
       {/* Backdrop */}
       <div
         className="md-dialog-scrim absolute inset-0"
@@ -266,7 +288,8 @@ export function Modal() {
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

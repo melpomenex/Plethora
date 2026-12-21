@@ -20,7 +20,6 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import { BackupRestorePanel } from "./BackupRestorePanel";
-import { SyncSettingsPanel } from "./SyncSettingsPanel";
 
 // Types
 type CloudProviderType = "onedrive" | "google-drive" | "dropbox";
@@ -211,10 +210,6 @@ export function CloudStorageSettings({ onChange }: { onChange: () => void }) {
 
   return (
     <div className="space-y-8">
-      {/* Plethora E2E Cloud Sync */}
-      <SettingsSearchTarget id="cloudStorage.sync" label={t("cloudStorage.title")}>
-        <SyncSettingsPanel />
-      </SettingsSearchTarget>
 
       {/* Provider Selection */}
       <div>

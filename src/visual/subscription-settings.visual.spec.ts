@@ -21,6 +21,20 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     const model = group.getByLabel("Model", { exact: true });
     await model.selectOption("chat-model");
     await group.getByRole("button", { name: "Save model", exact: true }).click();
+    await expect(group.getByLabel("Use for", { exact: true })).toHaveValue("both");
+    const visual = (field: string) => page.locator(`[data-settings-search-target="ai.spatial.${field}"] select`);
+    for (const reload of [false, true]) {
+      if (reload) await page.reload();
+      for (const field of ["planner", "generator", "critic", "repair", "escalation"]) {
+        await expect(visual(field)).toHaveValue("inherit");
+        await expect(visual(field).locator("option:checked")).toHaveText(/Use default: ChatGPT.*chat-model/);
+      }
+    }
+    await expect(page.getByRole("button", { name: /OpenRouter Free/ })).toHaveCount(0);
+    await expect(model).toHaveValue("chat-model");
+    await expect(visual("reviewMode")).toHaveValue("automatic");
+    await expect(page.locator('[data-settings-search-target="ai.spatial.hostedReview"] input')).toBeChecked();
+    await expect(page.locator('[data-settings-search-target="ai.spatial.localOnly"] input')).not.toBeChecked();
     await model.selectOption("diagram-model");
     await group.getByLabel("Use for", { exact: true }).selectOption("diagram");
     await group.getByRole("button", { name: "Save model", exact: true }).click();

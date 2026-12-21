@@ -25,7 +25,6 @@ const DICTIONARIES = { en, zh, es, de, fr, ja } as const;
 
 function desktop(overrides: Partial<SettingsSearchAvailabilitySnapshot> = {}): SettingsSearchAvailabilitySnapshot {
   return {
-    cloudAvailable: false,
     platform: "desktop",
     appUpdaterAvailable: true,
     browserExtensionAvailable: true,
@@ -57,6 +56,19 @@ function idsFor(query: string, locale: keyof typeof DICTIONARIES = "en", availab
 }
 
 describe("Settings search matcher", () => {
+  it("finds Vega setup only on desktop", () => {
+    expect(idsFor("download Qwen")).toContain("smartQueue.qwenRerank");
+    expect(idsFor("download Qwen", "en", desktop({ platform: "android" }))).not.toContain("smartQueue.qwenRerank");
+    expect(idsFor("download Vega")).toContain("smartQueue.layaVega");
+    expect(idsFor("download Vega", "en", desktop({ platform: "android" }))).not.toContain("smartQueue.layaVega");
+    expect(idsFor("download Vega", "en", desktop({ platform: "web" }))).not.toContain("smartQueue.layaVega");
+  });
+
+  it("finds the decision context toggle only on native builds", () => {
+    expect(idsFor("document context")).toContain("smartQueue.documentContext");
+    expect(idsFor("document context", "en", desktop({ platform: "web" }))).not.toContain("smartQueue.documentContext");
+  });
+
   it("normalizes case, whitespace, hyphens, and punctuation identically", () => {
     const variants = [
       "font size",
@@ -232,7 +244,7 @@ describe("Settings search matcher", () => {
   });
 
   it("omits account, hosted API, and cloud sync destinations in accountless mode", () => {
-    const availability = desktop({ cloudAvailable: false });
+    const availability = desktop();
     for (const query of ["account", "webhooks", "cloud sync", "delete account"]) {
       const ids = idsFor(query, "en", availability);
       expect(ids, query).not.toContain("section.account");
@@ -245,19 +257,6 @@ describe("Settings search matcher", () => {
     // Independent third-party settings remain available without an account.
     expect(idsFor("dropbox", "en", availability)).toContain("cloudStorage.providers");
     expect(idsFor("obsidian", "en", availability)).toContain("integrations.obsidian");
-  });
-
-  it("retains deletion and export for existing sessions when registration closes", () => {
-    const availability = desktop({ cloudAvailable: false, existingAccount: true });
-    expect(idsFor("delete account", "en", availability)).toContain("privacy.deleteAccount");
-    expect(idsFor("export cloud data", "en", availability)).toContain("privacy.exportCloudData");
-    expect(idsFor("subscription", "en", availability)).not.toContain("account.profile");
-  });
-
-  it("shows account and cloud destinations when Plethora Cloud is available", () => {
-    const availability = desktop({ cloudAvailable: true });
-    expect(idsFor("subscription", "en", availability)).toContain("account.profile");
-    expect(idsFor("webhooks", "en", availability)).toContain("integrations.publicApi");
   });
 
   it("omits platform-gated destinations on unsupported platforms", () => {
@@ -321,7 +320,6 @@ describe("Settings search catalog integrity", () => {
 
   it("resolves every entry in English without a raw translation key", () => {
     const availability = desktop({
-      cloudAvailable: true,
       companionEnabled: true,
       fsrsEnabled: true,
       daqeEnabled: true,
@@ -339,11 +337,7 @@ describe("Settings search catalog integrity", () => {
 
   it("uses the same availability snapshot builder as the UI gates", () => {
     const snapshot = createSettingsSearchAvailabilitySnapshot();
-    expect(typeof snapshot.cloudAvailable).toBe("boolean");
     expect(["ios", "android", "desktop", "web"]).toContain(snapshot.platform);
-    const account = findSettingsSearchEntry("account.profile")!;
-    expect(isSettingsSearchEntryAvailable(account, { ...snapshot, cloudAvailable: false })).toBe(false);
-    expect(isSettingsSearchEntryAvailable(account, { ...snapshot, cloudAvailable: true })).toBe(true);
   });
 });
 

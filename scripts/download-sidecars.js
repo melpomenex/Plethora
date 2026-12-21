@@ -110,21 +110,13 @@ function ensureWhisperSource() {
     return;
   }
 
-  // If whisper.cpp directory exists but doesn't have CMakeLists.txt, it's corrupted - remove it
   if (fs.existsSync('whisper.cpp')) {
-    console.log('Removing corrupted whisper.cpp directory...');
-    fs.rmSync('whisper.cpp', { recursive: true, force: true });
+    throw new Error('Incomplete whisper.cpp source directory. Preserve local changes before rebuilding.');
   }
-
-  try {
-    execSync('git submodule update --init --recursive whisper.cpp');
-  } catch {
-    // ignore and fallback to clone
-  }
-
-  if (!fs.existsSync(path.join('whisper.cpp', 'CMakeLists.txt'))) {
-    execSync('git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git');
-  }
+  const revision = 'aa1bc0d1a6dfd70dbb9f60c11df12441e03a9075';
+  execSync('git init -q whisper.cpp');
+  execSync('git -C whisper.cpp fetch --depth 1 https://github.com/ggml-org/whisper.cpp.git ' + revision);
+  execSync('git -C whisper.cpp checkout --detach ' + revision);
 }
 
 // Pinned sherpa-onnx version. NOTE: do NOT use the /releases/latest API endpoint
@@ -1053,10 +1045,12 @@ function buildPortableNotebookLMRuntime(targetTriple, pythonCmd) {
   // login fix; the bare spec would otherwise resolve to the latest *stable*
   // (0.7.3), which can no longer complete the login flow. Drop the pin once a
   // stable 0.8.0 ships.
-  execSync(`${pythonCmd} -m pip install --target "${sitePackages}" "notebooklm-py[browser]==0.8.0rc1"`, {
-    stdio: 'inherit',
-    env: process.env,
-  });
+  const installArgs = ['install', '--target', sitePackages, 'notebooklm-py[browser]==0.8.0rc1'];
+  if (commandExists('sfw')) {
+    execFileSync('sfw', ['pip', '--python', buildInfo.executable, ...installArgs], { stdio: 'inherit' });
+  } else {
+    execFileSync(buildInfo.executable, ['-m', 'pip', ...installArgs], { stdio: 'inherit' });
+  }
   // NotebookLM's bundled login flow launches Chromium headed. Do not ship
   // Playwright's separate headless shell, which is only needed for headless
   // browser automation and adds a large duplicate browser payload.
@@ -1352,7 +1346,8 @@ async function main() {
         // Build with static linking to avoid shared library issues
         // -DBUILD_SHARED_LIBS=OFF creates a standalone binary
         execSync(`cd whisper.cpp && cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_BLAS=OFF ${cudaFlag}`);
-        execSync('cd whisper.cpp && cmake --build build --config Release --parallel');
+        execFileSync('cmake', ['--build', 'build', '--config', 'Release', '--target', 'whisper-cli',
+          ...(process.env.CMAKE_BUILD_PARALLEL_LEVEL ? [] : ['--parallel'])], { cwd: 'whisper.cpp' });
         fs.copyFileSync('whisper.cpp/build/bin/whisper-cli', path.join(BIN_DIR, whisperName));
         
         // Also copy any .so files if they exist (fallback for systems that need them)

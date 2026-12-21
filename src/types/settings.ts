@@ -217,9 +217,6 @@ export interface AudioTranscriptionSettings {
   idleTranscriptionEnabled: boolean;
   idleThresholdMinutes: number;
   groq: GroqTranscriptionSettings;
-  /** Premium transcription quota tracking (minutes). */
-  premiumMinutesUsed?: number;
-  premiumMonthlyAllowance?: number;
   /** BYOK Deepgram credentials for realtime/file transcription. */
   deepgram?: {
     apiKey?: string;

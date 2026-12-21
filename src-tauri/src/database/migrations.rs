@@ -3824,175 +3824,6 @@ pub const MIGRATIONS: &[Migration] = &[
         );
         "#,
     ),
-    // Migration 106: Plethora Pro v2 sync local journal (PRD §10).
-    // Recreates sync bookkeeping dropped in 087_drop_sync_tables using the
-    // delta-log/outbox model — no Yjs tables.
-    Migration::new(
-        "106_plethora_pro_sync_journal",
-        r#"
-        CREATE TABLE IF NOT EXISTS sync_outbox (
-            change_id TEXT PRIMARY KEY,
-            entity_type TEXT NOT NULL,
-            entity_id TEXT NOT NULL,
-            operation TEXT NOT NULL,
-            base_revision INTEGER,
-            payload BLOB NOT NULL,
-            hlc TEXT NOT NULL,
-            created_at INTEGER NOT NULL,
-            attempt_count INTEGER NOT NULL DEFAULT 0,
-            last_attempt_at INTEGER,
-            sync_status TEXT NOT NULL DEFAULT 'pending'
-        );
-        CREATE INDEX IF NOT EXISTS idx_sync_outbox_status_created
-            ON sync_outbox(sync_status, created_at);
-        CREATE INDEX IF NOT EXISTS idx_sync_outbox_entity
-            ON sync_outbox(entity_type, entity_id, sync_status);
-
-        CREATE TABLE IF NOT EXISTS sync_cursor (
-            id INTEGER PRIMARY KEY CHECK (id = 1),
-            last_server_cursor INTEGER NOT NULL DEFAULT 0,
-            last_successful_sync INTEGER,
-            device_id TEXT NOT NULL DEFAULT ''
-        );
-
-        CREATE TABLE IF NOT EXISTS sync_clock (
-            id INTEGER PRIMARY KEY CHECK (id = 1),
-            logical_time INTEGER NOT NULL DEFAULT 0,
-            last_physical_ms INTEGER NOT NULL DEFAULT 0
-        );
-
-        CREATE TABLE IF NOT EXISTS sync_meta (
-            key TEXT PRIMARY KEY,
-            value TEXT NOT NULL
-        );
-        "#,
-    ),
-    Migration::new(
-        "107_plethora_pro_sync_issues_bootstrap",
-        r#"
-        CREATE TABLE IF NOT EXISTS sync_issues (
-            id TEXT PRIMARY KEY,
-            entity_type TEXT NOT NULL,
-            entity_id TEXT NOT NULL,
-            conflict_kind TEXT NOT NULL DEFAULT 'revision',
-            local_change_id TEXT,
-            remote_hlc TEXT,
-            server_revision INTEGER NOT NULL DEFAULT 0,
-            base_revision INTEGER NOT NULL DEFAULT 0,
-            status TEXT NOT NULL DEFAULT 'open',
-            resolution TEXT,
-            created_at INTEGER NOT NULL,
-            resolved_at INTEGER
-        );
-        CREATE INDEX IF NOT EXISTS idx_sync_issues_status_created
-            ON sync_issues(status, created_at);
-
-        CREATE TABLE IF NOT EXISTS sync_bootstrap (
-            id INTEGER PRIMARY KEY CHECK (id = 1),
-            phase TEXT NOT NULL DEFAULT 'idle',
-            cursor_entity TEXT,
-            cursor_id TEXT,
-            total_entities INTEGER NOT NULL DEFAULT 0,
-            completed_entities INTEGER NOT NULL DEFAULT 0,
-            updated_at INTEGER NOT NULL DEFAULT 0
-        );
-        "#,
-    ),
-    Migration::new(
-        "108_plethora_pro_sync_telemetry",
-        r#"
-        CREATE TABLE IF NOT EXISTS sync_telemetry (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            event_type TEXT NOT NULL,
-            payload_json TEXT NOT NULL,
-            created_at INTEGER NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS idx_sync_telemetry_created
-            ON sync_telemetry(created_at DESC);
-        "#,
-    ),
-    // Sync ordering/tombstone state is deliberately separate from domain
-    // timestamps. Domain date_modified/updated_at fields are user data and
-    // must never be repurposed as transport clocks.
-    Migration::new(
-        "109_sync_entity_state",
-        r#"
-        CREATE TABLE IF NOT EXISTS sync_entity_state (
-            entity_type TEXT NOT NULL,
-            entity_id TEXT NOT NULL,
-            last_hlc TEXT NOT NULL,
-            last_device_id TEXT NOT NULL,
-            server_revision INTEGER,
-            tombstoned INTEGER NOT NULL DEFAULT 0,
-            updated_at INTEGER NOT NULL,
-            PRIMARY KEY (entity_type, entity_id)
-        );
-        CREATE INDEX IF NOT EXISTS idx_sync_entity_state_tombstone
-            ON sync_entity_state(tombstoned, updated_at);
-
-        -- A process can die after marking a row uploading, and older builds
-        -- left ordinary LWW conflicts in failed forever. Both are safe to
-        -- retry under the hardened idempotent protocol.
-        UPDATE sync_outbox
-        SET sync_status = 'pending'
-        WHERE sync_status = 'uploading';
-
-        UPDATE sync_outbox
-        SET sync_status = 'pending', base_revision = NULL
-        WHERE sync_status = 'failed' AND operation IN ('update', 'delete');
-        "#,
-    ),
-    Migration::new(
-        "110_sync_entity_aliases",
-        r#"
-        CREATE TABLE IF NOT EXISTS sync_entity_aliases (
-            entity_type TEXT NOT NULL,
-            source_id TEXT NOT NULL,
-            canonical_id TEXT NOT NULL,
-            identity_key TEXT,
-            created_at INTEGER NOT NULL,
-            PRIMARY KEY (entity_type, source_id)
-        );
-        CREATE INDEX IF NOT EXISTS idx_sync_entity_alias_canonical
-            ON sync_entity_aliases(entity_type, canonical_id);
-        CREATE INDEX IF NOT EXISTS idx_sync_entity_alias_identity
-            ON sync_entity_aliases(entity_type, identity_key)
-            WHERE identity_key IS NOT NULL;
-        "#,
-    ),
-    Migration::new(
-        "111_sync_field_state",
-        r#"
-        CREATE TABLE IF NOT EXISTS sync_field_state (
-            entity_type TEXT NOT NULL,
-            entity_id TEXT NOT NULL,
-            field_group TEXT NOT NULL,
-            last_hlc TEXT NOT NULL,
-            last_device_id TEXT NOT NULL,
-            updated_at INTEGER NOT NULL,
-            PRIMARY KEY (entity_type, entity_id, field_group)
-        );
-        CREATE INDEX IF NOT EXISTS idx_sync_field_state_entity
-            ON sync_field_state(entity_type, entity_id);
-        "#,
-    ),
-    Migration::new(
-        "112_sync_review_schedule_snapshots",
-        r#"
-        ALTER TABLE review_results ADD COLUMN sync_post_item_json TEXT;
-        CREATE INDEX IF NOT EXISTS idx_review_results_sync_order
-            ON review_results(item_id, reviewed_at_ms, device_id, id);
-        "#,
-    ),
-    Migration::new(
-        "113_sync_image_blob_reference",
-        r#"
-        ALTER TABLE image_assets ADD COLUMN sync_blob_reference TEXT;
-        CREATE INDEX IF NOT EXISTS idx_image_assets_sync_blob_reference
-            ON image_assets(sync_blob_reference)
-            WHERE sync_blob_reference IS NOT NULL;
-        "#,
-    ),
     // Migration 114: transcription platform job metadata (mode, duration checkpoints).
     Migration::new(
         "114_transcription_job_metadata",
@@ -4639,11 +4470,6 @@ pub const MIGRATIONS: &[Migration] = &[
             FROM document_sync_ownership o JOIN documents d ON d.id = o.document_id
             WHERE d.is_local_only = 1;
 
-        DELETE FROM sync_outbox WHERE EXISTS (
-            SELECT 1 FROM document_sync_ownership o JOIN documents d ON d.id = o.document_id
-            WHERE o.entity_type = sync_outbox.entity_type AND o.entity_id = sync_outbox.entity_id
-                AND d.is_local_only = 1
-        );
         DELETE FROM semantic_chunks WHERE document_id IN (SELECT id FROM documents WHERE is_ai_excluded = 1);
 
         CREATE TRIGGER document_privacy_changed AFTER UPDATE OF is_local_only, is_ai_excluded ON documents
@@ -4654,10 +4480,6 @@ pub const MIGRATIONS: &[Migration] = &[
             INSERT OR IGNORE INTO private_sync_ownership
                 SELECT entity_type, entity_id, document_id FROM document_sync_ownership
                 WHERE document_id = NEW.id AND NEW.is_local_only = 1;
-            DELETE FROM sync_outbox WHERE NEW.is_local_only = 1 AND EXISTS (
-                SELECT 1 FROM private_sync_ownership o WHERE o.source_document_id = NEW.id
-                    AND o.entity_type = sync_outbox.entity_type AND o.entity_id = sync_outbox.entity_id
-            );
             DELETE FROM semantic_chunks WHERE document_id = NEW.id AND NEW.is_ai_excluded = 1;
             DELETE FROM semantic_chunks WHERE source_type = 'card'
                 AND (NEW.is_local_only = 1 OR NEW.is_ai_excluded = 1) AND source_id IN (
@@ -7142,8 +6964,9 @@ pub const MIGRATIONS: &[Migration] = &[
         ALTER TABLE learning_sessions ADD COLUMN title TEXT NOT NULL DEFAULT '';
         ALTER TABLE learning_sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'learning';
         ALTER TABLE learning_sessions ADD COLUMN timing_policy TEXT NOT NULL DEFAULT 'guided';
-        ALTER TABLE learning_sessions ADD COLUMN lifecycle_state TEXT NOT NULL DEFAULT 'active'
+        ALTER TABLE learning_sessions ADD COLUMN lifecycle_state TEXT NOT NULL DEFAULT 'in_progress'
             CHECK (lifecycle_state IN ('planned', 'in_progress', 'paused', 'completed', 'ended_early', 'interrupted', 'abandoned'));
+        UPDATE learning_sessions SET lifecycle_state = status WHERE status IN ('paused','completed','abandoned');
         ALTER TABLE learning_sessions ADD COLUMN planned_duration_seconds INTEGER;
         ALTER TABLE learning_sessions ADD COLUMN elapsed_wall_clock_seconds INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE learning_sessions ADD COLUMN paused_seconds INTEGER NOT NULL DEFAULT 0;
@@ -7650,17 +7473,39 @@ pub async fn get_current_version(pool: &Pool<Sqlite>) -> Result<Option<String>> 
     Ok(result.map(|(name,)| name))
 }
 
+/// Permit a local scheduler cutover only before activation and without
+/// evidence of replication. Older installs can have a device identifier
+/// and pending local edits even if they never connected to another device.
+pub async fn local_reading_upgrade_eligible(conn: &mut sqlx::SqliteConnection) -> Result<bool> {
+    let unavailable: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM reading_owners)
+         OR EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name GLOB '*sync_profile')",
+    ).fetch_one(&mut *conn).await?;
+    if unavailable {
+        return Ok(false);
+    }
+    for (table, query) in [
+        ("sync_meta", "SELECT EXISTS(SELECT 1 FROM sync_meta WHERE key <> 'device_id')"),
+        ("sync_cursor", "SELECT EXISTS(SELECT 1 FROM sync_cursor WHERE last_server_cursor > 0 OR last_successful_sync IS NOT NULL)"),
+        ("sync_outbox", "SELECT EXISTS(SELECT 1 FROM sync_outbox WHERE sync_status <> 'pending')"),
+        ("sync_entity_state", "SELECT EXISTS(SELECT 1 FROM sync_entity_state WHERE server_revision > 0)"),
+    ] {
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?)",
+        ).bind(table).fetch_one(&mut *conn).await?;
+        if exists && sqlx::query_scalar::<_, bool>(query).fetch_one(&mut *conn).await? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Check if database needs migration
 pub async fn needs_migration(pool: &Pool<Sqlite>) -> Result<bool> {
-    let (applied_count,): (i64,) =
-        sqlx::query_as("SELECT COUNT(*) as count FROM _schema_migrations")
-            .fetch_one(pool)
-            .await
-            .map_err(|e| {
-                PlethoraError::Internal(format!("Failed to check migration status: {}", e))
-            })?;
-
-    Ok(applied_count < MIGRATIONS.len() as i64)
+    // Older installations may contain additional migration IDs.
+    let applied: Vec<String> = sqlx::query_scalar("SELECT name FROM _schema_migrations")
+        .fetch_all(pool).await?;
+    Ok(MIGRATIONS.iter().any(|migration| !applied.iter().any(|name| name == migration.name)))
 }
 
 #[cfg(test)]
@@ -7679,18 +7524,10 @@ mod tests {
             .execute(&pool).await.unwrap();
         sqlx::query("INSERT INTO learning_items (id, document_id, extract_id, item_type, question, due_date, date_created, date_modified) VALUES ('cross-card', 'public', 'private-extract', 'flashcard', 'Private question', '2026-10-20', '2026-10-20', '2026-10-20')")
             .execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO sync_outbox (change_id, entity_type, entity_id, operation, payload, hlc, created_at, sync_status) VALUES ('pending-private', 'learning_item', 'cross-card', 'update', X'7B7D', '1:0', 1, 'pending')")
-            .execute(&pool).await.unwrap();
         run_migrations(&pool).await.unwrap();
         let policy: (bool, bool, i64) = sqlx::query_as("SELECT is_local_only, is_ai_excluded, privacy_version FROM documents WHERE id = 'private'")
             .fetch_one(&pool).await.unwrap();
         assert_eq!(policy, (true, true, 1));
-        let pending: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM sync_outbox WHERE entity_id = 'cross-card'")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert_eq!(pending, 0);
         // Existing source deletion cascades to linked cards. Retention flows
         // explicitly detach first; policy must survive that detachment.
         sqlx::query("UPDATE learning_items SET extract_id = NULL WHERE id = 'cross-card'")
@@ -8292,9 +8129,52 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn migration_106_creates_sync_journal_tables() {
+    async fn unknown_legacy_migrations_do_not_hide_pending_local_changes() {
+        let pool = pool_migrated_up_to("180_reading_activation").await;
+        sqlx::query("INSERT INTO _schema_migrations VALUES ('999_legacy', '2020-01-01')")
+            .execute(&pool).await.unwrap();
+        sqlx::query("CREATE TABLE legacy_data (value TEXT)").execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO legacy_data VALUES ('retained')").execute(&pool).await.unwrap();
+        assert!(needs_migration(&pool).await.unwrap());
+        run_migrations(&pool).await.unwrap();
+        assert!(!needs_migration(&pool).await.unwrap());
+        let value: String = sqlx::query_scalar("SELECT value FROM legacy_data")
+            .fetch_one(&pool).await.unwrap();
+        assert_eq!(value, "retained");
+    }
+
+    #[tokio::test]
+    async fn reading_upgrade_rechecks_legacy_state_in_write_transaction() {
+        let pool = pool_migrated_up_to("180_reading_activation").await;
+        let mut tx = pool.begin().await.unwrap();
+        assert!(local_reading_upgrade_eligible(&mut tx).await.unwrap());
+        sqlx::query("CREATE TABLE sync_meta (key TEXT PRIMARY KEY)").execute(&mut *tx).await.unwrap();
+        sqlx::query("INSERT INTO sync_meta VALUES ('device_id')").execute(&mut *tx).await.unwrap();
+        assert!(local_reading_upgrade_eligible(&mut tx).await.unwrap());
+        sqlx::query("INSERT INTO sync_meta VALUES ('unknown')").execute(&mut *tx).await.unwrap();
+        assert!(!local_reading_upgrade_eligible(&mut tx).await.unwrap());
+        tx.rollback().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn upgrade_preserves_existing_session_lifecycle() {
+        let pool = pool_migrated_up_to("175_persistent_learning_sessions_and_analytics").await;
+        for status in ["active", "paused", "completed", "abandoned"] {
+            sqlx::query("INSERT INTO learning_sessions (id,status,created_at,updated_at) VALUES (?1,?1,'2026-01-01','2026-01-01')")
+                .bind(status).execute(&pool).await.unwrap();
+        }
+        run_migrations(&pool).await.unwrap();
+        let invalid: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM learning_sessions WHERE lifecycle_state != CASE status WHEN 'active' THEN 'in_progress' ELSE status END")
+            .fetch_one(&pool).await.unwrap();
+        assert_eq!(invalid, 0);
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM learning_sessions").fetch_one(&pool).await.unwrap();
+        assert_eq!(count, 4);
+    }
+
+    #[tokio::test]
+    async fn local_upgrade_skips_retired_tables() {
         let pool = pool_migrated_up_to("105_transcription_checkpoints").await;
-        run_migrations(&pool).await.expect("apply migration 106");
+        run_migrations(&pool).await.expect("apply remaining migrations");
 
         for table in ["sync_outbox", "sync_cursor", "sync_clock", "sync_meta"] {
             let (count,): (i64,) = sqlx::query_as(&format!(
@@ -8303,7 +8183,7 @@ mod tests {
             .fetch_one(&pool)
             .await
             .expect("table lookup");
-            assert_eq!(count, 1, "table {table} should exist");
+            assert_eq!(count, 0, "retired table {table} should be absent");
         }
     }
 
@@ -10655,8 +10535,8 @@ mod tests {
 
         // 171: learning_sessions + learning_session_items
         sqlx::query(
-            "INSERT INTO learning_sessions (id, profile_id, status, created_at, updated_at)
-             VALUES ('sess-1', 'balanced', 'active', '2026-11-28T00:00:00Z', '2026-11-28T00:00:00Z')",
+            "INSERT INTO learning_sessions (id, profile_id, status, lifecycle_state, created_at, updated_at)
+             VALUES ('sess-1', 'balanced', 'active', 'in_progress', '2026-11-28T00:00:00Z', '2026-11-28T00:00:00Z')",
         )
         .execute(&pool)
         .await

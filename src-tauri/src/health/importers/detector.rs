@@ -10,9 +10,7 @@ use super::archive::SafeZipArchive;
 use super::csv_reader::{detect_csv_delimiter, CsvStreamReader};
 use super::limits::{ArchiveSecurityLimits, StreamingParserLimits};
 use super::registry::WearableImportAdapter;
-use super::types::{
-    DetectionCandidate, DetectionConfidence, DetectionResult, ImportError,
-};
+use super::types::{DetectionCandidate, DetectionConfidence, DetectionResult, ImportError};
 
 #[derive(Debug, Clone)]
 pub struct ImportInspection {
@@ -113,7 +111,10 @@ pub fn inspect_file_for_detection(
         && !trimmed.starts_with('{')
         && !trimmed.starts_with('[')
         && !magic_bytes.starts_with(b"PLHLTHV1")
-        && (extension == "csv" || extension == "tsv" || extension == "txt" || trimmed.contains(','));
+        && (extension == "csv"
+            || extension == "tsv"
+            || extension == "txt"
+            || trimmed.contains(','));
 
     if looks_like_text_csv && !trimmed.is_empty() {
         let delim = detect_csv_delimiter(&text_sample);
@@ -156,7 +157,9 @@ fn read_entry_prefix(
         let mut buf = vec![0u8; max_bytes];
         let mut total = 0;
         while total < max_bytes {
-            let n = r.read(&mut buf[total..]).map_err(|e| ImportError::Io(e.to_string()))?;
+            let n = r
+                .read(&mut buf[total..])
+                .map_err(|e| ImportError::Io(e.to_string()))?;
             if n == 0 {
                 break;
             }
@@ -192,7 +195,8 @@ pub fn detect_import_format(
     if inspection.is_zip
         && inspection.zip_paths.iter().any(|p| {
             let lower = p.to_ascii_lowercase();
-            lower.contains("health_connect") && (lower.ends_with(".db") || lower.ends_with(".sqlite"))
+            lower.contains("health_connect")
+                && (lower.ends_with(".db") || lower.ends_with(".sqlite"))
         })
     {
         return DetectionResult {
@@ -285,13 +289,10 @@ pub fn detect_import_format(
     }
 
     if inspection.is_zip
-        && inspection
-            .zip_paths
-            .iter()
-            .all(|p| {
-                let l = p.to_ascii_lowercase();
-                l.ends_with(".fit") || l.ends_with(".gpx") || l.ends_with(".tcx")
-            })
+        && inspection.zip_paths.iter().all(|p| {
+            let l = p.to_ascii_lowercase();
+            l.ends_with(".fit") || l.ends_with(".gpx") || l.ends_with(".tcx")
+        })
     {
         return DetectionResult {
             confidence: DetectionConfidence::NoUsableSleepData,

@@ -131,6 +131,58 @@ test("reader Skip, Done, Pick date, and restart-surviving durable Undo via brows
   await expect(page.getByRole("status").getByText("Reading restored.")).toBeVisible();
 });
 
+test("Android EPUB reader checkpoints a CFI and keeps all five actions reachable when rotated", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "__TAURI_OS_PLUGIN_INTERNALS__", {
+      value: { platform: "android" },
+    });
+    Object.defineProperties(window.screen, {
+      width: { value: 320 },
+      height: { value: 640 },
+    });
+  });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.clock.setFixedTime(new Date("2026-12-12T12:00Z"));
+  await page.goto("/src/visual/entries/study-reading-flow-harness.html?reader=epub&readingStop");
+  const dock = page.locator("[data-reading-controls-dock]");
+  const renderer = page.locator("[data-document-content]");
+  const more = dock.getByRole("button", { name: "More" });
+  await expect(dock).toHaveAttribute("data-edge", "bottom", { timeout: 35_000 });
+  await expect(page.locator("html")).toHaveAttribute("data-presentation", "phone");
+  await expect.poll(() => page.frames().some((frame) => frame.parentFrame() !== null)).toBe(true);
+  for (const viewport of [{ width: 320, height: 640 }, { width: 640, height: 320 }]) {
+    await page.setViewportSize(viewport);
+    for (const name of ["Continue later", "Skip for now", "Done reading"]) {
+      const action = dock.getByRole("button", { name });
+      await expect(action).toBeInViewport();
+      expect((await action.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    }
+    expect(await dock.getByRole("button", { name: "Available now" }).count()).toBe(0);
+    const [controls, body] = await Promise.all([dock.boundingBox(), renderer.boundingBox()]);
+    expect(controls!.y).toBeGreaterThanOrEqual(body!.y + body!.height - 1);
+    expect(await dock.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    await more.click();
+    const change = dock.getByRole("button", { name: "Change date" });
+    await expect(dock.getByRole("button", { name: "Available now" })).toBeVisible();
+    await change.click();
+    await expect(dock.getByRole("group", { name: "Choose reading date" })).toBeVisible();
+    await dock.getByRole("button", { name: "Set date" }).scrollIntoViewIfNeeded();
+    await expect(dock.getByRole("button", { name: "Set date" })).toBeInViewport();
+    await change.press("Escape");
+    await expect(dock.getByRole("group", { name: "Choose reading date" })).toHaveCount(0);
+    await expect(change).toBeFocused();
+    await change.press("Escape");
+    await expect(more).toBeFocused();
+  }
+  await more.click();
+  await dock.getByRole("button", { name: "Available now" }).click();
+  await expect(dock.getByRole("status").getByText("Available now", { exact: true })).toBeVisible();
+  expect(await summary(page)).toMatchObject({
+    due: Date.parse("2026-12-12T00:00Z"),
+    position: { type: "cfi", cfi: expect.stringMatching(/^epubcfi\(/) },
+  });
+});
+
 for (const [width, height] of [[320, 620], [1280, 780]]) {
   test(`real reader docks on all four edges without clipping at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height });

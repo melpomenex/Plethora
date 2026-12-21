@@ -42,9 +42,7 @@ export function initializeAudioApplication(): Promise<void> {
   if (!GLOBAL_AUDIO_PLAYBACK_ENABLED) return Promise.resolve();
   if (startup) return startup;
   startup = (async () => {
-    const { useAccountStore } = await import("../../stores/accountStore");
-    const profile = useAccountStore.getState().user?.id;
-    await restoreAudioProfilePaused(profile ? `account:${profile}` : "local");
+    await restoreAudioProfilePaused("local");
   })().catch(error => { useAudioPlaybackStore.setState({ controlError: String(error) }); });
   return startup;
 }

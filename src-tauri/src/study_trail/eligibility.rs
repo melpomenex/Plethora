@@ -1,6 +1,5 @@
 use crate::models::study_trail::{
-    AssessmentEligibilityPolicy, AssessmentEligibilitySummary, StudyTrailItem,
-    StudyTrailItemStatus,
+    AssessmentEligibilityPolicy, AssessmentEligibilitySummary, StudyTrailItem, StudyTrailItemStatus,
 };
 
 pub fn evaluate_assessment_eligibility(

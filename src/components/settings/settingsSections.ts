@@ -8,7 +8,6 @@
  */
 
 export enum SettingsTab {
-  Account = "account",
   General = "general",
   LanguageLearning = "language-learning",
   Appearance = "appearance",
@@ -42,11 +41,6 @@ export interface SettingsSectionMetadata {
 }
 
 export const SETTINGS_SECTION_METADATA: SettingsSectionMetadata[] = [
-  {
-    id: SettingsTab.Account,
-    labelKey: "settings.account",
-    keywords: ["account", "profile", "pro", "upgrade", "subscription", "trial", "billing", "devices", "capabilities"],
-  },
   {
     id: SettingsTab.General,
     labelKey: "settings.general",

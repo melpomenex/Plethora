@@ -2,8 +2,7 @@
  * Full-text search API with FTS5
  */
 
-import { invoke } from '@tauri-apps/api/core';
-import { invokeCommand } from '../lib/tauri';
+import { invokeCommand, invokeCommand as invoke } from '../lib/tauri';
 import { mergeSpotlightIntoFts } from '../lib/ai/apple/spotlight';
 import type { SearchHit } from '../types/searchHit';
 import type { PaletteScope } from '../commandPalette/types';

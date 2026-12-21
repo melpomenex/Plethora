@@ -104,7 +104,7 @@ function SideConversation({detail,node,context,hintOnly,threadId}:Props&{threadI
       {turns.length>0&&<ol aria-live="polite" className="max-h-60 space-y-3 overflow-y-auto">
         {turns.map((r,i)=><li key={i} className="rounded-lg border border-border p-3">
           <p className="mb-1 whitespace-pre-wrap font-medium">{r.question}</p>
-          <AssistantResponseContent content={r.reply} markdown={false} />
+          <AssistantResponseContent content={r.reply} markdown={false} allowSpatial={!hintOnly} />
           {r.quote&&<details className="mt-2"><summary className="cursor-pointer">{r.sourceTitle||tr('source')}</summary><blockquote>{r.quote}</blockquote></details>}
         </li>)}
       </ol>}

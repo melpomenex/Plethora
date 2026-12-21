@@ -9,6 +9,8 @@ import { hasReleaseStartupTrace, recordAndroidStartupDiagnostic } from "./startu
  */
 
 import { browserInvoke } from './browser-backend.js';
+import { distribution, type Distribution } from './distributionPolicy';
+import { RUNTIME_TARGET, type FrontendRuntimeTarget } from './runtimeTarget';
 
 declare const __PLETHORA_RUNTIME_TARGET__: string | undefined;
 
@@ -188,14 +190,15 @@ function coerceError(err: unknown, context?: string): Error {
   }
 }
 
-/**
- * Check if running in Tauri environment.
- * Bundled desktop/mobile builds set __PLETHORA_RUNTIME_TARGET__=tauri at compile
- * time; rely on that when WebView globals are not injected yet.
- */
-export function isTauri(): boolean {
-  if (typeof __PLETHORA_RUNTIME_TARGET__ !== 'undefined' && __PLETHORA_RUNTIME_TARGET__ === 'tauri') {
+export function resolveIsTauri(
+  runtimeTarget: FrontendRuntimeTarget = RUNTIME_TARGET,
+  dist: Distribution = distribution
+): boolean {
+  if (runtimeTarget === 'tauri') {
     return true;
+  }
+  if (runtimeTarget === 'pwa' || dist === 'web') {
+    return false;
   }
   if (typeof window !== 'undefined' && window.location) {
     const { protocol, hostname } = window.location;
@@ -210,10 +213,21 @@ export function isTauri(): boolean {
     }
   }
   return (
-    "__TAURI_INTERNALS__" in window ||
-    "__TAURI__" in window ||
-    /Tauri/i.test(navigator.userAgent)
+    typeof window !== 'undefined' &&
+    ("__TAURI_INTERNALS__" in window ||
+      "__TAURI__" in window ||
+      /Tauri/i.test(navigator.userAgent))
   );
+}
+
+/**
+ * Check if running in Tauri environment.
+ * Bundled desktop/mobile builds set __PLETHORA_RUNTIME_TARGET__=tauri at compile
+ * time; PWA/web production builds treat runtimeTarget and distribution as an
+ * upper bound even if Tauri globals or user-agent strings are injected.
+ */
+export function isTauri(): boolean {
+  return resolveIsTauri(RUNTIME_TARGET, distribution);
 }
 
 export type Platform = 'mac' | 'windows' | 'linux' | 'unknown';

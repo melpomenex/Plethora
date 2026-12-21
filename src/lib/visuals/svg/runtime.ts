@@ -1,5 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
-import { isTauri } from "../../tauri";
+import { invokeCommand as invoke, isTauri } from "../../tauri";
 import { sanitizeSvg } from "./sanitizer";
 
 export interface RenderedSvgPng {
@@ -74,7 +73,7 @@ function withAbortAndTimeout<T>(
             if (settled) return;
             settled = true;
             cleanup();
-            reject(new Error(`SVG render timed out after ${timeoutMs}ms`));
+            reject(new DOMException(`SVG render timed out after ${timeoutMs}ms`, "TimeoutError"));
           }, timeoutMs)
         : undefined;
 

@@ -1,10 +1,16 @@
+import { beforeEach as beforeProviderTest } from "vitest";
+import { setCloudAiDisclosurePresenter } from "../../../lib/privacy/cloudAiDisclosure";
+
+// Exercise the mocked provider after an explicit consent decision.
+beforeProviderTest(() => setCloudAiDisclosurePresenter(async () => true));
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import fixtures from "./fixtures/completions.json";
 import { chatWithLLM } from "../index";
 import { parseAnthropicCompletion, parseOpenAICompletion } from "../response";
 
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
-vi.mock("../../../lib/tauri", () => ({ invokeCommand: invoke, listen: vi.fn() }));
+vi.mock("../../../lib/tauri", () => ({ isTauri: () => true, invokeCommand: (...args: unknown[]) => args[0] === "llm_authorize_dispatch" ? Promise.resolve("test-ticket") : invoke(...args), listen: vi.fn() }));
 
 describe("LLM transport response normalization", () => {
   beforeEach(() => invoke.mockReset());

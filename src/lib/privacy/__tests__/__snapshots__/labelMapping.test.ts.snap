@@ -4,41 +4,18 @@ exports[`ASC privacy-label draft generator (Change C §3.2) > produces a stable 
 {
   "collectedData": [
     {
-      "dataType": "purchases",
-      "linkedToIdentity": true,
-      "purposes": [
-        "app_functionality",
-      ],
-      "sourceDisclosureIds": [
-        "store_transactions",
-      ],
-      "usedForTracking": false,
-    },
-    {
-      "dataType": "usage_data",
-      "linkedToIdentity": false,
-      "purposes": [
-        "analytics",
-      ],
-      "sourceDisclosureIds": [
-        "web_analytics",
-      ],
-      "usedForTracking": false,
-    },
-    {
       "dataType": "user_content",
       "linkedToIdentity": true,
       "purposes": [
         "app_functionality",
       ],
       "sourceDisclosureIds": [
-        "cloud_sync",
         "cloud_backup",
         "cloud_ai_intelligence",
         "cloud_document_processing",
         "cloud_tts",
         "cloud_transcription",
-        "cloud_web_capture",
+        "rss_smart_feeds",
       ],
       "usedForTracking": false,
     },
@@ -56,23 +33,10 @@ exports[`ASC privacy-label draft generator (Change C §3.2) > produces a stable 
     {
       "dataLeavesDevice": true,
       "dataTypes": [],
-      "id": "health_oauth_broker",
+      "id": "health_oauth",
       "linkedToIdentity": false,
       "name": "Wearable Provider Sign-in",
       "purposes": [],
-      "usedForTracking": false,
-    },
-    {
-      "dataLeavesDevice": true,
-      "dataTypes": [
-        "user_content",
-      ],
-      "id": "cloud_sync",
-      "linkedToIdentity": true,
-      "name": "End-to-End Encrypted Cloud Sync",
-      "purposes": [
-        "app_functionality",
-      ],
       "usedForTracking": false,
     },
     {
@@ -141,51 +105,25 @@ exports[`ASC privacy-label draft generator (Change C §3.2) > produces a stable 
       "usedForTracking": false,
     },
     {
-      "dataLeavesDevice": true,
-      "dataTypes": [
-        "user_content",
-      ],
-      "id": "cloud_web_capture",
-      "linkedToIdentity": true,
-      "name": "Web Inbox & Remote Capture",
-      "purposes": [
-        "app_functionality",
-      ],
-      "usedForTracking": false,
-    },
-    {
-      "dataLeavesDevice": true,
-      "dataTypes": [
-        "purchases",
-      ],
-      "id": "store_transactions",
-      "linkedToIdentity": true,
-      "name": "Store Transactions & Entitlements",
-      "purposes": [
-        "app_functionality",
-      ],
-      "usedForTracking": false,
-    },
-    {
-      "dataLeavesDevice": true,
-      "dataTypes": [
-        "usage_data",
-      ],
-      "id": "web_analytics",
-      "linkedToIdentity": false,
-      "name": "Web Analytics (Web/PWA builds only)",
-      "purposes": [
-        "analytics",
-      ],
-      "usedForTracking": false,
-    },
-    {
       "dataLeavesDevice": false,
       "dataTypes": [],
       "id": "telemetry_crash_reporting",
       "linkedToIdentity": false,
       "name": "Diagnostics & Crash Reporting (Not Currently Shipped)",
       "purposes": [],
+      "usedForTracking": false,
+    },
+    {
+      "dataLeavesDevice": true,
+      "dataTypes": [
+        "user_content",
+      ],
+      "id": "rss_smart_feeds",
+      "linkedToIdentity": false,
+      "name": "RSS Smart Feeds (Optional Cloud / Hybrid Classification)",
+      "purposes": [
+        "app_functionality",
+      ],
       "usedForTracking": false,
     },
   ],

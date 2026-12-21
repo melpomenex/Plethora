@@ -73,7 +73,9 @@ impl WearableImportAdapter for WhoopExportAdapter {
                     format_label: "WHOOP Data Export (.zip)".to_string(),
                     confidence: DetectionConfidence::Confident,
                     score: 98,
-                    reasons: vec!["Archive contains WHOOP sleeps.csv / physiological_cycles.csv".to_string()],
+                    reasons: vec![
+                        "Archive contains WHOOP sleeps.csv / physiological_cycles.csv".to_string(),
+                    ],
                 });
             }
             return None;
@@ -96,7 +98,9 @@ impl WearableImportAdapter for WhoopExportAdapter {
                 format_label: "WHOOP CSV Export".to_string(),
                 confidence: DetectionConfidence::Confident,
                 score: 96,
-                reasons: vec!["CSV headers match WHOOP sleeps.csv or physiological_cycles.csv".to_string()],
+                reasons: vec![
+                    "CSV headers match WHOOP sleeps.csv or physiological_cycles.csv".to_string(),
+                ],
             });
         }
         None
@@ -127,7 +131,12 @@ impl WearableImportAdapter for WhoopExportAdapter {
             let sleeps_idx = archive
                 .entries()
                 .iter()
-                .find(|e| !e.is_dir && e.normalized_path.to_ascii_lowercase().ends_with("sleeps.csv"))
+                .find(|e| {
+                    !e.is_dir
+                        && e.normalized_path
+                            .to_ascii_lowercase()
+                            .ends_with("sleeps.csv")
+                })
                 .map(|e| e.index);
             let cycles_idx = archive
                 .entries()
@@ -157,7 +166,15 @@ impl WearableImportAdapter for WhoopExportAdapter {
                     });
                 }
                 archive.stream_entry(idx, cancel, |r| {
-                    parse_whoop_sleeps_csv(r, streaming_limits, cancel, now, &mut batch, &mut invalid_records, &mut row_errors)
+                    parse_whoop_sleeps_csv(
+                        r,
+                        streaming_limits,
+                        cancel,
+                        now,
+                        &mut batch,
+                        &mut invalid_records,
+                        &mut row_errors,
+                    )
                 })?;
             }
             if let Some(idx) = cycles_idx {
@@ -233,7 +250,9 @@ fn parse_whoop_sleeps_csv<R: Read>(
 ) -> Result<(), ImportError> {
     let mut csv = CsvStreamReader::new(reader, ',', *limits);
     let Some(headers) = csv.next_row()? else {
-        return Err(ImportError::InvalidInput("WHOOP sleeps.csv is empty".into()));
+        return Err(ImportError::InvalidInput(
+            "WHOOP sleeps.csv is empty".into(),
+        ));
     };
     let col: HashMap<String, usize> = headers
         .iter()
@@ -259,14 +278,18 @@ fn parse_whoop_sleeps_csv<R: Read>(
         };
         let tz_off = get("cycle timezone").and_then(parse_utc_offset_secs);
 
-        let Ok((start_ms, s_off)) = parse_timestamp_with_offset(row.get(onset_idx).map(|s| s.as_str()).unwrap_or("")) else {
+        let Ok((start_ms, s_off)) =
+            parse_timestamp_with_offset(row.get(onset_idx).map(|s| s.as_str()).unwrap_or(""))
+        else {
             *invalid_records += 1;
             if row_errors.len() < 25 {
                 row_errors.push(format!("Row {row_num}: invalid Sleep onset"));
             }
             continue;
         };
-        let Ok((end_ms, e_off)) = parse_timestamp_with_offset(row.get(wake_idx).map(|s| s.as_str()).unwrap_or("")) else {
+        let Ok((end_ms, e_off)) =
+            parse_timestamp_with_offset(row.get(wake_idx).map(|s| s.as_str()).unwrap_or(""))
+        else {
             *invalid_records += 1;
             continue;
         };
@@ -317,7 +340,11 @@ fn parse_whoop_sleeps_csv<R: Read>(
             light_mins,
             deep_mins,
             rem_mins,
-            sleep_kind: if is_nap { SleepKind::Nap } else { SleepKind::MainSleep },
+            sleep_kind: if is_nap {
+                SleepKind::Nap
+            } else {
+                SleepKind::MainSleep
+            },
             provider_sleep_kind: Some(if is_nap { "nap" } else { "sleep" }.to_string()),
             quality_flags: flags,
             quality_score: 0.93,
@@ -351,7 +378,10 @@ fn parse_whoop_sleeps_csv<R: Read>(
             });
         }
 
-        if let Some(resp) = get("respiratory rate (rpm)").and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0) {
+        if let Some(resp) = get("respiratory rate (rpm)")
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+        {
             let p_ext = format!("whoop_resp_{end_ms}");
             batch.physio_observations.push(PhysiologicalObservation {
                 id: format!("obs_{p_ext}"),
@@ -404,7 +434,9 @@ fn parse_whoop_cycles_csv<R: Read>(
             col.get(name).and_then(|&i| row.get(i)).map(|s| s.trim())
         };
         let tz_off = get("cycle timezone").and_then(parse_utc_offset_secs);
-        let Ok((cycle_ms, c_off)) = parse_timestamp_with_offset(row.get(start_idx).map(|s| s.as_str()).unwrap_or("")) else {
+        let Ok((cycle_ms, c_off)) =
+            parse_timestamp_with_offset(row.get(start_idx).map(|s| s.as_str()).unwrap_or(""))
+        else {
             continue;
         };
         let rep_date = crate::health::time::local_date_string(cycle_ms, c_off.or(tz_off));
@@ -429,7 +461,10 @@ fn parse_whoop_cycles_csv<R: Read>(
             });
         }
 
-        if let Some(hrv) = get("heart rate variability (ms)").and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0) {
+        if let Some(hrv) = get("heart rate variability (ms)")
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+        {
             let ext = format!("whoop_hrv_{cycle_ms}");
             batch.physio_observations.push(PhysiologicalObservation {
                 id: format!("obs_{ext}"),
@@ -453,7 +488,10 @@ fn parse_whoop_cycles_csv<R: Read>(
             });
         }
 
-        if let Some(rhr) = get("resting heart rate (bpm)").and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0) {
+        if let Some(rhr) = get("resting heart rate (bpm)")
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+        {
             let ext = format!("whoop_rhr_{cycle_ms}");
             batch.physio_observations.push(PhysiologicalObservation {
                 id: format!("obs_{ext}"),
@@ -477,7 +515,10 @@ fn parse_whoop_cycles_csv<R: Read>(
             });
         }
 
-        if let Some(spo2) = get("blood oxygen %").and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0) {
+        if let Some(spo2) = get("blood oxygen %")
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+        {
             let ext = format!("whoop_spo2_{cycle_ms}");
             batch.physio_observations.push(PhysiologicalObservation {
                 id: format!("obs_{ext}"),
@@ -501,7 +542,10 @@ fn parse_whoop_cycles_csv<R: Read>(
             });
         }
 
-        if let Some(temp) = get("skin temp (celsius)").and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite()) {
+        if let Some(temp) = get("skin temp (celsius)")
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+        {
             let ext = format!("whoop_temp_{cycle_ms}");
             batch.physio_observations.push(PhysiologicalObservation {
                 id: format!("obs_{ext}"),

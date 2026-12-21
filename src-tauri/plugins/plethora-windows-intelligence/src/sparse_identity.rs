@@ -95,12 +95,7 @@ impl RegistrationReport {
     /// "version already registered" error is still a success for our purposes —
     /// the identity we wanted is present, and treating it as a failure would
     /// make a repair install look broken.
-    pub fn from_process_result(
-        msix: &Path,
-        external: &Path,
-        success: bool,
-        output: &str,
-    ) -> Self {
+    pub fn from_process_result(msix: &Path, external: &Path, success: bool, output: &str) -> Self {
         let trimmed = output.trim();
         let (outcome, error_code, error_message) = if success {
             (RegistrationOutcome::Registered, None, None)
@@ -213,7 +208,10 @@ pub fn first_error_code(text: &str) -> Option<String> {
 /// launch failure came from a zh-CN machine), so matching English prose alone
 /// would be locale-fragile.
 pub fn is_already_registered(text: &str) -> bool {
-    if error_codes(text).iter().any(|code| code == ERROR_ALREADY_REGISTERED) {
+    if error_codes(text)
+        .iter()
+        .any(|code| code == ERROR_ALREADY_REGISTERED)
+    {
         return true;
     }
     let lowered = text.to_ascii_lowercase();
@@ -251,7 +249,9 @@ mod tests {
     fn registration_command_quotes_paths_with_spaces_and_non_ascii() {
         let (msix, external) = paths();
         let command = add_appx_package_command(&msix, &external);
-        assert!(command.contains("Add-AppxPackage -Path 'C:\\Program Files\\Plethora 学習\\PlethoraIdentity.msix'"));
+        assert!(command.contains(
+            "Add-AppxPackage -Path 'C:\\Program Files\\Plethora 学習\\PlethoraIdentity.msix'"
+        ));
         assert!(command.contains("-ExternalLocation 'C:\\Program Files\\Plethora 学習'"));
         assert!(command.starts_with("$ErrorActionPreference = 'Stop';"));
     }
@@ -270,7 +270,17 @@ mod tests {
     fn shell_arguments_keep_the_command_as_one_argument() {
         let command = add_appx_package_command(&paths().0, &paths().1);
         let args = power_shell_args(&command);
-        assert_eq!(&args[..6], &["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"]);
+        assert_eq!(
+            &args[..6],
+            &[
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command"
+            ]
+        );
         assert_eq!(args.last().map(String::as_str), Some(command.as_str()));
         assert_eq!(args.len(), 7);
     }
@@ -330,7 +340,8 @@ mod tests {
     #[test]
     fn failure_without_a_code_still_carries_the_raw_message() {
         let (msix, external) = paths();
-        let report = RegistrationReport::from_process_result(&msix, &external, false, "Access denied");
+        let report =
+            RegistrationReport::from_process_result(&msix, &external, false, "Access denied");
         assert_eq!(report.outcome, RegistrationOutcome::Failed);
         assert_eq!(report.error_code, None);
         assert_eq!(report.error_message.as_deref(), Some("Access denied"));
@@ -338,13 +349,14 @@ mod tests {
 
     #[test]
     fn skipped_reports_never_claim_an_attempt() {
-        let report = RegistrationReport::skipped("identity package not found").with_paths(
-            Some(Path::new(r"D:\Plethora\PlethoraIdentity.msix")),
-            None,
-        );
+        let report = RegistrationReport::skipped("identity package not found")
+            .with_paths(Some(Path::new(r"D:\Plethora\PlethoraIdentity.msix")), None);
         assert!(!report.attempted);
         assert_eq!(report.outcome, RegistrationOutcome::Skipped);
-        assert_eq!(report.skipped_reason.as_deref(), Some("identity package not found"));
+        assert_eq!(
+            report.skipped_reason.as_deref(),
+            Some("identity package not found")
+        );
         assert_eq!(
             report.msix_path.as_deref(),
             Some(r"D:\Plethora\PlethoraIdentity.msix")
@@ -354,10 +366,10 @@ mod tests {
 
     #[test]
     fn error_code_extraction_is_bounded_and_loud() {
-        assert_eq!(error_codes("failed: 0x80073CF9 and 0x800b0109"), vec![
-            "0x80073CF9".to_string(),
-            "0x800B0109".to_string()
-        ]);
+        assert_eq!(
+            error_codes("failed: 0x80073CF9 and 0x800b0109"),
+            vec!["0x80073CF9".to_string(), "0x800B0109".to_string()]
+        );
         assert_eq!(error_codes("0x1234 and 0xZZZZZZZZ"), Vec::<String>::new());
         assert_eq!(first_error_code("no codes here"), None);
     }
@@ -377,8 +389,14 @@ mod tests {
         assert_eq!(payload["lastAttempt"]["attempted"], true);
         assert_eq!(payload["lastAttempt"]["outcome"], "failed");
         assert_eq!(payload["lastAttempt"]["errorCode"], ERROR_UNTRUSTED_ROOT);
-        assert_eq!(payload["lastAttempt"]["msixPath"], msix.display().to_string());
-        assert_eq!(payload["lastAttempt"]["externalLocation"], external.display().to_string());
+        assert_eq!(
+            payload["lastAttempt"]["msixPath"],
+            msix.display().to_string()
+        );
+        assert_eq!(
+            payload["lastAttempt"]["externalLocation"],
+            external.display().to_string()
+        );
         assert!(payload["lastAttempt"]["errorMessage"].is_string());
 
         let skipped = RegistrationReport::skipped("no package");

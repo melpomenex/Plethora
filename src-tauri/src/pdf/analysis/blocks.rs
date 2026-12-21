@@ -368,7 +368,10 @@ mod tests {
             join_block_text(&["殊荣，".into(), "从".into(), "1791".into(), "年".into()]),
             "殊荣，从1791年"
         );
-        assert_eq!(join_block_text(&["名字；".into(), "主殿".into()]), "名字；主殿");
+        assert_eq!(
+            join_block_text(&["名字；".into(), "主殿".into()]),
+            "名字；主殿"
+        );
         assert_eq!(join_block_text(&["café".into()]), "café");
     }
 

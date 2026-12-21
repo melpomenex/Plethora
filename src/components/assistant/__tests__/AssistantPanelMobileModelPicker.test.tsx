@@ -308,7 +308,8 @@ describe("mobile AI-engine picker", () => {
       settings: { ...state.settings, general: { ...state.settings.general, language: "de" } },
     }));
     render(<AssistantPanel {...mobileProps} />);
-    await openPicker();
+    fireEvent.click(screen.getByTitle("Aktives KI-Modell ändern"));
+    await waitFor(() => expect(pickerElement()).not.toBeNull());
 
     expect(screen.getByRole("heading", { name: "KI-Engine-Center" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ollama, llama3.2, Aktiv" })).toBeInTheDocument();

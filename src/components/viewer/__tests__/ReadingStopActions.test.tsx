@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { useShortcutStore } from "../../common/KeyboardShortcuts";
 import { ReadingStopActions, type ReadingStopReceipt } from "../ReadingStopActions";
 import { Calendar } from "../../../lib/readingContinuation/calendar";
 import { decide, initial, type State } from "../../../lib/readingContinuation/model";
@@ -14,7 +15,7 @@ const calendar = new Calendar(now, {
   offsets: [[from, 0]],
 });
 
-function harness(state = initial()) {
+function harness(state = initial(), compact = false) {
   const onCommitted = vi.fn();
   const commit = vi.fn(async (requestId: string, action: Parameters<typeof decide>[1]) => ({
     requestId,
@@ -27,6 +28,7 @@ function harness(state = initial()) {
       calendar={calendar}
       state={state}
       standardRevisitDays={7}
+      compact={compact}
       commit={commit}
       undo={undo}
       onCommitted={onCommitted}
@@ -37,6 +39,53 @@ function harness(state = initial()) {
 }
 
 describe("reading stop controls", () => {
+  it.each([
+    ["1", "Continue later", "Continue"],
+    ["2", "Skip for now", "Skip"],
+    ["3", "Done reading", { Flag: ["done", true] }],
+    ["4", "Available now", { Pick: calendar.today }],
+  ] as const)("shows and runs Alt+%s for %s", async (key, name, action) => {
+    const { commit, onCommitted } = harness();
+    expect(screen.getByRole("button", { name })).toHaveAttribute("title", `${name} (Alt+${key})`);
+    fireEvent.keyDown(window, { key, altKey: true });
+    expect(commit).toHaveBeenCalledExactlyOnceWith("req-1", action);
+    await waitFor(() => expect(onCommitted).toHaveBeenCalledTimes(1));
+  });
+
+  it("opens the compact date choices without committing and ignores typing and repeats", () => {
+    const { commit } = harness(initial(), true);
+    fireEvent.keyDown(window, { key: "5", altKey: true });
+    expect(screen.getByRole("button", { name: "Change date" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Change date" })).toHaveFocus();
+    fireEvent.keyDown(document.querySelector("input[type=date]")!, { key: "2", altKey: true });
+    fireEvent.keyDown(window, { key: "1", altKey: true, repeat: true });
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it("recognizes Option plus a number even when the keyboard produces a symbol", async () => {
+    const { commit, onCommitted } = harness();
+    fireEvent.keyDown(window, { key: "¡", code: "Digit1", altKey: true });
+    await waitFor(() => expect(onCommitted).toHaveBeenCalledTimes(1));
+    expect(commit).toHaveBeenCalledExactlyOnceWith("req-1", "Continue");
+  });
+
+  it("updates the hint and binding together when remapped", async () => {
+    const { commit, onCommitted } = harness();
+    const store = useShortcutStore.getState();
+    try {
+      act(() => store.updateShortcut("readingStop.skip", { key: "x" }));
+      expect(screen.getByRole("button", { name: "Skip for now" })).toHaveAttribute("title", "Skip for now (X)");
+      fireEvent.keyDown(window, { key: "2", altKey: true });
+      expect(commit).not.toHaveBeenCalled();
+      fireEvent.keyDown(window, { key: "x" });
+      await waitFor(() => expect(onCommitted).toHaveBeenCalledTimes(1));
+      expect(commit).toHaveBeenCalledExactlyOnceWith("req-1", "Skip");
+    } finally {
+      act(() => store.resetShortcut("readingStop.skip"));
+    }
+  });
+
+
   it("commits once at an ordinary stop, then announces tomorrow and advances once", async () => {
     const { commit, onCommitted } = harness();
     let resolve!: (receipt: ReadingStopReceipt) => void;
@@ -102,6 +151,31 @@ describe("reading stop controls", () => {
     await waitFor(() =>
       expect(commit).toHaveBeenCalledExactlyOnceWith("req-1", { Pick: "2026-12-12" })
     );
+  });
+
+  it("discloses both secondary actions on mobile and saves Available now through the date command", async () => {
+    const state = decide(initial(), { Pick: "2026-12-18" }, calendar, ["1", "actor", "1"]);
+    const { commit, onCommitted } = harness(state, true);
+    const more = screen.getByRole("button", { name: "More" });
+    for (const name of ["Continue later", "Skip for now", "Done reading"]) {
+      expect(screen.getByRole("button", { name })).toBeVisible();
+    }
+    expect(screen.queryByRole("button", { name: "Available now" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Change date" })).toBeNull();
+    fireEvent.click(more);
+    const change = screen.getByRole("button", { name: "Change date" });
+    fireEvent.click(change);
+    fireEvent.keyDown(screen.getByRole("group", { name: "Choose reading date" }), { key: "Escape" });
+    expect(change).toHaveFocus();
+    const available = screen.getByRole("button", { name: "Available now" });
+    fireEvent.keyDown(available, { key: "Escape" });
+    expect(more).toHaveFocus();
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole("button", { name: "Available now" }));
+    await waitFor(() => expect(onCommitted).toHaveBeenCalledTimes(1));
+    expect(commit).toHaveBeenCalledExactlyOnceWith("req-1", { Pick: "2026-12-12" });
+    expect(screen.getByRole("status")).toHaveTextContent("Available now");
+    expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
   });
 
   it("shows on-demand offer explanation and Reopen/Suspend alongside Undo without numeric grades", async () => {

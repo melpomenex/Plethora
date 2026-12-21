@@ -66,12 +66,14 @@ import {
   type ReadingForegroundProposal,
 } from "../lib/readingContinuation/commands";
 import { readerCalendar } from "../lib/readingContinuation/hostCalendar";
+import { videoReadingCheckpoint } from "../lib/readingContinuation/videoCheckpoint";
 import type { OfferLane } from "../lib/readingContinuation/projection";
 import {
   buildScrollReadingScope,
+  canonicalSlotDocumentId,
   nextEligibleReadingSlot,
 } from "./queueScrollReadingStop";
-import type { ReadingStopActionsProps } from "../components/viewer/ReadingStopActions";
+import { ReadingStopActions, ReadingStopUnavailable, type ReadingStopActionsProps } from "../components/viewer/ReadingStopActions";
 import { rateDocumentEngaging, getSmartStartPosition } from "../api/algorithm";
 import { getDueItems, getLearningItem, type LearningItem } from "../api/learning-items";
 import { normalizeLearningItem } from "../api/normalizeLearningItem";
@@ -82,7 +84,7 @@ import { deleteVideoExtract, setVideoExtractQueueMembership } from "../api/video
 import { createExtract, deleteExtract, getExtract, updateExtract, type Extract } from "../api/extracts";
 import { dispatchPriorityCommit, resolveDisplaySlider, resolveExtractDisplaySlider } from "../services/priority/priorityCommit";
 import { usePriorityPopup } from "../components/documents/usePriorityPopup";
-import { eventMatchesCombo, getShortcutCombo } from "../components/common/KeyboardShortcuts";
+import { eventMatchesCombo, getShortcutCombo, matchingReadingShortcut } from "../components/common/KeyboardShortcuts";
 import {
   buildNeuralQueue,
   getNeuralQueueResolvedFront,
@@ -2499,14 +2501,15 @@ export function QueueScrollPage() {
 
   // Rendered item tracks the active item identity (R06)
   const renderedItem = scrollItems[currentIndex];
-  const readingStopHost = useReaderStopSession(
-    renderedItem?.type === "document" ? renderedItem.documentId : undefined
-  );
+  const renderedReadingDocId = renderedItem?.type === "document" || renderedItem?.type === "podcast"
+    ? canonicalSlotDocumentId(renderedItem, podcastDocIds) ?? undefined
+    : undefined;
+  const readingStopHost = useReaderStopSession(renderedReadingDocId);
+  const podcastReadingSample = useRef<{ documentId: string; seconds: number } | null>(null);
   const [readingDock, setReadingDock] = useState<HTMLDivElement | null>(null);
   const [readingDockLift, setReadingDockLift] = useState(0);
-  const readingDockPosition = settings.scrollQueue.readingControlsPosition ?? "bottom";
   useLayoutEffect(() => {
-    if (!readingDock || readingDockPosition !== "bottom" || isMobile || !isActiveTab) {
+    if (!readingDock || readingDock.dataset.edge !== "bottom" || isMobile || !isActiveTab) {
       setReadingDockLift(0);
       return;
     }
@@ -2522,8 +2525,10 @@ export function QueueScrollPage() {
       observer?.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [readingDock, readingDockPosition, isMobile, isActiveTab]);
-  const allowsNumericReadingRating = currentItem?.type !== "document" || readingStopHost.legacyAllowed;
+  }, [readingDock, settings.scrollQueue.readingControlsPosition, isMobile, isActiveTab]);
+  const allowsNumericReadingRating =
+    (currentItem?.type !== "document" && currentItem?.type !== "podcast") ||
+    (currentItem.id === renderedItem?.id && readingStopHost.legacyAllowed);
 
   const rss = renderedItem?.rssItem;
   const rssSource = showFullContent ? fullContentMap.get(rss?.id ?? "") || rss?.fullContent
@@ -3568,7 +3573,7 @@ export function QueueScrollPage() {
   );
 
   const onReadingStop: ReadingStopActionsProps["onCommitted"] = (receipt, action) => {
-    if (!readingStopHost.session || !renderedItem?.documentId) return;
+    if (!readingStopHost.session || !renderedItem || !renderedReadingDocId) return;
     if (
       action !== "Continue" && action !== "Skip" &&
       !(typeof action === "object" && ("Pick" in action ||
@@ -3592,7 +3597,7 @@ export function QueueScrollPage() {
       return current.active && current.tab === origin.tab && current.item === origin.item &&
         scrollItemsRef.current === slots && currentIndexRef.current === index;
     };
-    void nextEligibleReadingSlot(slots, index, getReadingStopContext, Date.now, stillCurrent).then((next) => {
+    void nextEligibleReadingSlot(slots, index, getReadingStopContext, Date.now, stillCurrent, podcastDocIds).then((next) => {
       if (next === null || !stillCurrent()) return;
       setRecentReadingStop({
         request: receipt.requestId,
@@ -4222,6 +4227,9 @@ export function QueueScrollPage() {
         return;
       }
 
+      // The dock owns its configured keys, even when remapped to Space or an arrow.
+      if (readingDock && matchingReadingShortcut(e)) return;
+
       // Keep Alt+P bound to the queue item's priority. The embedded
       // DocumentViewer has its own document-only shortcut, but the overlay
       // also reviews extracts whose priority belongs to the extract itself.
@@ -4286,6 +4294,7 @@ export function QueueScrollPage() {
         itemType: currentItem?.type,
         flashcardRevealed: flashcardRevealedRef.current,
         isRating,
+        ratingAllowed: allowsNumericReadingRating,
         // Native 0-5 grade keys apply ONLY to flashcards (the one item type
         // scheduled by the Adaptive/Precision flashcard scheduler); documents and
         // extracts keep 1-4 keys matching their on-screen buttons.
@@ -4386,7 +4395,7 @@ export function QueueScrollPage() {
 
     window.addEventListener("keydown", handleKeyDown, { capture: true });
     return () => window.removeEventListener("keydown", handleKeyDown, { capture: true });
-  }, [currentItem, currentItem?.type, isRating, goToNext, goToPrevious, isFullscreen, toggleFullscreen, activeTabId, closeTab, settings.interface.volumeRockerScroll, settings.learning.algorithm, editingLearningItem, isActiveTab, openCurrentItemPriority]);
+  }, [readingDock, currentItem, currentItem?.type, isRating, allowsNumericReadingRating, goToNext, goToPrevious, isFullscreen, toggleFullscreen, activeTabId, closeTab, settings.interface.volumeRockerScroll, settings.learning.algorithm, editingLearningItem, isActiveTab, openCurrentItemPriority]);
 
   // Bridge for TikTok-style vertical paging originating inside the EPUB iframe.
   // Touches inside epub.js's iframe are isolated from the parent document, so the
@@ -5611,6 +5620,7 @@ export function QueueScrollPage() {
                 key={renderedItem.documentId}
                 documentId={renderedItem.documentId!}
                 onReadingControlsDock={setReadingDock}
+                readingStopUnavailable={readingStopHost.failed}
                 readingStopSession={readingStopHost.session ? {
                   ...readingStopHost.session,
                   offerReason: offerReasonMapRef.current.get(renderedItem.documentId!),
@@ -5875,12 +5885,14 @@ export function QueueScrollPage() {
               </div>
             </div>
           ) : renderedItem?.type === "podcast" && renderedItem.podcastEpisode ? (
+            <div className="flex h-full min-h-0 flex-col">
+            <div className="min-h-0 flex-1">
             <AudiobookViewer
               key={renderedItem.podcastEpisode.id}
               document={{
                 // Prefer the real Document.id (resolved via importPodcastEpisodeAsDocument)
                 // so extracts taken from the transcript persist to a genuine document row.
-                id: podcastDocIds[renderedItem.podcastEpisode.id] || renderedItem.podcastEpisode.id,
+                id: renderedReadingDocId ?? renderedItem.podcastEpisode.id,
                 title: renderedItem.podcastEpisode.title,
                 filePath: "",
                 fileType: "audio",
@@ -5895,6 +5907,11 @@ export function QueueScrollPage() {
               remoteAudioUrl={renderedItem.podcastEpisode.audioUrl}
               episodeId={renderedItem.podcastEpisode.id}
               episodeTitle={renderedItem.podcastEpisode.title}
+              initialSeekTime={readingStopHost.session?.priorPosition?.type === "time"
+                ? readingStopHost.session.priorPosition.seconds : undefined}
+              onTimeUpdate={(seconds) => {
+                if (renderedReadingDocId) podcastReadingSample.current = { documentId: renderedReadingDocId, seconds };
+              }}
               onEpisodeEnded={() => {
                 // Mark as played and remove from queue
                 if (renderedItem.podcastEpisode) {
@@ -5906,6 +5923,25 @@ export function QueueScrollPage() {
               onBack={handleExit}
               hideTitleHeader={true}
             />
+            </div>
+            {renderedReadingDocId && (readingStopHost.session || readingStopHost.failed) && (
+              <div data-reading-controls-dock data-edge="bottom" ref={setReadingDock}
+                className="max-h-[45%] shrink-0 overflow-auto overscroll-contain border-t border-border bg-background px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] text-sm">
+                {readingStopHost.session
+                  ? <ReadingStopActions key={renderedReadingDocId} {...readingStopHost.session}
+                    compact={isMobile}
+                    onCommitted={onReadingStop}
+                    onOpenPriority={openCurrentItemPriority}
+                    commit={(request, action) => readingStopHost.session!.commit(request, action, () => {
+                      if (!currentReadingHost.current.active || currentReadingHost.current.item !== renderedItem.id)
+                        return null;
+                      return videoReadingCheckpoint(renderedReadingDocId, podcastReadingSample.current, undefined,
+                        readingStopHost.session?.priorPosition);
+                    })} />
+                  : <ReadingStopUnavailable onRetry={readingStopHost.refresh} />}
+              </div>
+            )}
+            </div>
           ) : renderedItem?.type === "extract" && renderedItem.extract ? (
             <ExtractScrollItem
               key={renderedItem.extract.id}

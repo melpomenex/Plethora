@@ -12,8 +12,7 @@ try { purgeRetiredTranscriptSettings(localStorage); } catch { /* Storage blocked
  *   (`getItem(new) === oldValue`) before the legacy key is removed.
  * - An existing new key is NEVER overwritten (the app may have written newer
  *   data since a previous migration attempt).
- * - Keys owned by `syncResidueCleanup` (the removed real-time sync residue)
- *   are deleted by that module, not migrated here.
+ * - Legacy sync keys remain untouched for recovery.
  *
  * Dual-read window: readers use {@link migratedGetItem}, which falls back to
  * the legacy key when the new one is absent, for one release after the

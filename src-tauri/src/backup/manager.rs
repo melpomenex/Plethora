@@ -32,7 +32,6 @@ use crate::models::{Document, DocumentMetadata, FileType};
 pub struct BackupManager {
     db: Database,
     db_path: PathBuf,
-    temp_dir: PathBuf,
 }
 
 impl BackupManager {
@@ -41,18 +40,7 @@ impl BackupManager {
     /// `db_path` is the path to the live SQLite database file on disk,
     /// needed for SQLite online backup during restore.
     pub fn new(db: Database, db_path: PathBuf) -> Result<Self, AppError> {
-        let temp_dir = std::env::temp_dir().join("plethora-backups");
-
-        Ok(Self {
-            db,
-            db_path,
-            temp_dir,
-        })
-    }
-
-    /// Get the temporary backup directory
-    fn get_temp_dir(&self) -> PathBuf {
-        self.temp_dir.clone()
+        Ok(Self { db, db_path })
     }
 
     // ── Public API ─────────────────────────────────────────────
@@ -68,7 +56,9 @@ impl BackupManager {
         let device_id = self.get_device_id();
         let app_version = env!("CARGO_PKG_VERSION").to_string();
 
-        let backup_dir = self.temp_dir.join(&backup_id);
+        let workspace = tempfile::tempdir()
+            .map_err(|_| AppError::Internal("Cannot create backup workspace".into()))?;
+        let backup_dir = workspace.path().join(&backup_id);
         fs::create_dir_all(&backup_dir)
             .await
             .map_err(|e| AppError::Internal(format!("Failed to create backup dir: {}", e)))?;
@@ -103,7 +93,9 @@ impl BackupManager {
         if options.include_settings {
             if let Some(ref settings) = options.settings_json {
                 let settings_path = backup_dir.join("settings.json");
-                fs::write(&settings_path, settings)
+                let settings = super::snapshot::settings(settings)
+                    .map_err(|_| AppError::Internal("Invalid backup settings".into()))?;
+                fs::write(&settings_path, &settings)
                     .await
                     .map_err(|e| AppError::Internal(format!("Failed to write settings: {}", e)))?;
                 file_count += 1;
@@ -301,13 +293,15 @@ impl BackupManager {
         }
 
         // 4. Write backup data to temp file
-        let zip_path = self.temp_dir.join(format!("{}.zip", backup_id));
+        let workspace = tempfile::tempdir()
+            .map_err(|_| AppError::Internal("Cannot create restore workspace".into()))?;
+        let zip_path = workspace.path().join("restore.zip");
         fs::write(&zip_path, &backup_data)
             .await
             .map_err(|e| AppError::Internal(format!("Failed to write backup file: {}", e)))?;
 
         // 5. Extract ZIP
-        let extract_dir = self.temp_dir.join(backup_id);
+        let extract_dir = workspace.path().join("restore");
         self.extract_backup(&zip_path, &extract_dir).await?;
         let _ = fs::remove_file(&zip_path).await;
 
@@ -340,7 +334,10 @@ impl BackupManager {
                 let settings = fs::read_to_string(&settings_path)
                     .await
                     .map_err(|e| AppError::Internal(format!("Failed to read settings: {}", e)))?;
-                restored_settings = Some(settings);
+                restored_settings = Some(
+                    super::snapshot::settings(&settings)
+                        .map_err(|_| AppError::Internal("Invalid backup settings".into()))?,
+                );
                 restored_items += 1;
             }
         }
@@ -423,16 +420,9 @@ impl BackupManager {
 
     /// Export the database to a file using SQLite VACUUM INTO
     async fn export_database(&self, path: &StdPath) -> Result<(), AppError> {
-        let pool = self.db.pool();
-
-        // VACUUM INTO exports a consistent snapshot to a new file
-        let safe_path = path.display().to_string().replace('\'', "''");
-        sqlx::query(&format!("VACUUM INTO '{}'", safe_path))
-            .execute(pool)
+        super::snapshot::export(self.db.pool(), path)
             .await
-            .map_err(|e| AppError::Internal(format!("Failed to export database: {}", e)))?;
-
-        Ok(())
+            .map_err(|_| AppError::Internal("Failed to prepare local database backup".into()))
     }
 
     /// Copy document files to backup directory

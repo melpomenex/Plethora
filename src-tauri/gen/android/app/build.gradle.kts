@@ -181,7 +181,7 @@ apply(from = "tauri.build.gradle.kts")
 // registration is cfg-gated. Keep these modules out of the Play package.
 if (play) {
     configurations.getByName("implementation").dependencies.removeAll {
-        it.name in setOf("plethora-playbilling", "tauri-plugin-shell")
+        it.name in setOf("tauri-plugin-shell")
     }
     configurations.matching { it.name.endsWith("ReleaseRuntimeClasspath") }.configureEach {
         resolutionStrategy.eachDependency {

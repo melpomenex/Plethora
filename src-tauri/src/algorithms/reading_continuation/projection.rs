@@ -211,7 +211,11 @@ impl Projection {
     pub fn peek(&self, p: Phase) -> Option<&Row> {
         self.peek_with_lane(p).map(|(r, _)| r)
     }
-    pub fn preview_with_lanes(&mut self, mut phase: Phase, limit: usize) -> Vec<(String, OfferLane)> {
+    pub fn preview_with_lanes(
+        &mut self,
+        mut phase: Phase,
+        limit: usize,
+    ) -> Vec<(String, OfferLane)> {
         let mut journal = vec![];
         for _ in 0..limit.min(10) {
             let Some((row, lane)) = self.peek_with_lane(phase) else {

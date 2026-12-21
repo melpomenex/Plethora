@@ -35,7 +35,7 @@ interface ResolvedImage {
   revokeOnDispose: boolean;
 }
 
-const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif"]);
+const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif", "heic", "heif", "tiff", "tif"]);
 
 function isWebUrl(value: string): boolean {
   return /^(https?:|blob:|data:)/i.test(value);

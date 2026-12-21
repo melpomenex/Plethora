@@ -68,7 +68,10 @@ pub(crate) fn router() -> Router<MediaServerState> {
         // compatibility, while primary opens use `/epub-entries/<token>/`
         // so epub.js fetches only the entries it needs on demand.
         .route("/epub/book.epub", get(epub_handler))
-        .route("/epub-entries/:token/*entry_path", get(epub_entries_handler))
+        .route(
+            "/epub-entries/:token/*entry_path",
+            get(epub_entries_handler),
+        )
 }
 
 type CachedZip = Arc<Mutex<ZipArchive<BufReader<std::fs::File>>>>;
@@ -111,10 +114,7 @@ impl EpubRegistry {
     }
 
     fn get_cached_archive(&mut self, token: &str) -> Option<CachedZip> {
-        let idx = self
-            .archive_cache
-            .iter()
-            .position(|(t, _)| t == token)?;
+        let idx = self.archive_cache.iter().position(|(t, _)| t == token)?;
         let entry = self.archive_cache.remove(idx);
         let arc = Arc::clone(&entry.1);
         self.archive_cache.push(entry);
@@ -213,8 +213,7 @@ async fn read_epub_entry(token: &str, entry_path: &str) -> Result<Vec<u8>, Statu
         let archive_arc = match cached_archive {
             Some(arc) => arc,
             None => {
-                let file =
-                    std::fs::File::open(&file_path).map_err(|_| StatusCode::NOT_FOUND)?;
+                let file = std::fs::File::open(&file_path).map_err(|_| StatusCode::NOT_FOUND)?;
                 let archive = ZipArchive::new(BufReader::new(file))
                     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
                 let arc = Arc::new(Mutex::new(archive));
@@ -272,20 +271,17 @@ async fn epub_entries_handler(
         Ok(bytes) => {
             let content_type = content_type_for_epub_entry(&entry_path);
             let len = bytes.len() as u64;
-            let mut response = response_with_body(
-                StatusCode::OK,
-                content_type,
-                len,
-                None,
-                Body::from(bytes),
-            );
+            let mut response =
+                response_with_body(StatusCode::OK, content_type, len, None, Body::from(bytes));
             response.headers_mut().insert(
                 header::CACHE_CONTROL,
                 HeaderValue::from_static("private, max-age=3600"),
             );
             response
         }
-        Err(StatusCode::NOT_FOUND) => (StatusCode::NOT_FOUND, "epub entry not found").into_response(),
+        Err(StatusCode::NOT_FOUND) => {
+            (StatusCode::NOT_FOUND, "epub entry not found").into_response()
+        }
         Err(status) => (status, "failed to read epub entry").into_response(),
     }
 }
@@ -454,7 +450,12 @@ pub(crate) fn resolve_epub_path_candidates(
             candidates.push(data_dir.join(&raw));
         }
         if let Some(file_name) = raw.file_name() {
-            candidates.push(data_dir.join("incrementum").join("documents").join(file_name));
+            candidates.push(
+                data_dir
+                    .join("incrementum")
+                    .join("documents")
+                    .join(file_name),
+            );
             candidates.push(data_dir.join("imports").join(file_name));
         }
     }
@@ -512,9 +513,7 @@ pub async fn get_epub_stream_url(
         metadata.len(),
         port
     );
-    Ok(format!(
-        "http://127.0.0.1:{port}/epub-entries/{token}/"
-    ))
+    Ok(format!("http://127.0.0.1:{port}/epub-entries/{token}/"))
 }
 
 #[cfg(test)]
@@ -782,8 +781,8 @@ mod tests {
         let path = root.join("book.epub");
         let file = fs::File::create(&path).expect("create zip");
         let mut writer = zip::ZipWriter::new(file);
-        let options = zip::write::FileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
+        let options =
+            zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         for (name, content) in entries {
             writer.start_file(*name, options).expect("start zip entry");
             writer.write_all(content).expect("write zip entry");
@@ -796,7 +795,8 @@ mod tests {
     async fn epub_entries_serves_individual_files_with_mime_types() {
         let container_xml = br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
         let opf = br#"<package version="3.0"></package>"#;
-        let chapter = br#"<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Hello</p></body></html>"#;
+        let chapter =
+            br#"<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Hello</p></body></html>"#;
         let css = b"body { color: #111; }";
         let png = b"\x89PNG\r\n\x1a\n";
 
@@ -812,9 +812,21 @@ mod tests {
         let app = router().with_state(test_state(&root));
 
         let req_cases: Vec<(&str, &str, &[u8])> = vec![
-            ("META-INF/container.xml", "application/xml; charset=utf-8", container_xml),
-            ("OEBPS/content.opf", "application/oebps-package+xml; charset=utf-8", opf),
-            ("OEBPS/ch1.xhtml", "application/xhtml+xml; charset=utf-8", chapter),
+            (
+                "META-INF/container.xml",
+                "application/xml; charset=utf-8",
+                container_xml,
+            ),
+            (
+                "OEBPS/content.opf",
+                "application/oebps-package+xml; charset=utf-8",
+                opf,
+            ),
+            (
+                "OEBPS/ch1.xhtml",
+                "application/xhtml+xml; charset=utf-8",
+                chapter,
+            ),
             ("OEBPS/Styles/main.css", "text/css; charset=utf-8", css),
             ("OEBPS/Images/cover.png", "image/png", png),
         ];

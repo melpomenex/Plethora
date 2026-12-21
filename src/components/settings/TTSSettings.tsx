@@ -79,6 +79,7 @@ import { resolveProviderKey, describeBorrowedSource } from "../../api/tts/auth";
 import type { TTSModelInfo, TTSVoiceInfo, TTSProviderId } from "../../api/tts/types";
 import type { PocketCustomVoice, PocketTTSStatus } from "../../api/pocketTts";
 import { getPocketModel, getPocketPreviewText, getPocketVoice } from "../../api/tts/pocketCatalog";
+import { getKokoroPreviewPhrase } from "../../api/tts/kokoroCatalog";
 import { getCatalog } from "../../api/tts/catalog";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { NumericInput } from "../common";
@@ -380,6 +381,7 @@ export function TTSSettings() {
   const [systemVoiceSearch, setSystemVoiceSearch] = useState("");
   const [showAllSystemVoices, setShowAllSystemVoices] = useState(false);
   const [systemPreviewingId, setSystemPreviewingId] = useState<string | null>(null);
+  const [kokoroPreviewingId, setKokoroPreviewingId] = useState<string | null>(null);
   const [newPronunciationWord, setNewPronunciationWord] = useState("");
   const [newPronunciationReplacement, setNewPronunciationReplacement] = useState("");
 
@@ -544,6 +546,15 @@ export function TTSSettings() {
     setOperationMessage(t("settings.ttsProviderSettingsSaved"));
   };
 
+  useEffect(() => {
+    setOverrideVoiceId("default");
+    setGeneratedAudioUrl("");
+  }, [tts.provider, tts.defaultVoiceId]);
+
+  useEffect(() => () => {
+    if (generatedAudioUrl.startsWith("blob:")) revokeOwnedObjectUrl(generatedAudioUrl);
+  }, [generatedAudioUrl]);
+
   const resetTTSSettings = () => {
     updateSettings({ tts: createDefaultTTSSettings() });
     setOperationState("idle");
@@ -655,6 +666,8 @@ export function TTSSettings() {
       return;
     }
 
+    browserPreviewController.current?.abort();
+    setGeneratedAudioUrl("");
     setOperationState("generating");
     setOperationMessage(t("settings.ttsGeneratingSpeech"));
 
@@ -674,7 +687,7 @@ export function TTSSettings() {
 
       const result = await generateSpeech(runtimeSettings, {
         text,
-        voiceId: overrideVoiceId === "default" ? undefined : overrideVoiceId,
+        voiceId: overrideVoiceId === "default" ? defaultVoice?.id : overrideVoiceId,
         presetId: overridePresetId === "default" ? undefined : overridePresetId,
       });
       setGeneratedAudioUrl(result.audioUrl);
@@ -770,7 +783,7 @@ export function TTSSettings() {
       setSystemPreviewingId(previewId);
       setOperationState("generating");
       setOperationMessage(t("settings.ttsGeneratingSpeech"));
-      setGeneratedAudioUrl(null);
+      setGeneratedAudioUrl("");
       const finish = (ok: boolean) => {
         setSystemPreviewingId((cur) => (cur === previewId ? null : cur));
         if (ok) {
@@ -795,10 +808,13 @@ export function TTSSettings() {
     const latestTts = useSettingsStore.getState().settings.tts ?? createDefaultTTSSettings();
     const voices = getVoicesForProvider(latestTts, provider);
     const config = getProviderSettings(latestTts, provider);
+    const matchingProfile = voices.find(
+      (v) => v.id === config.voiceId || v.voice === config.voiceId
+    );
     updateTTS({
       provider,
       requestMode: config.requestMode,
-      defaultVoiceId: config.voiceId || voices[0]?.id || latestTts.defaultVoiceId,
+      defaultVoiceId: matchingProfile?.id || config.voiceId || voices[0]?.id || latestTts.defaultVoiceId,
     });
   };
 
@@ -822,8 +838,13 @@ export function TTSSettings() {
     const previous = getProviderSettings(tts, provider);
     const recents = [voice.id, ...tts.recents.filter((id) => id !== voice.id)].slice(0, 20);
     const builtin = provider === "pocket" ? getPocketVoice(voice.id) : undefined;
+    const defaultVoiceId = builtin
+      ? `pocket-builtin-${builtin.id}`
+      : provider === "kokoro"
+        ? `kokoro-builtin-${voice.id}`
+        : voice.id;
     updateTTS({
-      defaultVoiceId: builtin ? `pocket-builtin-${builtin.id}` : voice.id,
+      defaultVoiceId,
       recents,
       providers: { ...tts.providers, [provider]: { ...previous, voiceId: voice.id } },
     });
@@ -836,6 +857,7 @@ export function TTSSettings() {
   const previewBrowserVoice = async (voice: TTSVoiceInfo, phrase: string) => {
     browserPreviewController.current?.abort();
     const controller = new AbortController();
+    controller.signal.addEventListener("abort", () => setKokoroPreviewingId(null), { once: true });
     browserPreviewController.current = controller;
     const previewSettings = {
       ...settings,
@@ -847,7 +869,12 @@ export function TTSSettings() {
         },
       },
     };
-    const sample = voice.provider === "pocket" ? getPocketPreviewText(getPocketModel(voice.modelId)?.language) : phrase;
+    const sample =
+      voice.provider === "pocket"
+        ? getPocketPreviewText(getPocketModel(voice.modelId)?.language)
+        : voice.provider === "kokoro"
+          ? getKokoroPreviewPhrase(voice.language)
+          : phrase;
     try {
       const result = await generateSpeech(previewSettings, { text: sample, voiceId: voice.id, signal: controller.signal });
       try {
@@ -869,12 +896,35 @@ export function TTSSettings() {
     }
   };
 
+  const toggleKokoroPreview = (voice: TTSVoiceProfile) => {
+    const id = voice.voice || voice.id;
+    if (kokoroPreviewingId === id) {
+      browserPreviewController.current?.abort();
+      setKokoroPreviewingId(null);
+      return;
+    }
+    setGeneratedAudioUrl("");
+    const preview = previewBrowserVoice({
+      id, name: voice.name, provider: "kokoro", modelId: activeProviderConfig.modelId,
+      language: voice.language,
+    }, generateText);
+    setKokoroPreviewingId(id);
+    const controller = browserPreviewController.current;
+    void preview.catch((error) => {
+      setOperationState("error");
+      setOperationMessage(getErrorMessage(error));
+    }).finally(() => {
+      if (browserPreviewController.current === controller) setKokoroPreviewingId(null);
+    });
+  };
+
   const isPocketProvider = tts.provider === "pocket";
   const isAndroidProvider = tts.provider === "android";
   // Pocket TTS bundles a desktop sidecar (no Android/iOS binary), so only offer
   // it on non-mobile Tauri builds. On mobile, show a note explaining why it's
   // unavailable and point users to System TTS instead.
   const showPocketOption = isTauri() && !isNativeMobile();
+  const showKokoroOption = isTauri() && !isNativeMobile();
   // System TTS uses the WebView's speechSynthesis (device speech engine). Offer
   // it whenever the API is present — that covers mobile (Android native TTS,
   // free/offline) and desktop browsers. (systemTtsAvailable/systemVoices are
@@ -938,6 +988,7 @@ export function TTSSettings() {
                   // provider is Android-only via the platform capability
                   // registry (never iOS). Hide each where it can't run.
                   if (adapter.id === "pocket") return showPocketOption;
+                  if (adapter.id === "kokoro") return showKokoroOption;
                   if (adapter.id === "android") return androidAdapterAvailable;
                   // Harness-only synthetic provider: never user-selectable.
                   if (adapter.id === "scenario-synth") return false;
@@ -1502,16 +1553,36 @@ export function TTSSettings() {
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
+                    {tts.provider === "kokoro" && (
+                      <button
+                        type="button"
+                        onClick={() => toggleKokoroPreview(voice)}
+                        className="rounded-md border border-border px-2 py-1 text-xs hover:bg-muted/50"
+                      >
+                        {kokoroPreviewingId === (voice.voice || voice.id) ? t("settings.ttsSystemStop") : t("settings.ttsSystemPreview")}
+                      </button>
+                    )}
                     <button
-                      onClick={() => updateTTS({ defaultVoiceId: voice.id })}
+                      onClick={() => {
+                        const provider = String(tts.provider) as TTSProvider;
+                        const previous = getProviderSettings(tts, provider);
+                        const selectedVoiceKey = voice.voice || voice.id;
+                        updateTTS({
+                          defaultVoiceId: voice.id,
+                          providers: {
+                            ...tts.providers,
+                            [provider]: { ...previous, voiceId: selectedVoiceKey },
+                          },
+                        });
+                      }}
                       className={cn(
                         "rounded-md border px-2 py-1 text-xs",
-                        tts.defaultVoiceId === voice.id
+                        defaultVoice?.id === voice.id
                           ? "border-primary bg-primary/10 text-primary"
                           : "border-border"
                       )}
                     >
-                      {tts.defaultVoiceId === voice.id
+                      {defaultVoice?.id === voice.id
                         ? t("settings.ttsDefault")
                         : t("settings.ttsSetDefault")}
                     </button>
@@ -1802,7 +1873,7 @@ export function TTSSettings() {
           </button>
         )}
 
-        {generatedAudioUrl && <audio controls src={generatedAudioUrl} className="w-full" />}
+        {generatedAudioUrl && <audio controls autoPlay={tts.provider === "kokoro"} src={generatedAudioUrl} className="w-full" />}
       </section>
 
       {/* Pronunciation Dictionary Section */}
@@ -2132,13 +2203,14 @@ export function TTSSettings() {
             const provider = String(tts.provider) as TTSProvider;
             const previous = getProviderSettings(tts, provider);
             const nextVoice =
-              model.supportedVoices === null ? previous.voiceId : model.supportedVoices[0] || "";
+              model.supportedVoices === null || model.supportedVoices.includes(previous.voiceId)
+                ? previous.voiceId : model.supportedVoices[0] || "";
             updateTTS({
               providers: {
                 ...tts.providers,
                 [provider]: { ...previous, modelId: model.id, voiceId: nextVoice },
               },
-              defaultVoiceId: nextVoice,
+              defaultVoiceId: providerVoices.find(v => v.voice === nextVoice)?.id ?? nextVoice,
             });
             setModelIdInput(model.id);
             setShowModelBrowser(false);

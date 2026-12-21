@@ -17,7 +17,7 @@ export function sourceFilesUnder(dir: string): string[] {
  * the i18n `t`: it must not be preceded by an identifier char, `.` or `$`,
  * which excludes `format(`, `split(`, `Math.abs(`, `setTimeout(` and friends.
  */
-const LITERAL_TRANSLATE_CALL = /(?<![A-Za-z0-9_$.])t\(\s*["']([A-Za-z0-9_.]+)["']/g;
+const LITERAL_TRANSLATE_CALL = /(?<![A-Za-z0-9_$.])t\(\s*["']([A-Za-z0-9_.]+)["'](?=\s*[,\)])/g;
 
 /**
  * Distinct literal keys passed to `t()` in `source`. Non-literal keys

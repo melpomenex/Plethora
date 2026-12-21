@@ -14,10 +14,6 @@ import {
   readProviderMessage,
   TranscriptionError,
 } from "../errors";
-import {
-  checkPremiumTranscriptionAllowed,
-  recordPremiumTranscriptionUsage,
-} from "../premiumGuard";
 import type {
   PartialTranscript,
   StreamingTranscriptionSession,
@@ -311,10 +307,6 @@ class DeepgramStreamingSession implements StreamingTranscriptionSession {
     const durationSeconds = this.finalSegments.at(-1)?.endMs
       ? (this.finalSegments.at(-1)!.endMs) / 1000
       : 0;
-    void recordPremiumTranscriptionUsage(durationSeconds, {
-      providerId: this.providerId,
-      model: DEEPGRAM_NOVA3_MODEL,
-    });
 
     const result: TranscriptionResult = {
       text: this.finalText,
@@ -409,11 +401,6 @@ async function postDeepgramTranscription(
   onProgress?.({ percent: 100, message: "Deepgram transcription complete" });
 
   const result = normalizeDeepgramResponse(payload, providerId, DEEPGRAM_NOVA3_MODEL);
-  const durationSeconds = result.durationSeconds ?? 0;
-  await recordPremiumTranscriptionUsage(durationSeconds, {
-    providerId,
-    model: DEEPGRAM_NOVA3_MODEL,
-  });
   return result;
 }
 
@@ -466,7 +453,6 @@ export class DeepgramProvider extends BaseProvider {
     }
 
     const settings = useSettingsStore.getState().settings;
-    await checkPremiumTranscriptionAllowed(settings, input.durationSeconds ?? 0);
 
     const language =
       options.language && options.language !== "auto" ? options.language : undefined;
@@ -491,7 +477,6 @@ export class DeepgramProvider extends BaseProvider {
     this.assertNotAborted(options.signal);
 
     const settings = useSettingsStore.getState().settings;
-    await checkPremiumTranscriptionAllowed(settings, input.durationSeconds ?? 0);
 
     const apiKey = resolveDeepgramApiKey(settings);
     if (!apiKey) {

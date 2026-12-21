@@ -107,7 +107,12 @@ fn build_macos_swift() {
     for src in &sources {
         cmd.arg(src);
     }
-    cmd.args(["-Xlinker", "-weak_framework", "-Xlinker", "FoundationModels"]);
+    cmd.args([
+        "-Xlinker",
+        "-weak_framework",
+        "-Xlinker",
+        "FoundationModels",
+    ]);
     cmd.args(["-Xlinker", "-weak_framework", "-Xlinker", "Translation"]);
     // Static Swift still references libswift_* at runtime; ensure the app can resolve them.
     cmd.args(["-Xlinker", "-rpath", "-Xlinker", "/usr/lib/swift"]);

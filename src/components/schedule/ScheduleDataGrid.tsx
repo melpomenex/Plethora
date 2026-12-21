@@ -412,7 +412,7 @@ function DataGridRow({
 }
 
 function actionAppliesToPostpone(item: ScheduleDayItem): boolean {
-  return item.itemType === "document" || item.itemType === "learning-item";
+  return !item.readingContinuation && (item.itemType === "document" || item.itemType === "learning-item");
 }
 
 function stabilityBar(severity: "good" | "warning" | "danger" | "neutral"): string {

@@ -38,23 +38,31 @@ fn try_build_phi_bridge() {
     let lib_path = out_dir.join("plethora_phi_silica.lib");
 
     // Windows App SDK cppwinrt headers via NuGet cache or explicit root.
-    let sdk_root = env::var("WINDOWS_APP_SDK_ROOT").ok().map(PathBuf::from).or_else(|| {
-        let home = env::var("USERPROFILE").or_else(|_| env::var("HOME")).unwrap_or_default();
-        let nuget = PathBuf::from(home).join(".nuget/packages/microsoft.windowsappsdk");
-        if nuget.is_dir() {
-            std::fs::read_dir(&nuget)
-                .ok()
-                .and_then(|entries| {
+    let sdk_root = env::var("WINDOWS_APP_SDK_ROOT")
+        .ok()
+        .map(PathBuf::from)
+        .or_else(|| {
+            let home = env::var("USERPROFILE")
+                .or_else(|_| env::var("HOME"))
+                .unwrap_or_default();
+            let nuget = PathBuf::from(home).join(".nuget/packages/microsoft.windowsappsdk");
+            if nuget.is_dir() {
+                std::fs::read_dir(&nuget).ok().and_then(|entries| {
                     entries
                         .filter_map(|e| e.ok())
                         .map(|e| e.path())
                         .filter(|p| p.is_dir())
-                        .max_by_key(|p| p.file_name().unwrap_or_default().to_string_lossy().to_string())
+                        .max_by_key(|p| {
+                            p.file_name()
+                                .unwrap_or_default()
+                                .to_string_lossy()
+                                .to_string()
+                        })
                 })
-        } else {
-            None
-        }
-    });
+            } else {
+                None
+            }
+        });
 
     if sdk_root.is_none() {
         println!("cargo:warning=Plethora Phi Silica bridge skipped: set WINDOWS_APP_SDK_ROOT or install Microsoft.WindowsAppSDK NuGet package");

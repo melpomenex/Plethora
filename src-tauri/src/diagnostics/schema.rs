@@ -178,13 +178,7 @@ impl InvestigationPreset {
                 Ipc,
                 BackgroundJobs,
             ],
-            Self::VideoPlayback => vec![
-                Media,
-                Graphics,
-                Transcription,
-                Ipc,
-                BackendRuntime,
-            ],
+            Self::VideoPlayback => vec![Media, Graphics, Transcription, Ipc, BackendRuntime],
             Self::AudioPlayback => vec![Media, Tts, Transcription, BackgroundJobs],
             Self::SlowApplication => vec![
                 FrontendRendering,
@@ -203,7 +197,10 @@ impl InvestigationPreset {
     }
 
     pub fn requires_restart_for_native_media(self) -> bool {
-        matches!(self, Self::VideoPlayback | Self::AudioPlayback | Self::GraphicsProblems)
+        matches!(
+            self,
+            Self::VideoPlayback | Self::AudioPlayback | Self::GraphicsProblems
+        )
     }
 }
 

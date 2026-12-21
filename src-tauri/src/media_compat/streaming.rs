@@ -68,9 +68,15 @@ async fn cors_middleware(req: Request<Body>, next: Next) -> Response {
 
 pub fn router() -> Router<crate::media_server::MediaServerState> {
     Router::new()
-        .route("/media-stream/:session_id/playlist.m3u8", get(playlist_handler))
+        .route(
+            "/media-stream/:session_id/playlist.m3u8",
+            get(playlist_handler),
+        )
         .route("/media-stream/:session_id/init.mp4", get(init_handler))
-        .route("/media-stream/:session_id/seg/:segment", get(segment_handler))
+        .route(
+            "/media-stream/:session_id/seg/:segment",
+            get(segment_handler),
+        )
         .layer(middleware::from_fn(cors_middleware))
 }
 
@@ -230,7 +236,9 @@ impl StreamingSessionManager {
             .insert(session_id.clone(), session);
 
         Ok(MediaStreamSessionInfo {
-            playlist_url: format!("http://127.0.0.1:{port}/media-stream/{session_id}/playlist.m3u8"),
+            playlist_url: format!(
+                "http://127.0.0.1:{port}/media-stream/{session_id}/playlist.m3u8"
+            ),
             session_id,
             duration_seconds,
             segment_duration_seconds: SEGMENT_DURATION_SECONDS,
@@ -258,10 +266,7 @@ impl StreamingSessionManager {
         let now = Instant::now();
         let candidates: Vec<(String, Arc<Mutex<StreamSession>>)> = {
             let guard = self.sessions.lock().await;
-            guard
-                .iter()
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect()
+            guard.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
         };
         let mut expired = Vec::new();
         for (id, session) in candidates {
@@ -386,10 +391,7 @@ pub fn build_hls_ffmpeg_args(
         push(&mut args, "-crf");
         push(
             &mut args,
-            profile
-                .and_then(|p| p.video_crf)
-                .unwrap_or(20)
-                .to_string(),
+            profile.and_then(|p| p.video_crf).unwrap_or(20).to_string(),
         );
         push(&mut args, "-threads");
         let cores = std::thread::available_parallelism()
@@ -439,15 +441,10 @@ pub fn build_hls_ffmpeg_args(
                 &mut args,
                 format!(
                     "{}k",
-                    profile
-                        .and_then(|p| p.audio_bitrate_kbps)
-                        .unwrap_or(192)
+                    profile.and_then(|p| p.audio_bitrate_kbps).unwrap_or(192)
                 ),
             );
-            let channels = profile
-                .and_then(|p| p.audio_channels)
-                .unwrap_or(2)
-                .min(2);
+            let channels = profile.and_then(|p| p.audio_channels).unwrap_or(2).min(2);
             push(&mut args, "-ac");
             push(&mut args, channels.to_string());
             push(&mut args, "-ar");
@@ -708,9 +705,7 @@ async fn init_handler(AxumPath(session_id): AxumPath<String>) -> Response {
     }
 }
 
-async fn segment_handler(
-    AxumPath((session_id, segment)): AxumPath<(String, String)>,
-) -> Response {
+async fn segment_handler(AxumPath((session_id, segment)): AxumPath<(String, String)>) -> Response {
     let Some(index_str) = segment.strip_suffix(".m4s") else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -755,11 +750,13 @@ mod tests {
     #[test]
     fn hls_ffmpeg_args_include_seek_and_hevc_tag() {
         let mut inspection = MediaInspection::default();
-        inspection.video_streams.push(super::super::types::VideoStreamInfo {
-            index: 0,
-            codec: "hevc".to_string(),
-            ..Default::default()
-        });
+        inspection
+            .video_streams
+            .push(super::super::types::VideoStreamInfo {
+                index: 0,
+                codec: "hevc".to_string(),
+                ..Default::default()
+            });
         let mut plan = MediaPlaybackPlan::default();
         plan.selected_video_index = Some(0);
         plan.selected_audio_index = Some(1);
@@ -782,9 +779,13 @@ mod tests {
             .map(|s| s.to_string_lossy().into_owned())
             .collect();
         assert!(joined.windows(2).any(|w| w == ["-ss", "120.000"]));
-        assert!(joined.windows(2).any(|w| w == ["-output_ts_offset", "120.000"]));
+        assert!(joined
+            .windows(2)
+            .any(|w| w == ["-output_ts_offset", "120.000"]));
         assert!(joined.windows(2).any(|w| w == ["-tag:v", "hvc1"]));
-        assert!(joined.windows(2).any(|w| w == ["-hls_segment_type", "fmp4"]));
+        assert!(joined
+            .windows(2)
+            .any(|w| w == ["-hls_segment_type", "fmp4"]));
     }
 
     #[tokio::test]
@@ -792,7 +793,10 @@ mod tests {
         use tower05::ServiceExt;
 
         let app = Router::new()
-            .route("/media-stream/:session_id/playlist.m3u8", get(playlist_handler))
+            .route(
+                "/media-stream/:session_id/playlist.m3u8",
+                get(playlist_handler),
+            )
             .layer(middleware::from_fn(cors_middleware));
 
         let get_resp = app

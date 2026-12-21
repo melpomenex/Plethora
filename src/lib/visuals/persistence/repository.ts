@@ -1,3 +1,4 @@
+import { blocked, measureSanitized } from "../science/svg";
 import { openDB, type IDBPDatabase } from "idb";
 import type { LessonVisual } from "../../ai/schemas/lessonVisual";
 import { invokeCommand, isTauri } from "../../tauri";
@@ -93,11 +94,47 @@ function fromRow(row: StoredVisualArtifactRow): VisualArtifactV2 {
   };
 }
 
-export async function saveVisualArtifact(artifact: VisualArtifactV2): Promise<void> {
+// Serialize read/modify/write operations for a single artifact in this webview.
+// A rejected operation must not poison the next queued edit.
+const writes = new Map<string, Promise<void>>();
+async function ordered<T>(id: string, operation: () => Promise<T>): Promise<T> {
+  const result = (writes.get(id) ?? Promise.resolve()).then(operation);
+  const tail = result.then(
+    () => {},
+    () => {}
+  );
+  writes.set(id, tail);
+  try {
+    return await result;
+  } finally {
+    if (writes.get(id) === tail) writes.delete(id);
+  }
+}
+
+export function saveVisualArtifact(artifact: VisualArtifactV2): Promise<void> {
+  return ordered(artifact.id, async () => {
+    if (blocked(artifact.validation)) throw Error("Rejected visual");
+    const existing = await getVisualArtifact(artifact.id);
+    // A newly mounted message can replay the original after a user edit.
+    if (existing && existing.revisions.length > artifact.revisions.length) return;
+    await writeArtifact(artifact);
+  });
+}
+
+async function writeArtifact(artifact: VisualArtifactV2): Promise<void> {
+  if (blocked(artifact.validation)) throw Error("Rejected visual");
   const safeSvg = sanitizeSvg(artifact.sanitizedSvg, {
     allowEmpty: artifact.kind === "annotated-figure",
   }).sanitizedSvg;
-  const normalized: VisualArtifactV2 = { ...artifact, sanitizedSvg: safeSvg };
+  if (!safeSvg && artifact.kind !== "annotated-figure") throw Error("Unsafe visual");
+  const science = measureSanitized(safeSvg);
+  if (science.findings.length) throw Error("Rejected visual geometry");
+  const normalized: VisualArtifactV2 = {
+    ...artifact,
+    sanitizedSvg: safeSvg,
+    validation: { ...artifact.validation, science },
+    revisions: artifact.revisions.filter((r) => !blocked(r.validation)),
+  };
 
   if (isTauri()) {
     await invokeCommand("visual_artifact_save", { artifact: toRow(normalized) });
@@ -155,7 +192,11 @@ export async function listConversationVisualArtifacts(
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
-export async function deleteVisualArtifact(id: string): Promise<void> {
+export function deleteVisualArtifact(id: string): Promise<void> {
+  return ordered(id, () => deleteStoredArtifact(id));
+}
+
+async function deleteStoredArtifact(id: string): Promise<void> {
   if (isTauri()) {
     await invokeCommand("visual_artifact_delete", { id });
     return;
@@ -175,45 +216,46 @@ export async function appendArtifactRevision(
   prompt?: string,
   model?: { provider: string; modelId: string }
 ): Promise<VisualArtifactV2 | null> {
-  const existing = await getVisualArtifact(artifactId);
-  if (!existing) return null;
+  return ordered(artifactId, async () => {
+    const existing = await getVisualArtifact(artifactId);
+    if (!existing) return null;
 
-  const rebuilt = buildVisualArtifactFromPayload(nextPayload, {
-    id: existing.id,
-    title: existing.title,
-    description: existing.description,
-    conversationId: existing.conversationId,
-    messageId: existing.messageId,
-    provenance: existing.provenance,
-    model: model ?? existing.model,
+    const rebuilt = buildVisualArtifactFromPayload(nextPayload, {
+      id: existing.id,
+      title: existing.title,
+      description: existing.description,
+      conversationId: existing.conversationId,
+      messageId: existing.messageId,
+      provenance: existing.provenance,
+      model: model ?? existing.model,
+    });
+
+    const now = Date.now();
+    const nextRevision: VisualArtifactRevision = {
+      revision: existing.revisions.length + 1,
+      timestamp: now,
+      summary,
+      payload: rebuilt.payload,
+      sanitizedSvg: rebuilt.sanitizedSvg,
+      validation: rebuilt.validation,
+      model: model ?? existing.model,
+    };
+
+    const updated: VisualArtifactV2 = {
+      ...existing,
+      kind: rebuilt.kind,
+      payload: rebuilt.payload,
+      sanitizedSvg: rebuilt.sanitizedSvg,
+      dimensions: rebuilt.dimensions,
+      validation: rebuilt.validation,
+      model: model ?? existing.model,
+      revisions: [...existing.revisions, nextRevision],
+      updatedAt: now,
+    };
+
+    await writeArtifact(updated);
+    return updated;
   });
-
-  const now = Date.now();
-  const nextRevision: VisualArtifactRevision = {
-    revision: existing.revisions.length + 1,
-    timestamp: now,
-    prompt,
-    summary,
-    payload: rebuilt.payload,
-    sanitizedSvg: rebuilt.sanitizedSvg,
-    validation: rebuilt.validation,
-    model: model ?? existing.model,
-  };
-
-  const updated: VisualArtifactV2 = {
-    ...existing,
-    kind: rebuilt.kind,
-    payload: rebuilt.payload,
-    sanitizedSvg: rebuilt.sanitizedSvg,
-    dimensions: rebuilt.dimensions,
-    validation: rebuilt.validation,
-    model: model ?? existing.model,
-    revisions: [...existing.revisions, nextRevision],
-    updatedAt: now,
-  };
-
-  await saveVisualArtifact(updated);
-  return updated;
 }
 
 /**

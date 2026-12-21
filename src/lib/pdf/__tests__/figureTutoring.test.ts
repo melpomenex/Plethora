@@ -1,7 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { completeChatGptPlan } from "../../ai/chatgptPlan";
+import { isCloudAiDisclosed } from "../../privacy/cloudAiDisclosure";
+import { isNativeMobile, isTauri } from "../../tauri";
 import type { LLMProviderConfig } from "../../../stores/llmProvidersStore";
 import {
-  clampFigureCrop, explainPdfFigure, figureDestination, figureModelBlock, parseFigureExplanation,
+  clampFigureCrop, explainPdfFigure, figureChatGptDisclosure, figureDestination, figureModelBlock,
+  isFigurePlanLimit, parseFigureExplanation,
 } from "../figureTutoring";
 
 const config: LLMProviderConfig = {
@@ -97,5 +101,88 @@ describe("original PDF figure tutoring", () => {
         { role: "user", content: [{ type: "text", text: "Explain the visible figure." }, { type: "image_url", imageUrl: crop.imageUrl }] },
       ],
     }));
+  });
+});
+
+
+vi.mock("../../ai/chatgptPlan", () => ({ completeChatGptPlan: vi.fn() }));
+vi.mock("../../privacy/cloudAiDisclosure", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../privacy/cloudAiDisclosure")>(),
+  isCloudAiDisclosed: vi.fn(),
+}));
+vi.mock("../../tauri", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../tauri")>(),
+  isTauri: vi.fn(),
+  isNativeMobile: vi.fn(),
+}));
+
+describe("ChatGPT plan PDF vision", () => {
+  const planConfig: LLMProviderConfig = {
+    ...config,
+    provider: "chatgpt-plan",
+    model: "gpt-test-vision",
+    apiKey: "",
+  };
+  const request = {
+    config: planConfig, crop, document: {}, strictLocalOnly: false, remoteTransferApproved: true,
+  };
+  const plan = vi.mocked(completeChatGptPlan);
+  const consent = vi.mocked(isCloudAiDisclosed);
+
+  beforeEach(() => {
+    plan.mockReset();
+    consent.mockReset().mockReturnValue(true);
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(isNativeMobile).mockReturnValue(false);
+  });
+
+  it("sends only the synthetic crop through the selected plan after checking cloud consent", async () => {
+    const send = vi.fn();
+    const stream = vi.fn();
+    const signal = new AbortController().signal;
+    plan.mockResolvedValue({ text: JSON.stringify(valid) });
+    expect(figureDestination(planConfig)).toEqual({ label: "your ChatGPT plan", local: false });
+    await expect(explainPdfFigure({ ...request, signal }, send, stream)).resolves.toEqual(valid);
+    expect(consent).toHaveBeenCalledWith(expect.objectContaining(figureChatGptDisclosure));
+    expect(plan).toHaveBeenCalledExactlyOnceWith(
+      planConfig.model,
+      [
+        { role: "system", content: expect.stringContaining("Use the crop as visual evidence") },
+        { role: "user", content: "Explain the visible figure." },
+      ],
+      { figureImage: crop.imageUrl, signal },
+    );
+    expect(send).not.toHaveBeenCalled();
+    expect(stream).not.toHaveBeenCalled();
+  });
+
+  it("does not send to any model if source privacy or transfer permission blocks the plan", async () => {
+    const send = vi.fn();
+    const stream = vi.fn();
+    await expect(explainPdfFigure({ ...request, remoteTransferApproved: false }, send, stream)).rejects.toThrow(/approve/i);
+    await expect(explainPdfFigure({ ...request, strictLocalOnly: true }, send, stream)).rejects.toThrow(/Local-Only/);
+    await expect(explainPdfFigure({ ...request, document: { isLocalOnly: true } }, send, stream)).rejects.toThrow(/Local-Only/);
+    await expect(explainPdfFigure({ ...request, document: { isAiExcluded: true } }, send, stream)).rejects.toThrow(/excluded/);
+    consent.mockReturnValue(false);
+    await expect(explainPdfFigure(request, send, stream)).rejects.toThrow(/Allow ChatGPT/i);
+    expect(plan).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(stream).not.toHaveBeenCalled();
+  });
+
+  it("keeps the typed plan limit intact without retrying or switching providers", async () => {
+    const limit = Object.assign(new Error("Plan limit"), { code: "plan_limit", status: 402 });
+    const send = vi.fn();
+    const stream = vi.fn();
+    plan.mockRejectedValue(limit);
+    await expect(explainPdfFigure(request, send, stream)).rejects.toBe(limit);
+    expect(plan).toHaveBeenCalledTimes(1);
+    expect(isFigurePlanLimit(limit)).toBe(true);
+    expect(isFigurePlanLimit({ status: 429 })).toBe(true);
+    expect(isFigurePlanLimit({ code: "provider_failure", status: 503 })).toBe(false);
+    expect(isFigurePlanLimit({ status: 402 })).toBe(false);
+    expect(isFigurePlanLimit(new Error("429 plan_limit"))).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(stream).not.toHaveBeenCalled();
   });
 });

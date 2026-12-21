@@ -57,6 +57,7 @@ export interface RustQueueItem {
   is_new_item?: boolean;
   priority: number;
   due_date?: string;
+  algorithm_type?: string;
   estimated_time: number;
   tags: string[];
   category?: string;
@@ -99,6 +100,7 @@ export function convertQueueItem(item: RustQueueItem): QueueItem {
     isNewItem: item.is_new_item,
     priority: item.priority,
     dueDate: item.due_date,
+    ...(item.algorithm_type === "reading-continuation" ? { algorithmType: item.algorithm_type } : {}),
     estimatedTime: item.estimated_time,
     tags: Array.isArray(item.tags) ? item.tags : [],
     category: item.category,
@@ -117,8 +119,8 @@ export function convertQueueItem(item: RustQueueItem): QueueItem {
 /**
  * Get all queue items
  */
-export async function getQueue(collectionId?: string): Promise<QueueItem[]> {
-  const items = await invokeCommand<RustQueueItem[] | null>("get_queue", { collectionId, orderingMode: getQueueOrderingMode() });
+export async function getQueue(collectionId?: string, forSchedule = false): Promise<QueueItem[]> {
+  const items = await invokeCommand<RustQueueItem[] | null>("get_queue", { collectionId, orderingMode: getQueueOrderingMode(), ...(forSchedule ? { forSchedule } : {}) });
   if (!Array.isArray(items)) {
     console.warn("[queue] get_queue returned non-array result", items);
     return [];

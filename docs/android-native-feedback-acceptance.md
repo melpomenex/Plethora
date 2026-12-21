@@ -8,11 +8,11 @@ response is not physical haptic or system-gesture acceptance.
 
 Use JDK 17, SDK platform/build-tools 36 and NDK 27.2.12479018. Export
 `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `NDK_HOME` and add Java and SDK
-platform-tools to `PATH` in the same shell as the build. On the repair host:
+platform-tools to `PATH` in the same shell as the build. Set the actual paths for your local installation:
 
 ```bash
-export JAVA_HOME=/home/ubuntu/.local/share/plethora-android-repair/jdk
-export ANDROID_HOME=/home/ubuntu/.local/share/plethora-android-repair/sdk
+export JAVA_HOME="/path/to/jdk-17"
+export ANDROID_HOME="/path/to/android-sdk"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
 export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"

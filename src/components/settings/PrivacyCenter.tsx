@@ -21,7 +21,6 @@ import {
 } from "@phosphor-icons/react";
 import {
   getAllDisclosures,
-  getDisclosure,
 } from "../../lib/privacy/disclosureRegistry";
 import {
   getAcknowledgedProviderClass,
@@ -105,12 +104,6 @@ function DisclosureCard({ d }: { d: PrivacyDisclosure }) {
           <dd className="inline text-foreground">{d.localFallback}</dd>
         </div>
       </dl>
-      {!d.userDeletable && d.dataLeavesDevice && (
-        <p className="text-xs text-muted-foreground italic">
-          This record cannot be deleted on request because it is required for accounting or
-          service integrity; it contains no document or reading content.
-        </p>
-      )}
     </div>
   );
 }
@@ -131,7 +124,6 @@ export function PrivacyCenter() {
   }, [disclosures]);
 
   const [ackClass, setAckClass] = useState<string | null>(getAcknowledgedProviderClass());
-  const localOnlyDoc = getDisclosure("cloud_sync");
 
   return (
     <div className="space-y-6" data-testid="privacy-center">
@@ -196,13 +188,6 @@ export function PrivacyCenter() {
         </div>
       ))}
 
-      {localOnlyDoc && (
-        <p className="text-xs text-muted-foreground">
-          This center is generated from the same registry that powers the App Store privacy labels
-          ({disclosures.length} disclosures) and the published privacy architecture document — they
-          cannot disagree.
-        </p>
-      )}
     </div>
   );
 }

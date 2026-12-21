@@ -521,11 +521,7 @@ impl AiConversationRepository {
         .bind(&iso)
         .bind(owner_profile_id)
         .bind(collection_id)
-        .bind(if sync_policy == "eligible" {
-            "eligible"
-        } else {
-            "device-local"
-        })
+        .bind("device-local")
         .bind(&aliases)
         .bind(&context_policy_json)
         .bind(timestamp)
@@ -542,7 +538,7 @@ impl AiConversationRepository {
             updated_at_ms: timestamp,
             revision: 0,
             record_version: 2,
-            sync_policy: sync_policy.to_string(),
+            sync_policy: "device-local".to_string(),
             deleted_at_ms: None,
             legacy_aliases,
             context_policy,
@@ -626,7 +622,7 @@ impl AiConversationRepository {
         })
         .bind(collection_id.flatten())
         .bind(context_policy_json)
-        .bind(sync_policy)
+        .bind(sync_policy.map(|_| "device-local"))
         .bind(payload.to_string())
         .bind(timestamp)
         .bind(&iso)

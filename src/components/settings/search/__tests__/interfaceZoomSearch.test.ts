@@ -60,7 +60,6 @@ function desktop(
   overrides: Partial<SettingsSearchAvailabilitySnapshot> = {},
 ): SettingsSearchAvailabilitySnapshot {
   return {
-    cloudAvailable: false,
     platform: "desktop",
     appUpdaterAvailable: true,
     browserExtensionAvailable: true,

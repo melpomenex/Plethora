@@ -10,7 +10,9 @@ use crate::health::models::{
     PhysiologicalObservation, RawSleepSession, RecoveryObservation, SleepKind, SleepQualityFlag,
 };
 use crate::health::provider::NormalizedIngestionBatch;
-use crate::health::time::{elapsed_minutes, is_plausible_sleep_duration, parse_timestamp_with_offset};
+use crate::health::time::{
+    elapsed_minutes, is_plausible_sleep_duration, parse_timestamp_with_offset,
+};
 
 use super::csv_reader::{detect_csv_delimiter, CsvStreamReader};
 use super::detector::ImportInspection;
@@ -71,9 +73,9 @@ impl WearableImportAdapter for GenericCsvAdapter {
                 "start" | "start_time" | "bedtime_start" | "start_iso"
             )
         });
-        let has_end = lower.iter().any(|h| {
-            matches!(h.as_str(), "end" | "end_time" | "bedtime_end" | "end_iso")
-        });
+        let has_end = lower
+            .iter()
+            .any(|h| matches!(h.as_str(), "end" | "end_time" | "bedtime_end" | "end_iso"));
         if has_start && has_end {
             return Some(DetectionCandidate {
                 provider_id: HealthProviderId::FileImport,
@@ -109,7 +111,9 @@ pub fn parse_csv_with_mapping(
 ) -> Result<ParsedImportOutput, ImportError> {
     let mut file = File::open(path).map_err(|e| ImportError::Io(e.to_string()))?;
     let mut prefix = vec![0u8; 8192];
-    let n = file.read(&mut prefix).map_err(|e| ImportError::Io(e.to_string()))?;
+    let n = file
+        .read(&mut prefix)
+        .map_err(|e| ImportError::Io(e.to_string()))?;
     prefix.truncate(n);
     let sample = String::from_utf8_lossy(&prefix);
     let delimiter = mapping
@@ -155,7 +159,13 @@ pub fn parse_csv_reader_with_mapping<R: Read>(
 
     let start_idx = find_col(
         mapping.and_then(|m| m.start_column.as_deref()),
-        &["start", "start_time", "bedtime_start", "start_iso", "sleep_start"],
+        &[
+            "start",
+            "start_time",
+            "bedtime_start",
+            "start_iso",
+            "sleep_start",
+        ],
     );
     let end_idx = find_col(
         mapping.and_then(|m| m.end_column.as_deref()),
@@ -163,7 +173,12 @@ pub fn parse_csv_reader_with_mapping<R: Read>(
     );
     let duration_idx = find_col(
         mapping.and_then(|m| m.duration_column.as_deref()),
-        &["duration_mins", "duration", "total_sleep_mins", "sleep_minutes"],
+        &[
+            "duration_mins",
+            "duration",
+            "total_sleep_mins",
+            "sleep_minutes",
+        ],
     );
     let date_idx = find_col(
         mapping.and_then(|m| m.date_column.as_deref()),
@@ -300,65 +315,67 @@ pub fn parse_csv_reader_with_mapping<R: Read>(
             Ok((ms, off))
         };
 
-        let (start_ms, start_off, end_ms, end_off) = if let (Some(si), Some(ei)) = (start_idx, end_idx) {
-            let s_raw = row.get(si).map(|s| s.as_str()).unwrap_or("");
-            let e_raw = row.get(ei).map(|s| s.as_str()).unwrap_or("");
-            let Ok((s_ms, s_off)) = parse_ts(s_raw) else {
-                invalid_records += 1;
-                if row_errors.len() < 25 {
-                    row_errors.push(format!("Row {row_num}: invalid start timestamp"));
+        let (start_ms, start_off, end_ms, end_off) =
+            if let (Some(si), Some(ei)) = (start_idx, end_idx) {
+                let s_raw = row.get(si).map(|s| s.as_str()).unwrap_or("");
+                let e_raw = row.get(ei).map(|s| s.as_str()).unwrap_or("");
+                let Ok((s_ms, s_off)) = parse_ts(s_raw) else {
+                    invalid_records += 1;
+                    if row_errors.len() < 25 {
+                        row_errors.push(format!("Row {row_num}: invalid start timestamp"));
+                    }
+                    continue;
+                };
+                let Ok((e_ms, e_off)) = parse_ts(e_raw) else {
+                    invalid_records += 1;
+                    if row_errors.len() < 25 {
+                        row_errors.push(format!("Row {row_num}: invalid end timestamp"));
+                    }
+                    continue;
+                };
+                (s_ms, s_off, e_ms, e_off)
+            } else if let (Some(si), Some(di)) = (start_idx, duration_idx) {
+                let s_raw = row.get(si).map(|s| s.as_str()).unwrap_or("");
+                let Ok((s_ms, s_off)) = parse_ts(s_raw) else {
+                    invalid_records += 1;
+                    continue;
+                };
+                let Some(dur_raw) = row.get(di).and_then(|v| v.trim().parse::<f64>().ok()) else {
+                    invalid_records += 1;
+                    continue;
+                };
+                let mins = dur_raw * duration_scale;
+                if !mins.is_finite() || mins <= 0.0 {
+                    invalid_records += 1;
+                    continue;
                 }
-                continue;
-            };
-            let Ok((e_ms, e_off)) = parse_ts(e_raw) else {
-                invalid_records += 1;
-                if row_errors.len() < 25 {
-                    row_errors.push(format!("Row {row_num}: invalid end timestamp"));
+                (s_ms, s_off, s_ms + (mins * 60_000.0).round() as i64, s_off)
+            } else if let (Some(date_i), Some(di)) = (date_idx, duration_idx) {
+                let date_raw = row.get(date_i).map(|s| s.trim()).unwrap_or("");
+                let Ok((e_ms, e_off)) = parse_ts(&format!("{date_raw}T07:00:00")) else {
+                    invalid_records += 1;
+                    continue;
+                };
+                let Some(dur_raw) = row.get(di).and_then(|v| v.trim().parse::<f64>().ok()) else {
+                    invalid_records += 1;
+                    continue;
+                };
+                let mins = dur_raw * duration_scale;
+                if !mins.is_finite() || mins <= 0.0 {
+                    invalid_records += 1;
+                    continue;
                 }
-                continue;
-            };
-            (s_ms, s_off, e_ms, e_off)
-        } else if let (Some(si), Some(di)) = (start_idx, duration_idx) {
-            let s_raw = row.get(si).map(|s| s.as_str()).unwrap_or("");
-            let Ok((s_ms, s_off)) = parse_ts(s_raw) else {
+                let s_ms = e_ms - (mins * 60_000.0).round() as i64;
+                (s_ms, e_off, e_ms, e_off)
+            } else {
                 invalid_records += 1;
                 continue;
             };
-            let Some(dur_raw) = row.get(di).and_then(|v| v.trim().parse::<f64>().ok()) else {
-                invalid_records += 1;
-                continue;
-            };
-            let mins = dur_raw * duration_scale;
-            if !mins.is_finite() || mins <= 0.0 {
-                invalid_records += 1;
-                continue;
-            }
-            (s_ms, s_off, s_ms + (mins * 60_000.0).round() as i64, s_off)
-        } else if let (Some(date_i), Some(di)) = (date_idx, duration_idx) {
-            let date_raw = row.get(date_i).map(|s| s.trim()).unwrap_or("");
-            let Ok((e_ms, e_off)) = parse_ts(&format!("{date_raw}T07:00:00")) else {
-                invalid_records += 1;
-                continue;
-            };
-            let Some(dur_raw) = row.get(di).and_then(|v| v.trim().parse::<f64>().ok()) else {
-                invalid_records += 1;
-                continue;
-            };
-            let mins = dur_raw * duration_scale;
-            if !mins.is_finite() || mins <= 0.0 {
-                invalid_records += 1;
-                continue;
-            }
-            let s_ms = e_ms - (mins * 60_000.0).round() as i64;
-            (s_ms, e_off, e_ms, e_off)
-        } else {
-            invalid_records += 1;
-            continue;
-        };
 
         if start_off.is_none() && fallback_tz_secs.is_none() && tz_assumptions.is_empty() {
             tz_assumptions.push(
-                "Some CSV timestamps do not include a timezone offset; UTC was assumed.".to_string(),
+                "Some CSV timestamps do not include a timezone offset; UTC was assumed."
+                    .to_string(),
             );
         }
 
@@ -403,9 +420,12 @@ pub fn parse_csv_reader_with_mapping<R: Read>(
             .and_then(|v| v.trim().parse::<f64>().ok())
             .or_else(|| tib.map(|t| ((dur_mins / t) * 100.0).clamp(0.0, 100.0)));
 
-        let is_nap_flag = nap_idx
-            .and_then(|i| row.get(i))
-            .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "nap"));
+        let is_nap_flag = nap_idx.and_then(|i| row.get(i)).is_some_and(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "true" | "1" | "yes" | "nap"
+            )
+        });
         let kind = if is_nap_flag {
             SleepKind::Nap
         } else {
@@ -482,11 +502,12 @@ pub fn parse_csv_reader_with_mapping<R: Read>(
                 .and_then(|v| v.trim().parse::<f64>().ok())
                 .filter(|v| v.is_finite())
             {
-                let normalized_val = if metric == PhysiologicalMetricType::SkinTempDeviation && temp_unit == "F" {
-                    (val - 32.0) * 5.0 / 9.0
-                } else {
-                    val
-                };
+                let normalized_val =
+                    if metric == PhysiologicalMetricType::SkinTempDeviation && temp_unit == "F" {
+                        (val - 32.0) * 5.0 / 9.0
+                    } else {
+                        val
+                    };
                 let p_ext = format!("csv_{}_{end_ms}", metric.as_str());
                 batch.physio_observations.push(PhysiologicalObservation {
                     id: format!("obs_{}_{p_ext}", provider_id.as_str()),
@@ -511,11 +532,41 @@ pub fn parse_csv_reader_with_mapping<R: Read>(
             }
         };
 
-        add_physio(&mut batch, hrv_idx, PhysiologicalMetricType::Hrv, "ms", hrv_method);
-        add_physio(&mut batch, rhr_idx, PhysiologicalMetricType::RestingHeartRate, "bpm", HrvMethod::Unknown);
-        add_physio(&mut batch, resp_idx, PhysiologicalMetricType::RespiratoryRate, "brpm", HrvMethod::Unknown);
-        add_physio(&mut batch, spo2_idx, PhysiologicalMetricType::Spo2, "%", HrvMethod::Unknown);
-        add_physio(&mut batch, temp_idx, PhysiologicalMetricType::SkinTempDeviation, "C", HrvMethod::Unknown);
+        add_physio(
+            &mut batch,
+            hrv_idx,
+            PhysiologicalMetricType::Hrv,
+            "ms",
+            hrv_method,
+        );
+        add_physio(
+            &mut batch,
+            rhr_idx,
+            PhysiologicalMetricType::RestingHeartRate,
+            "bpm",
+            HrvMethod::Unknown,
+        );
+        add_physio(
+            &mut batch,
+            resp_idx,
+            PhysiologicalMetricType::RespiratoryRate,
+            "brpm",
+            HrvMethod::Unknown,
+        );
+        add_physio(
+            &mut batch,
+            spo2_idx,
+            PhysiologicalMetricType::Spo2,
+            "%",
+            HrvMethod::Unknown,
+        );
+        add_physio(
+            &mut batch,
+            temp_idx,
+            PhysiologicalMetricType::SkinTempDeviation,
+            "C",
+            HrvMethod::Unknown,
+        );
 
         if let Some(score) = score_idx
             .and_then(|i| row.get(i))

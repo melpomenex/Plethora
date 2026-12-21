@@ -299,9 +299,8 @@ Reading, thinking, and health tracking are deeply personal. Plethora is architec
 | Guarantee | How It Works |
 | :--- | :--- |
 | 🏠 **100% Offline Default** | No account required. Your documents, extracts, FSRS review logs, and knowledge graphs live in a local SQLite database (`plethora.db`) on your device. |
-| 🛡️ **Per-Document `isLocalOnly` Shield** | Flip the **Local-Only Shield** on any sensitive PDF or note: Plethora globally blocks it from cloud sync, cloud AI/RAG, cloud TTS, and cloud OCR, routing all operations strictly to on-device engines. |
+| 🛡️ **Per-Document `isLocalOnly` Shield** | Flip the **Local-Only Shield** on any sensitive PDF or note: Plethora blocks it from supported hosted AI, TTS, and OCR processing, routing all operations strictly to on-device engines. |
 | 🏥 **Physically Isolated Health Vault** | Sleep and physiological metrics reside in a separate on-device SQLite database (`health/health.db`). Health records never enter library backups, E2EE library sync, semantic indexes, or AI prompts. |
-| 🔐 **Zero-Knowledge E2EE Sync** | Optional multi-device sync encrypts your data client-side (`AES-256-GCM` / `X25519` / `HKDF`). Cloud relays store only opaque ciphertext. |
 | 🚫 **Zero Native Telemetry SDKs** | Native desktop, Android, and iOS builds ship **no third-party crash or telemetry SDKs**. Full data portability is always available via `.plethora` archives, Anki `.apkg`, Markdown trees, or raw SQLite. |
 
 > Read the complete data-flow disclosure in [`docs/PRIVACY_ARCHITECTURE.md`](docs/PRIVACY_ARCHITECTURE.md).
@@ -359,15 +358,18 @@ If macOS Gatekeeper warns that `Plethora.app` is from an unidentified developer:
 
 #### Prerequisites
 
-- **Node.js** 18+ and **npm**
-- **Rust** stable toolchain (1.75+)
+- **Node.js** 26 and **npm**
+- For native builds, **rustup** with the toolchain in `rust-toolchain.toml` and **Git**
 - **Socket Firewall (`sfw`)** for dependency installation security (`npm i -g sfw`)
 - **Platform system libraries**:
   - **Ubuntu / Debian**:
     ```bash
     sudo apt update && sudo apt install -y \
       libwebkit2gtk-4.1-dev build-essential curl wget file \
-      libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev cmake
+      libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev cmake \
+      libpipewire-0.3-dev libgbm-dev patchelf rsync pkg-config unzip \
+      gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
+      gstreamer1.0-plugins-ugly gstreamer1.0-libav ffmpeg
     ```
   - **macOS**: `xcode-select --install`
   - **Windows**: Visual Studio C++ Build Tools & WebView2 Runtime (pre-installed on Windows 10/11)
@@ -375,17 +377,35 @@ If macOS Gatekeeper warns that `Plethora.app` is from an unidentified developer:
 #### Clone & Run
 
 ```bash
-# 1. Clone with submodules (includes whisper.cpp and vendored crates)
-git clone --recurse-submodules https://github.com/melpomenex/Plethora.git
+git clone https://github.com/melpomenex/Plethora.git
 cd Plethora
 
-# 2. Install frontend dependencies (via Socket Firewall)
-sfw npm install
+sfw npm ci
+```
 
-# 3. Start the desktop development environment
+On Linux with a system-wide libvips installation, Sharp may try to compile a native module. Use `SHARP_IGNORE_GLOBAL_LIBVIPS=1 sfw npm ci` to select the prebuilt dependency instead.
+
+#### Self-host the PWA
+
+The PWA needs only Node.js, npm and the frontend dependencies. Run these commands from the checkout root.
+
+```bash
+npm run build:pwa
+node scripts/verify-frontend-build.mjs --expect-target=pwa
+npm run preview:pwa
+```
+
+Open the localhost URL printed by Vite. For deployment, serve the contents of `dist/` from the root of an HTTPS origin. Configure the server to return `index.html` for application routes and serve assets and `sw.js` directly. Let the first load finish before going offline. Browser data belongs to that origin and profile. Export a backup before changing origins or clearing site storage.
+
+#### Desktop
+
+The native build downloads public sidecars and can compile Whisper with CMake. Set `CMAKE_BUILD_PARALLEL_LEVEL=2` to limit compiler jobs on machines with less memory. AppImage packaging also needs Python 3.10–3.14 and pip to bundle NotebookLM. Allow disk space for Rust build output and network access for dependency downloads. No account, API key or local environment file is needed for ordinary use.
+
+```bash
+# Start the desktop development environment
 npm run tauri:dev
 
-# 4. Build a production desktop bundle
+# Build a production desktop bundle
 npm run tauri:build
 ```
 

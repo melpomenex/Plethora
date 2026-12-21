@@ -591,7 +591,7 @@ export function Toolbar({ position = "top" }: ToolbarProps) {
   // Doc Q&A button
   const handleDocQA = (inSplit = false) => {
     openTab({
-      title: translateRecentFeature("i18nAudit.ui.document-q-a.1e7a5150"),
+      title: t("documentQA.title"),
       icon: <ChatCircle className="w-4 h-4" />,
       type: "doc-qa",
       content: DocumentQATab,
@@ -601,7 +601,7 @@ export function Toolbar({ position = "top" }: ToolbarProps) {
 
   const handleDocQABackground = () => {
     addTabInBackground({
-      title: translateRecentFeature("i18nAudit.ui.document-q-a.1e7a5150"),
+      title: t("documentQA.title"),
       icon: "🤖",
       type: "doc-qa",
       content: DocumentQATab,

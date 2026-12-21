@@ -22,12 +22,9 @@
 import type { Feed, FeedItem } from '../api/rss';
 import type { PodcastFeedRecord, PodcastEpisodeRecord } from './database';
 
-// Same proxy chain as fetch_rss_feed_url / fetch_url_content in browser-backend.ts.
-const CORS_PROXIES = [
-    null, // direct first (works for CORS-enabled hosts)
-    'https://api.allorigins.win/raw?url=',
-    'https://corsproxy.io/?',
-    'https://api.codetabs.com/v1/proxy?quest=',
+// Direct fetch only; public third-party CORS relays are forbidden.
+const CORS_PROXIES: readonly (string | null)[] = [
+    null,
 ];
 
 /**

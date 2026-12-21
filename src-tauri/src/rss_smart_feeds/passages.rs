@@ -4,7 +4,9 @@
 use super::laya_budget::LayaTokenizer;
 use super::models::ContentProvenance;
 use super::normalize::{sha256_hex, ArticleSnapshot};
-use super::retrieval::{extract_phrases, same_space_cosine, tokenize_stems, ArticleVectorRef, FeedQueryProfile};
+use super::retrieval::{
+    extract_phrases, same_space_cosine, tokenize_stems, ArticleVectorRef, FeedQueryProfile,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -89,7 +91,12 @@ pub fn chunk_article_snapshot(
             }
             continue;
         }
-        blocks.push((current_heading.clone(), para.to_string(), start_char, end_char));
+        blocks.push((
+            current_heading.clone(),
+            para.to_string(),
+            start_char,
+            end_char,
+        ));
     }
 
     if blocks.is_empty() {
@@ -165,7 +172,11 @@ pub fn chunk_article_snapshot(
             let idx = passages.len();
             let token_count = tok.count_tokens(&text);
             passages.push(ArticlePassage {
-                id: sha256_hex(&[&snapshot.article_id, &snapshot.content_hash, &idx.to_string()]),
+                id: sha256_hex(&[
+                    &snapshot.article_id,
+                    &snapshot.content_hash,
+                    &idx.to_string(),
+                ]),
                 article_id: snapshot.article_id.clone(),
                 content_hash: snapshot.content_hash.clone(),
                 passage_index: idx,
@@ -215,7 +226,11 @@ pub fn chunk_article_snapshot(
         let idx = passages.len();
         let token_count = tok.count_tokens(&text);
         passages.push(ArticlePassage {
-            id: sha256_hex(&[&snapshot.article_id, &snapshot.content_hash, &idx.to_string()]),
+            id: sha256_hex(&[
+                &snapshot.article_id,
+                &snapshot.content_hash,
+                &idx.to_string(),
+            ]),
             article_id: snapshot.article_id.clone(),
             content_hash: snapshot.content_hash.clone(),
             passage_index: idx,
@@ -231,7 +246,10 @@ pub fn chunk_article_snapshot(
     passages
 }
 
-fn split_sentences_with_offsets(text: &str, base_char_offset: usize) -> Vec<(String, usize, usize)> {
+fn split_sentences_with_offsets(
+    text: &str,
+    base_char_offset: usize,
+) -> Vec<(String, usize, usize)> {
     let mut out = Vec::new();
     let mut start_byte = 0usize;
     let mut start_char = base_char_offset;
@@ -242,11 +260,7 @@ fn split_sentences_with_offsets(text: &str, base_char_offset: usize) -> Vec<(Str
         if prev_was_end && ch.is_whitespace() {
             let slice = text[start_byte..byte_idx].trim();
             if !slice.is_empty() {
-                out.push((
-                    slice.to_string(),
-                    start_char,
-                    base_char_offset + char_idx,
-                ));
+                out.push((slice.to_string(), start_char, base_char_offset + char_idx));
             }
             start_byte = byte_idx + ch.len_utf8();
             start_char = base_char_offset + char_idx + 1;
@@ -349,7 +363,11 @@ pub fn retrieve_passages_for_feed(
             let neg_sem = same_space_cosine(vec_ref, profile.negative_embedding.as_ref())
                 .map(|s| ((s - 0.20) / 0.52).clamp(0.0, 1.0));
 
-            let lead_bonus = if passage.passage_index == 0 { 0.08 } else { 0.0 };
+            let lead_bonus = if passage.passage_index == 0 {
+                0.08
+            } else {
+                0.0
+            };
             let positive_score = match pos_sem {
                 Some(sem) => (0.55 * sem + 0.45 * pos_lex_norm + lead_bonus).clamp(0.0, 1.0),
                 None => (pos_lex_norm + lead_bonus).clamp(0.0, 1.0),

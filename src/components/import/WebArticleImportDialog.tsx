@@ -183,11 +183,8 @@ export function WebArticleImportDialog({ isOpen, onClose, onOpenDocument }: WebA
     text: string;
     fetchMethod: 'direct' | 'proxy';
   }> => {
-    const corsProxies = [
-      null, // Try direct first
-      'https://api.allorigins.win/raw?url=',
-      'https://corsproxy.io/?',
-      'https://api.codetabs.com/v1/proxy?quest='
+    const corsProxies: readonly (string | null)[] = [
+      null,
     ];
 
     let lastError: Error | null = null;

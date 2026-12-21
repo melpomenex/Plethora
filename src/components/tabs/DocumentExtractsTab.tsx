@@ -1,10 +1,10 @@
-import { BookOpen, TextT } from "@phosphor-icons/react";
+import { BookOpen } from "@phosphor-icons/react";
 import { useTabsStore } from "../../stores";
 import { usePaneId } from "../common/Tabs";
 import { useI18n } from "../../lib/i18n";
 import { ExtractsList } from "../extracts/ExtractsList";
 import { VideoExtractsList } from "../video/VideoExtracts";
-import { DocumentViewer } from "./TabRegistry";
+import { openDocumentAtLocation } from "../../utils/openDocumentAtLocation";
 
 interface DocumentExtractsTabProps {
   documentId?: string;
@@ -45,16 +45,14 @@ export function DocumentExtractsTab({ documentId, documentTitle }: DocumentExtra
           <button
             type="button"
             onClick={() =>
-              addTab(
+              void openDocumentAtLocation(
+                documentId,
                 {
-                  title,
-                  icon: <TextT className="w-4 h-4 text-muted-foreground" />,
-                  type: "document-viewer",
-                  content: DocumentViewer,
-                  closable: true,
-                  data: { documentId },
+                  paneId,
+                  openedFrom: "document-extracts",
+                  titleOverride: title,
                 },
-                paneId,
+                addTab,
               )
             }
             className="shrink-0 inline-flex items-center gap-2 rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted"
@@ -72,20 +70,16 @@ export function DocumentExtractsTab({ documentId, documentTitle }: DocumentExtra
           <VideoExtractsList
             documentId={documentId}
             onPlayExtract={(extract) =>
-              addTab(
+              void openDocumentAtLocation(
+                extract.document_id,
                 {
-                  title: extract.title,
-                  icon: <TextT className="w-4 h-4 text-muted-foreground" />,
-                  type: "document-viewer",
-                  content: DocumentViewer,
-                  closable: true,
-                  data: {
-                    documentId: extract.document_id,
-                    focusedVideoExtractId: extract.id,
-                    hideRatingOrbs: true,
-                  },
+                  paneId,
+                  openedFrom: "document-extracts",
+                  titleOverride: extract.title,
+                  focusedVideoExtractId: extract.id,
+                  hideRatingOrbs: true,
                 },
-                paneId,
+                addTab,
               )
             }
           />

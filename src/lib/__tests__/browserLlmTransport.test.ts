@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { prepareBrowserContextRequest, streamBrowserLLM } from "../browserLlmTransport";
 
+vi.mock("../privacy/aiEgress", () => ({ authorizeChat: vi.fn(async () => ({})) }));
+
 function streamResponse(parts: string[], contentType = "text/event-stream") {
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
@@ -37,6 +39,63 @@ describe("browser LLM streaming transport", () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://api.example/v1/chat/completions");
     expect(JSON.parse(String(init.body))).toMatchObject({ model: "gpt-test", max_tokens: 123, stream: true });
+  });
+
+  it("finishes a completed OpenRouter answer even if the SSE connection stays open", async () => {
+    vi.useFakeTimers();
+    try {
+      const cancel = vi.fn();
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"Finished diagram"},"finish_reason":"stop"}]}\n\n'));
+        },
+        cancel,
+      });
+      const fetchMock = vi.fn().mockResolvedValue(new Response(stream, { headers: { "content-type": "text/event-stream" } }));
+      vi.stubGlobal("fetch", fetchMock);
+      const onChunk = vi.fn(), onDone = vi.fn(), onError = vi.fn();
+      const pending = streamBrowserLLM({
+        provider: "openrouter", model: "openrouter/free", apiKey: "key",
+        messages: [{ role: "user", content: "Generate a diagram" }],
+      }, { onChunk, onDone, onError });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onChunk).toHaveBeenCalledExactlyOnceWith("Finished diagram");
+      expect(onDone).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2001);
+      await pending;
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(onDone).toHaveBeenCalledExactlyOnceWith({ finishReason: "stop", responseKind: "final-text", usage: undefined });
+      expect(onError).not.toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not publish a partial answer without an explicit terminal result", async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const stream = new ReadableStream<Uint8Array>({
+        start(body) {
+          body.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"Partial"},"finish_reason":null}]}\n\n'));
+        },
+      });
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(stream, { headers: { "content-type": "text/event-stream" } })));
+      const onDone = vi.fn();
+      const pending = streamBrowserLLM({
+        provider: "openrouter", model: "openrouter/free", apiKey: "key",
+        messages: [{ role: "user", content: "Generate a diagram" }],
+      }, { signal: controller.signal, onChunk: vi.fn(), onDone }).catch(error => error);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(onDone).not.toHaveBeenCalled();
+      controller.abort();
+      expect(await pending).toMatchObject({ code: "cancelled" });
+      expect(onDone).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("forwards only Anthropic text deltas and keeps thinking and tool payloads hidden", async () => {
@@ -126,9 +185,15 @@ describe("browser LLM streaming transport", () => {
     expect(url).toBe("https://private-compatible.example/v1/chat/completions");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer secret");
     expect(streamedBody).toMatchObject({ model: buffered.model, temperature: buffered.temperature, max_tokens: buffered.maxTokens, stream: true });
-    expect(streamedBody.messages).toEqual(buffered.messages.map((message) => ({ role: message.role, content: message.content })));
+    expect(streamedBody.messages).toEqual(buffered.messages.map((message) => ({
+      role: message.role,
+      content: Array.isArray(message.content)
+        ? message.content.map(part => part.type === "image_url"
+          ? { type: "image_url", image_url: { url: part.imageUrl } } : part)
+        : message.content,
+    })));
     expect(streamedBody.messages[0].content).toContain("A short source document.");
-    expect(streamedBody.messages[1].content[1]).toEqual({ type: "image_url", imageUrl: "data:image/png;base64,abc" });
+    expect(streamedBody.messages[1].content[1]).toEqual({ type: "image_url", image_url: { url: "data:image/png;base64,abc" } });
     expect(request.context.scope).toBe("document");
   });
 

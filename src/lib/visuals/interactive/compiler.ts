@@ -151,6 +151,7 @@ function compileFunctionPlot(
     try {
       const compiled = parseExpression(series.expression);
       let penDown = false;
+      let previousY = 0;
       for (let i = 0; i <= samples; i++) {
         const x = xMin + ((xMax - xMin) * i) / samples;
         const y = evaluateExpression(compiled, { ...params, x, t: x });
@@ -158,6 +159,14 @@ function compileFunctionPlot(
           penDown = false;
           continue;
         }
+        // Probe large screen jumps. Don't connect the two sides of a step or pole.
+        if (penDown && Math.abs(y - previousY) > (yMax - yMin) * 0.08) {
+          const mid = x - (xMax - xMin) / (2 * samples);
+          const value = evaluateExpression(compiled, { ...params, x: mid, t: mid });
+          if (!Number.isFinite(value) || Math.abs(value - (previousY + y) / 2) > Math.abs(y - previousY) * 0.4)
+            penDown = false;
+        }
+        previousY = y;
         const px = toPxX(x);
         const py = toPxY(y);
         pathD += `${penDown ? "L" : "M"} ${px.toFixed(2)} ${py.toFixed(2)} `;
@@ -194,10 +203,11 @@ function compilePhysicsSandbox(
     const mass = params.mass ?? params.m ?? 5;
     const rad = (angleDeg * Math.PI) / 180;
 
-    const baseX = 120;
-    const baseY = 330;
-    const baseW = 360;
-    const riseH = Math.min(220, baseW * Math.tan(rad));
+    // Fit both dimensions with a single scale so the slope and rotated block agree.
+    const baseW = Math.min(360, 220 / Math.tan(rad));
+    const baseX = (width - baseW) / 2;
+    const baseY = 310;
+    const riseH = baseW * Math.tan(rad);
     const topX = baseX + baseW;
     const topY = baseY - riseH;
 
@@ -207,7 +217,7 @@ function compilePhysicsSandbox(
 
     // Angle arc
     body += `<path d="M ${baseX + 50} ${baseY} A 50 50 0 0 0 ${(baseX + 50 * Math.cos(rad)).toFixed(1)} ${(baseY - 50 * Math.sin(rad)).toFixed(1)}" fill="none" stroke="${tokens.accentTertiary}" stroke-width="1.5" />`;
-    body += `<text x="${baseX + 64}" y="${baseY - 10}" fill="${tokens.textPrimary}" font-family="${escapeXml(tokens.fontMono)}" font-size="12">θ = ${angleDeg.toFixed(1)}°</text>`;
+    body += `<text x="${baseX}" y="${baseY + 25}" fill="${tokens.textPrimary}" font-family="${escapeXml(tokens.fontMono)}" font-size="12">θ = ${angleDeg.toFixed(1)}°</text>`;
 
     // Block on ramp midpoint
     const midX = (baseX + topX) / 2;
@@ -216,20 +226,25 @@ function compilePhysicsSandbox(
     const angleNeg = -angleDeg;
     body += `<g transform="translate(${midX.toFixed(1)}, ${midY.toFixed(1)}) rotate(${angleNeg.toFixed(1)})">`;
     body += `<rect x="${-blockSize / 2}" y="${-blockSize}" width="${blockSize}" height="${blockSize}" rx="4" fill="${tokens.surface}" stroke="${tokens.accentSecondary}" stroke-width="2" />`;
-    body += `<text x="0" y="${-blockSize / 2 + 4}" text-anchor="middle" fill="${tokens.textPrimary}" font-family="${escapeXml(tokens.fontSans)}" font-size="11" font-weight="600">${mass}kg</text>`;
+    body += `<circle cx="0" cy="${-blockSize / 2}" r="3" fill="${tokens.textPrimary}" />`;
     body += `</g>`;
 
-    // Gravity vector straight down from block center
+    // Scaled force vectors for a block in contact with a fixed plane.
+    for (const [name, color] of [["weight", tokens.danger], ["normal", tokens.success]]) {
+      body += `<defs><marker id="force-${name}" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0 0 L9 4 L0 8 Z" fill="${color}" /></marker></defs>`;
+    }
     const bcx = midX - (blockSize / 2) * Math.sin(rad);
     const bcy = midY - (blockSize / 2) * Math.cos(rad);
-    body += `<line x1="${bcx.toFixed(1)}" y1="${bcy.toFixed(1)}" x2="${bcx.toFixed(1)}" y2="${(bcy + 65).toFixed(1)}" stroke="${tokens.danger}" stroke-width="2.25" />`;
+    body += `<line x1="${bcx.toFixed(1)}" y1="${bcy.toFixed(1)}" x2="${bcx.toFixed(1)}" y2="${(bcy + 65).toFixed(1)}" stroke="${tokens.danger}" marker-end="url(#force-weight)" stroke-width="2.25" />`;
     body += `<text x="${(bcx + 8).toFixed(1)}" y="${(bcy + 58).toFixed(1)}" fill="${tokens.danger}" font-family="${escapeXml(tokens.fontMono)}" font-size="11">mg</text>`;
 
     // Normal force vector perpendicular to slope
-    const nx = bcx - 55 * Math.sin(rad);
-    const ny = bcy - 55 * Math.cos(rad);
-    body += `<line x1="${bcx.toFixed(1)}" y1="${bcy.toFixed(1)}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="${tokens.success}" stroke-width="2.25" />`;
-    body += `<text x="${(nx - 14).toFixed(1)}" y="${(ny - 6).toFixed(1)}" fill="${tokens.success}" font-family="${escapeXml(tokens.fontMono)}" font-size="11">N</text>`;
+    const normal = 65 * Math.cos(rad);
+    const nx = bcx - normal * Math.sin(rad);
+    const ny = bcy - normal * Math.cos(rad);
+    body += `<line x1="${bcx.toFixed(1)}" y1="${bcy.toFixed(1)}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="${tokens.success}" marker-end="url(#force-normal)" stroke-width="2.25" />`;
+    body += `<text x="${(nx - 24).toFixed(1)}" y="${(ny - 12).toFixed(1)}" fill="${tokens.success}" font-family="${escapeXml(tokens.fontMono)}" font-size="11">N</text>`;
+    body += `<text x="${width/2}" y="381" text-anchor="middle" fill="${tokens.textPrimary}" font-size="13">m = ${mass} kg · mg = ${(mass*9.81).toFixed(2)} N · N = mg cos θ = ${(mass*9.81*Math.cos(rad)).toFixed(2)} N</text>`;
   } else if (model === "pendulum") {
     const angleDeg = params.angle ?? params.theta ?? 25;
     const length = params.length ?? params.L ?? 1.5;

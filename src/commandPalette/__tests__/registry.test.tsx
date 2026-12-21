@@ -212,7 +212,6 @@ describe("settings sections", () => {
     const commands = registry();
     expect(commands.find((cmd) => cmd.id === "settings-section-appearance")).toBeTruthy();
     expect(commands.find((cmd) => cmd.id === "settings-section-help")).toBeTruthy();
-    // Plethora Cloud is not publicly available in tests → Account is omitted.
     expect(commands.find((cmd) => cmd.id === "settings-section-account")).toBeUndefined();
   });
 

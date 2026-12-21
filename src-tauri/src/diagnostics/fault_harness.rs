@@ -15,5 +15,8 @@ pub enum FaultKind {
 pub fn is_fault_harness_allowed() -> bool {
     cfg!(debug_assertions)
         || cfg!(test)
-        || std::env::var("PLETHORA_ENABLE_FAULT_HARNESS").ok().as_deref() == Some("1")
+        || std::env::var("PLETHORA_ENABLE_FAULT_HARNESS")
+            .ok()
+            .as_deref()
+            == Some("1")
 }

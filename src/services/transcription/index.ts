@@ -92,18 +92,6 @@ export { GeminiTranscribeProvider } from "./providers/GeminiTranscribeProvider";
 export { GeminiLiveProvider } from "./providers/GeminiLiveProvider";
 export { DeepgramProvider } from "./providers/DeepgramProvider";
 export {
-  checkPremiumTranscriptionAllowed,
-  getPremiumMinutesUsed,
-  getPremiumMonthlyAllowanceMinutes,
-  recordPremiumTranscriptionUsage,
-} from "./premiumGuard";
-export {
-  canUseServerPremiumQuota,
-  checkServerPremiumTranscriptionQuota,
-  fetchServerTranscriptionQuota,
-  meterServerPremiumTranscriptionUsage,
-} from "./premiumQuotaClient";
-export {
   TranscriptionMode,
 } from "./types";
 export type {

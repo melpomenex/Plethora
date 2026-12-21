@@ -6,7 +6,7 @@ use crate::diagnostics::graphics_probe::GraphicsEnvironmentInfo;
 use crate::diagnostics::incidents::IncidentRecord;
 use crate::diagnostics::ipc::IpcSummary;
 use crate::diagnostics::metrics::RuntimeMetricSample;
-use crate::diagnostics::redaction::redact_string;
+use crate::diagnostics::redaction::redact_bundle_entry;
 use crate::diagnostics::schema::{DiagnosticEvent, DiagnosticSubsystem, DIAGNOSTIC_SCHEMA_VERSION};
 use crate::diagnostics::sessions::SessionRecord;
 use crate::diagnostics::summary::generate_summary_markdown;
@@ -84,7 +84,11 @@ pub fn validate_archive_entry_path(entry: &str) -> Result<(), String> {
     for comp in path.components() {
         match comp {
             Component::Normal(_) => {}
-            _ => return Err(format!("Path traversal or unsafe component in archive entry: {entry}")),
+            _ => {
+                return Err(format!(
+                    "Path traversal or unsafe component in archive entry: {entry}"
+                ))
+            }
         }
     }
     Ok(())
@@ -119,7 +123,8 @@ pub fn export_diagnostic_bundle(
         .collect();
 
     if let Some(parent) = options.destination_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("Failed to create destination dir: {e}"))?;
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create destination dir: {e}"))?;
     }
 
     let tmp_path = options.destination_path.with_extension("zip.tmp");
@@ -137,7 +142,7 @@ pub fn export_diagnostic_bundle(
             return Err("Export cancelled by user".to_string());
         }
         validate_archive_entry_path(name)?;
-        let safe = redact_string(raw_content);
+        let safe = redact_bundle_entry(name, raw_content)?;
         if written_bytes + safe.len() as u64 > max_bytes {
             truncated = true;
             return Ok(());

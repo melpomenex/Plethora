@@ -60,9 +60,6 @@ vi.mock("../settingsStore", () => ({
   },
 }));
 
-vi.mock("../../lib/sync-client", () => ({
-  getUser: vi.fn(() => null),
-}));
 
 import { getDueItems } from "../../api/review";
 import { useReviewStore } from "../reviewStore";

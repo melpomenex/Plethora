@@ -9,7 +9,7 @@ import { useI18n } from "../../lib/i18n";
 import { cn } from "../../utils";
 import type { ScheduleDayItem } from "../../types/queue";
 import {
-  actionAppliesTo,
+  actionAppliesToItem,
   runScheduleAction,
   POSTPONE_PRESETS,
   type ScheduleActionCallbacks,
@@ -39,11 +39,11 @@ export const ScheduleItemActions = memo(function ScheduleItemActions({
 }: ScheduleItemActionsProps) {
   const { t } = useI18n();
 
-  const canPostpone = actionAppliesTo("postpone", item.itemType);
-  const canSuspend = actionAppliesTo("suspend", item.itemType);
-  const canUnsuspend = actionAppliesTo("unsuspend", item.itemType);
-  const canDismiss = actionAppliesTo("dismiss", item.itemType);
-  const canDelete = actionAppliesTo("delete", item.itemType);
+  const canPostpone = actionAppliesToItem("postpone", item);
+  const canSuspend = actionAppliesToItem("suspend", item);
+  const canUnsuspend = actionAppliesToItem("unsuspend", item);
+  const canDismiss = actionAppliesToItem("dismiss", item);
+  const canDelete = actionAppliesToItem("delete", item);
 
   return (
     <div className={cn("flex items-center gap-1.5 flex-wrap", className)}>

@@ -94,7 +94,7 @@ function formatForProvider(tts: TTSSettings, provider: string): string {
   return typeof format === "string" && format.trim() ? format : "mp3";
 }
 
-const PAID_PROVIDERS = new Set(["fal","elevenlabs","openai","openai-compatible","openrouter","plethora","groq"]);
+const PAID_PROVIDERS = new Set(["fal","elevenlabs","openai","openai-compatible","openrouter","groq"]);
 
 function buildV2Key(tts: TTSSettings, providerId: string, model: string, actualVoice: string, speed: number, format: string, text: string, preset: TTSPreset, voice: TTSVoiceProfile, language: string): string {
   const adapter = getAdapter(providerId, () => {});

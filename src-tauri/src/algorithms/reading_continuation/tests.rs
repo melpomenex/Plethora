@@ -81,7 +81,12 @@ fn gate(at: i64) -> Gate {
 #[test]
 fn shared_contract() {
     assert!(load(&DATA.replacen("\"version\": 2", "\"version\": 3", 1)).is_err());
-    assert!(load(&DATA.replacen("\"version\": 2,", "\"version\": 2, \"extraField\": true,", 1)).is_err());
+    assert!(load(&DATA.replacen(
+        "\"version\": 2,",
+        "\"version\": 2, \"extraField\": true,",
+        1
+    ))
+    .is_err());
     assert!(load(&DATA.replacen("\"Continue\"", "\"Rate\"", 1)).is_err());
     let mut parsed: serde_json::Value = serde_json::from_str(DATA).unwrap();
     let empty_actions = {

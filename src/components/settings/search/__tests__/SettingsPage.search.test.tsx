@@ -291,7 +291,7 @@ describe("SettingsPage search", () => {
     expect(screen.getAllByRole("heading", { name: "Audio Transcription" }).length).toBeGreaterThan(0);
   });
 
-  it("omits account destinations while Plethora Cloud is unavailable", async () => {
+  it("omits account destinations in a local installation", async () => {
     openSettings();
     render(<ThemeProvider><SettingsPage /></ThemeProvider>);
     typeSearch("account subscription billing");

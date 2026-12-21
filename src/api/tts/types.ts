@@ -8,13 +8,13 @@ export type TTSProviderId =
   | "fal"
   | "groq"
   | "pocket"
+  | "kokoro"
   | "system"
   | "openrouter"
   | "elevenlabs"
   | "openai"
   | "openai-compatible"
   | "android"
-  | "plethora"
   /** Scenario-harness-only synthetic provider (no network, no voices);
    *  registered exclusively by the memory-scenario host. */
   | "scenario-synth";

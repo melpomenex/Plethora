@@ -73,7 +73,7 @@ try {
       connection.objectStoreNames.contains("reading_receipts"),
     ];
   });
-  assert.deepEqual(upgraded, [11, "original", true]);
+  assert.deepEqual(upgraded, [13, "original", true]);
   await b.evaluate(async () => {
     const connection = await reading.openDatabase();
     const tx = connection.transaction(["reading_owners", "reading_projection"], "readwrite");
@@ -93,8 +93,9 @@ try {
   await a.evaluate(
     () =>
       new Promise((resolve, reject) => {
-        const req = indexedDB.open("plethora", 12);
-        req.onblocked = () => reject(Error("v11 tab did not release its connection"));
+        const req = indexedDB.open("plethora", 14);
+        req.onblocked = () => reject(Error("v13 tab did not release its connection"));
+        req.onerror = () => reject(req.error);
         req.onsuccess = () => {
           req.result.close();
           resolve();

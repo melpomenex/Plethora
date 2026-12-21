@@ -14,18 +14,18 @@ use zip::write::FileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
 use crate::health::db::HealthVault;
-use crate::health::models::{HealthDataCategory, HealthProviderId, HrvMethod, SleepKind, SleepQualityFlag};
+use crate::health::models::{
+    HealthDataCategory, HealthProviderId, HrvMethod, SleepKind, SleepQualityFlag,
+};
 
 use super::archive::SafeZipArchive;
 use super::detector::{detect_import_format, inspect_file_for_detection};
 use super::limits::ArchiveSecurityLimits;
 use super::orchestrator::{
-    all_adapters, commit_wearable_import, delete_import_batch, list_import_batches,
-    preview_wearable_import, save_csv_mapping_profile, list_csv_mapping_profiles,
+    all_adapters, commit_wearable_import, delete_import_batch, list_csv_mapping_profiles,
+    list_import_batches, preview_wearable_import, save_csv_mapping_profile,
 };
-use super::types::{
-    CsvMappingProfile, DetectionConfidence, ImportCancellationToken, ImportError,
-};
+use super::types::{CsvMappingProfile, DetectionConfidence, ImportCancellationToken, ImportError};
 
 fn write_temp_file(ext: &str, bytes: &[u8]) -> NamedTempFile {
     let mut f = tempfile::Builder::new()
@@ -92,7 +92,11 @@ async fn garmin_zip_retains_garmin_provider_and_stages() {
     assert_eq!(preview.sleep_sessions_count, 1);
     assert_eq!(preview.sleep_stages_count, 3);
     // Preview must not commit
-    assert!(vault.load_raw_sleep_sessions(false).await.unwrap().is_empty());
+    assert!(vault
+        .load_raw_sleep_sessions(false)
+        .await
+        .unwrap()
+        .is_empty());
 
     let res = commit_wearable_import(
         &vault,
@@ -301,7 +305,11 @@ async fn fitbit_takeout_samsung_withings_ringconn_and_polar() {
         polar_f.path(),
         None,
         None,
-        &[HealthDataCategory::Hrv, HealthDataCategory::Recovery, HealthDataCategory::RespiratoryRate],
+        &[
+            HealthDataCategory::Hrv,
+            HealthDataCategory::Recovery,
+            HealthDataCategory::RespiratoryRate,
+        ],
         None,
         &cancel,
         None,
@@ -365,7 +373,10 @@ fn unsupported_workout_and_health_connect_backups_detected_truthfully() {
     let insp_hc =
         inspect_file_for_detection(hc_zip.path(), ArchiveSecurityLimits::default()).unwrap();
     let det_hc = detect_import_format(&insp_hc, &adapters);
-    assert_eq!(det_hc.confidence, DetectionConfidence::RecognizedUnsupported);
+    assert_eq!(
+        det_hc.confidence,
+        DetectionConfidence::RecognizedUnsupported
+    );
 }
 
 #[tokio::test]
@@ -418,7 +429,11 @@ async fn idempotent_reimport_and_reference_counted_batch_deletion() {
 
     // Deleting batch 2 removes both Night 1 and Night 2
     assert!(delete_import_batch(&vault, &b2.batch_id).await.unwrap());
-    assert!(vault.load_raw_sleep_sessions(false).await.unwrap().is_empty());
+    assert!(vault
+        .load_raw_sleep_sessions(false)
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 #[tokio::test]

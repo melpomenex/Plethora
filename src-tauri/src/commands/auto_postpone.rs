@@ -1,10 +1,9 @@
 //! Persisted, collection-scoped automatic recovery of overdue queue schedules.
 
-use crate::commands::queue_bulk::{journal_queue_fields, QueueEntityKind};
+use crate::commands::queue_bulk::QueueEntityKind;
 use crate::database::Repository;
 use crate::error::Result;
 use crate::models::collection::DEFAULT_COLLECTION_ID;
-use crate::sync::journal::notify_after_commit;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -433,7 +432,7 @@ async fn apply_one_plan_item(
     collection_id: Option<&str>,
     now: &str,
 ) -> Result<bool> {
-    let (sql, kind) = match item.entity_type {
+    let (sql, _kind) = match item.entity_type {
         AutoPostponeEntityType::LearningItem => (
             "UPDATE learning_items SET due_date = ?, date_modified = ? \
              WHERE id = ? AND due_date = ? AND is_suspended = 0 \
@@ -505,11 +504,10 @@ async fn apply_one_plan_item(
     if result.rows_affected() != 1 {
         return Ok(false);
     }
-    journal_queue_fields(tx, kind, &item.id, &["schedule"]).await?;
     Ok(true)
 }
 
-/// Apply a planned recovery as a conditional, journaled database transaction.
+/// Apply a planned recovery as a conditional database transaction.
 #[tauri::command]
 pub async fn apply_auto_postpone_plan(
     collection_id: Option<String>,
@@ -565,13 +563,7 @@ async fn apply_auto_postpone_plan_from_repo(
         });
     }
 
-    let changed_any = outcomes
-        .iter()
-        .any(|outcome| matches!(outcome.status, AutoPostponeOutcomeStatus::Postponed));
     tx.commit().await?;
-    if changed_any {
-        notify_after_commit();
-    }
     Ok(AutoPostponeApplyResult { outcomes })
 }
 

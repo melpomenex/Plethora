@@ -73,6 +73,7 @@ import {
   keyTermsPassage,
   simplifyPassage,
   summarizePassage,
+  visualizePassage,
   type PassageActionOptions,
   type PassageResult,
 } from "../../lib/ai/passageAI";
@@ -285,8 +286,11 @@ function runAction(
   action: SelectionAiAction,
   passage: string,
   question: string,
-  options: PassageActionOptions
+  options: PassageActionOptions,
+  selectedText?: string,
+  documentId?: string,
 ): Promise<PassageResult> {
+  options = { ...options, interactive: true, documentId };
   switch (action) {
     case "summarize":
       return summarizePassage(passage, options);
@@ -294,6 +298,11 @@ function runAction(
       return simplifyPassage(passage, options);
     case "keyTerms":
       return keyTermsPassage(passage, options);
+    case "visualize":
+      return visualizePassage(selectedText ?? "", {
+        ...options,
+        documentId,
+      });
     case "ask":
       return answerPassage(question, passage, options);
     case "explain":
@@ -317,7 +326,7 @@ export function SelectionActionsSheet({
   onSettled,
 }: SelectionActionsSheetProps) {
   const { t } = useI18n();
-  const ai = useAiAvailability("prompt");
+  const ai = useAiAvailability("prompt", "interactive");
   const languageHost = useOptionalLanguageLearningHost();
   // "Learn this" ships behind its phase flag (default off) AND the generative
   // requirement (`ai.available`) — task 2.3 gating.
@@ -372,6 +381,7 @@ export function SelectionActionsSheet({
   );
   const [languageContext, setLanguageContext] = useState<ReturnType<typeof buildLearnerContext> | null>(null);
 
+  const [visualStage, setVisualStage] = useState<"draft" | "check" | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const relationshipOwnerRef = useRef<ConceptRelationshipAnalysisOwner | null>(null);
   const relatedAbortRef = useRef<AbortController | null>(null);
@@ -521,15 +531,24 @@ export function SelectionActionsSheet({
       setError(null);
       setShowCloudRetry(false);
       setRunning(true);
+      setVisualStage(null);
 
-      void runAction(next, sourcePassage, nextQuestion, {
-        signal: controller.signal,
-        cloudOnly,
-        onChunk: (chunk) => {
-          if (controller.signal.aborted) return;
-          setOutput((prev) => prev + chunk);
+      void runAction(
+        next,
+        sourcePassage,
+        nextQuestion,
+        {
+          signal: controller.signal,
+          cloudOnly,
+          onVisualStage: stage => { if (!controller.signal.aborted) setVisualStage(stage); },
+          onChunk: (chunk) => {
+            if (controller.signal.aborted) return;
+            setOutput((prev) => prev + chunk);
+          },
         },
-      })
+        text,
+        learnThis?.documentId,
+      )
         .then((res) => {
           if (controller.signal.aborted) return;
           setResult(res);
@@ -545,7 +564,7 @@ export function SelectionActionsSheet({
           if (operationId) onSettled?.(operationId, "failure");
         });
     },
-    [question, sourcePassage, operationId, onSettled],
+    [question, sourcePassage, text, learnThis?.documentId, operationId, onSettled],
   );
 
   const retryOnCloud = useCallback(async () => {
@@ -1903,10 +1922,18 @@ export function SelectionActionsSheet({
                 )}
               </div>
             ) : output ? (
-              <SelectionMarkdown content={output} />
+              action === "visualize" || /```plethora-(?:3d|svg|diagram|visual)\b/i.test(output) ? (
+                <AssistantResponseContent content={output} status={running ? "running" : "complete"} />
+              ) : (
+                <SelectionMarkdown content={output} />
+              )
             ) : (
               <p className="text-[15px] leading-relaxed text-foreground">
-                {running ? t("selectionSheet.running") : ""}
+                {running ? action === "visualize" && visualStage === "draft"
+                  ? t("selectionSheet.visualDraft", "Generating the diagram…")
+                  : action === "visualize" && visualStage === "check"
+                    ? t("selectionSheet.visualCheck", "Checking the diagram…")
+                    : t("selectionSheet.running") : ""}
               </p>
             )}
 

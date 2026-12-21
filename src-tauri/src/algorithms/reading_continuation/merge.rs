@@ -366,9 +366,9 @@ pub fn project_generation(
     evidence: &[EvidenceWrite],
 ) -> Result<GenerationProjection, &'static str> {
     let canonical_doc = resolve_alias(document, aliases);
-    let tombstoned = tombstones
-        .iter()
-        .any(|t| resolve_alias(&t.document, aliases) == canonical_doc && t.generation == generation);
+    let tombstoned = tombstones.iter().any(|t| {
+        resolve_alias(&t.document, aliases) == canonical_doc && t.generation == generation
+    });
 
     let mut pending_parents: BTreeSet<(String, u64)> = BTreeSet::new();
     let mut active_writes: Vec<Write> = Vec::new();
@@ -457,7 +457,8 @@ pub fn project_generation(
     let mut seen_ev: HashMap<String, EvidenceWrite> = HashMap::new();
     if !tombstoned {
         for ev in evidence {
-            if resolve_alias(&ev.document, aliases) != canonical_doc || ev.generation != generation {
+            if resolve_alias(&ev.document, aliases) != canonical_doc || ev.generation != generation
+            {
                 continue;
             }
             let mut normalized = ev.clone();
@@ -651,7 +652,10 @@ mod tests {
         assert_eq!(merged.position.get("rev1").unwrap().anchor, "page:1");
         assert_eq!(merged.alternative_positions.get("rev1").unwrap().len(), 2);
         assert_eq!(
-            merged.evidence.get(&("rev1".into(), "main".into())).unwrap(),
+            merged
+                .evidence
+                .get(&("rev1".into(), "main".into()))
+                .unwrap(),
             &vec![(0, 30)]
         );
 

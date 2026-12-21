@@ -1,7 +1,7 @@
 import type { AssistantScope } from '../../../lib/ai/assistant/scopes';
 import type { SectionSourceReference } from '../../../utils/sectionIndex';
 
-export type ActionId = 'summarize' | 'explain' | 'quiz' | 'socratic-tutor' | 'key-points' | 'key-terms' | 'translate' | 'outline-document' | 'example' | 'analyze-argument' | 'flashcards';
+export type ActionId = 'summarize' | 'explain' | 'quiz' | 'socratic-tutor' | 'key-points' | 'key-terms' | 'visualize' | 'translate' | 'outline-document' | 'example' | 'analyze-argument' | 'flashcards';
 export type TargetKind = 'selection' | 'sections' | 'passage' | 'document' | 'conversation';
 export type ActionGroup = 'understand' | 'think' | 'study';
 export interface ActionDefinition {
@@ -24,6 +24,7 @@ export const CONTEXT_ACTIONS: readonly ActionDefinition[] = [
   answer('socratic-tutor', 'ChalkboardTeacher', 'study'),
   answer('key-points', 'ListBullets'),
   answer('key-terms', 'BookOpenText'),
+  answer('visualize', 'Cube'),
   { ...answer('translate', 'Translate'), targets: ['selection', 'sections', 'passage'], parameter: 'language' },
   { ...answer('outline-document', 'TreeStructure'), targets: ['document'], wholeSource: true },
   { ...answer('example', 'Shapes', 'think'), chatOnly: true },
@@ -105,6 +106,7 @@ const DIRECTIVES: Record<ActionId, string> = {
   'socratic-tutor': 'Begin a Socratic tutoring dialogue about the supplied material. Ask one focused, open-ended question and wait for the learner to respond; do not give a lecture or reveal the answer up front. In later turns, respond to the learner’s reasoning with brief, supportive feedback, correct misunderstandings using only the supplied source, and ask one next question at a time. Offer a progressively clearer hint if the learner is stuck. Distinguish what the source says from any inference, and say when the source does not contain enough information.',
   'key-points': 'List up to five main claims or takeaways.',
   'key-terms': 'Define up to five important terms as used in the supplied material.',
+  visualize: 'Turn the supplied material into the single clearest inline visual representation (either an interactive 3D scene in a ```plethora-3d block, a clean SVG diagram in a ```plethora-svg block, or a structured ```plethora-diagram block). Infer from the text and surrounding context whether 3D (depth, geometry, anatomy, molecules, fields, vectors, orbits, motion) or an SVG/structured diagram (comparisons, processes, transitions, hierarchies, cause-and-effect, timelines, 2D relationships) is clearer. Write a brief 1-2 sentence explanation grounded strictly in the supplied target, followed immediately by the visual block. Do not ask the user to paste the text.',
   translate: 'Translate the supplied passage faithfully, preserving meaning, names and structure.',
   'outline-document': 'Outline the structure and argument of the named whole source. Disclose any partial coverage and never claim the excerpts cover the entire source.',
   example: 'Give a concrete illustrative example of the concept. Explicitly label it illustrative, not a quotation or a fact from the source.',

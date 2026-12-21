@@ -148,10 +148,7 @@ pub fn strip_html_preserving_structure(raw: &str) -> String {
                         "style" => "style",
                         _ => "nav",
                     });
-                } else if matches!(
-                    tag_name.as_str(),
-                    "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
-                ) {
+                } else if matches!(tag_name.as_str(), "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
                     if !is_closing {
                         if !out.ends_with("\n\n") && !out.is_empty() {
                             out.push_str("\n\n");
@@ -224,9 +221,9 @@ pub fn strip_rss_boilerplate(text: &str) -> String {
         if lower.is_empty() {
             continue;
         }
-        let is_boilerplate = BOILERPLATE_PREFIXES
-            .iter()
-            .any(|prefix| lower.starts_with(prefix) || (lower.len() < 160 && lower.contains(prefix)));
+        let is_boilerplate = BOILERPLATE_PREFIXES.iter().any(|prefix| {
+            lower.starts_with(prefix) || (lower.len() < 160 && lower.contains(prefix))
+        });
         if !is_boilerplate {
             kept.push(para.trim());
         }
@@ -332,14 +329,14 @@ pub fn build_article_snapshot(row: &ScopedArticleRow) -> ArticleSnapshot {
     } else {
         body_text.clone()
     };
-    let structured_body_text = if !structured_raw.is_empty() && structured_raw.len() >= summary_text.len()
-    {
-        structured_raw
-    } else if !summary_text.is_empty() {
-        strip_rss_boilerplate(&summary_text)
-    } else {
-        structured_raw
-    };
+    let structured_body_text =
+        if !structured_raw.is_empty() && structured_raw.len() >= summary_text.len() {
+            structured_raw
+        } else if !summary_text.is_empty() {
+            strip_rss_boilerplate(&summary_text)
+        } else {
+            structured_raw
+        };
 
     let content_provenance = if has_full_content && body_text.chars().count() >= 120 {
         ContentProvenance::FullExtracted

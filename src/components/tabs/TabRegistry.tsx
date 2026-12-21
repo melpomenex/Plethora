@@ -159,7 +159,7 @@ export const tabContentRegistry: Record<TabType, { content: ComponentType; title
   rss: { content: RssTab, title: "RSS", icon: "📡", closable: true },
   newsletter: { content: NewsletterDirectoryTab, title: "Newsletters", icon: "📰", closable: true },
   "web-browser": { content: WebBrowserTab, title: "Web Browser", icon: "🌐", closable: true },
-  "doc-qa": { content: DocumentQATab, title: "Document Q&A", icon: "💬", closable: true },
+  "doc-qa": { content: DocumentQATab, title: "Ask", icon: "💬", closable: true },
   notebooklm: { content: NotebookLMTab, title: "NotebookLM", icon: "🤖", closable: true },
   "image-registry": { content: ImageRegistryTab, title: "Images", icon: "🖼️", closable: true },
   podcast: { content: PodcastTab, title: "Podcasts", icon: "🎙️", closable: true },
@@ -193,7 +193,7 @@ const TAB_TITLE_TRANSLATION_KEYS: Partial<Record<TabType, string>> = {
   rss: "i18nAudit.ui.rss.35632c04",
   newsletter: "i18nAudit.ui.newsletters.2d40937a",
   "web-browser": "i18nAudit.ui.web-browser.e6cc7829",
-  "doc-qa": "i18nAudit.ui.document-q-a.1e7a5150",
+  "doc-qa": "documentQA.title",
   notebooklm: "i18nAudit.ui.notebooklm.32ae2995",
   "image-registry": "i18nAudit.ui.images.d3c72281",
   podcast: "i18nAudit.ui.podcasts.8a64829c",
@@ -207,6 +207,8 @@ const TAB_TITLE_TRANSLATION_KEYS: Partial<Record<TabType, string>> = {
 };
 
 export function getTabTitleTranslationKey(type: TabType, storedTitle?: string): string | undefined {
+  // The singleton workspace can carry its old title in persisted layouts.
+  if (type === "doc-qa") return TAB_TITLE_TRANSLATION_KEYS[type];
   const defaultTitle = tabContentRegistry[type]?.title;
   if (storedTitle !== undefined && storedTitle !== defaultTitle) return undefined;
   return TAB_TITLE_TRANSLATION_KEYS[type];

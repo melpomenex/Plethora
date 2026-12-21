@@ -236,10 +236,14 @@ fn parse_samsung_stages<R: Read>(
 
     while let Some(row) = csv.next_row()? {
         cancel.check()?;
-        let Ok((s_ms, _)) = parse_timestamp_with_offset(row.get(start_idx).map(|s| s.as_str()).unwrap_or("")) else {
+        let Ok((s_ms, _)) =
+            parse_timestamp_with_offset(row.get(start_idx).map(|s| s.as_str()).unwrap_or(""))
+        else {
             continue;
         };
-        let Ok((e_ms, _)) = parse_timestamp_with_offset(row.get(end_idx).map(|s| s.as_str()).unwrap_or("")) else {
+        let Ok((e_ms, _)) =
+            parse_timestamp_with_offset(row.get(end_idx).map(|s| s.as_str()).unwrap_or(""))
+        else {
             continue;
         };
         if e_ms <= s_ms {
@@ -294,11 +298,15 @@ fn parse_samsung_sleep<R: Read>(
         };
         let tz_off = get("time_offset").and_then(parse_utc_offset_secs);
 
-        let Ok((start_ms, s_off)) = parse_timestamp_with_offset(row.get(start_idx).map(|s| s.as_str()).unwrap_or("")) else {
+        let Ok((start_ms, s_off)) =
+            parse_timestamp_with_offset(row.get(start_idx).map(|s| s.as_str()).unwrap_or(""))
+        else {
             *invalid_records += 1;
             continue;
         };
-        let Ok((end_ms, e_off)) = parse_timestamp_with_offset(row.get(end_idx).map(|s| s.as_str()).unwrap_or("")) else {
+        let Ok((end_ms, e_off)) =
+            parse_timestamp_with_offset(row.get(end_idx).map(|s| s.as_str()).unwrap_or(""))
+        else {
             *invalid_records += 1;
             continue;
         };
@@ -351,7 +359,11 @@ fn parse_samsung_sleep<R: Read>(
             .filter(|s| s.stage_type.counts_as_asleep())
             .map(|s| (s.end_at_ms - s.start_at_ms) as f64 / 60_000.0)
             .sum();
-        let duration_mins = if asleep_mins > 0.0 { asleep_mins } else { span_mins };
+        let duration_mins = if asleep_mins > 0.0 {
+            asleep_mins
+        } else {
+            span_mins
+        };
         let eff = get("efficiency").and_then(|v| v.parse::<f64>().ok());
 
         let mut flags = Vec::new();
@@ -364,7 +376,9 @@ fn parse_samsung_sleep<R: Read>(
             provider_id: HealthProviderId::SamsungHealth,
             device_id: None,
             external_record_id: ext_id,
-            source_app_bundle: get("pkg_name").map(ToString::to_string).or_else(|| Some("Samsung Health".to_string())),
+            source_app_bundle: get("pkg_name")
+                .map(ToString::to_string)
+                .or_else(|| Some("Samsung Health".to_string())),
             start_at_ms: start_ms,
             end_at_ms: end_ms,
             start_tz_offset_secs: s_off.or(tz_off),
@@ -376,7 +390,11 @@ fn parse_samsung_sleep<R: Read>(
             light_mins: None,
             deep_mins: None,
             rem_mins: None,
-            sleep_kind: if duration_mins < 180.0 { SleepKind::Nap } else { SleepKind::MainSleep },
+            sleep_kind: if duration_mins < 180.0 {
+                SleepKind::Nap
+            } else {
+                SleepKind::MainSleep
+            },
             provider_sleep_kind: None,
             quality_flags: flags,
             quality_score: 0.9,

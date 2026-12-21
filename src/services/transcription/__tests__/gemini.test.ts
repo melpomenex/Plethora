@@ -15,8 +15,6 @@ vi.mock("../../../stores/settingsStore", () => ({
     getState: () => ({
       settings: {
         audioTranscription: {
-          premiumMinutesUsed: 0,
-          premiumMonthlyAllowance: 120,
         },
       },
       updateSettings: vi.fn(),

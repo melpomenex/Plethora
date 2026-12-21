@@ -243,8 +243,14 @@ async fn import_from_path(
         Some("txt") | Some("text") => FileType::Markdown,
         Some("html") | Some("htm") => FileType::Html,
         Some("mp3") | Some("wav") | Some("m4a") | Some("aac") | Some("ogg") | Some("flac")
-        | Some("opus") | Some("m4b") | Some("wma") => FileType::Audio,
-        Some("mp4") | Some("webm") | Some("mov") | Some("avi") => FileType::Video,
+        | Some("opus") | Some("m4b") | Some("wma") | Some("aiff") => FileType::Audio,
+        Some("mp4") | Some("webm") | Some("mov") | Some("avi") | Some("mkv") | Some("m4v") => {
+            FileType::Video
+        }
+        Some("png") | Some("jpg") | Some("jpeg") | Some("webp") | Some("gif") | Some("bmp")
+        | Some("svg") | Some("avif") | Some("heic") | Some("heif") | Some("tiff") | Some("tif") => {
+            FileType::Image
+        }
         _ => FileType::Other,
     };
 
@@ -318,7 +324,11 @@ async fn import_from_path(
     doc.cover_image_source = cover_source;
 
     let created = repo.create_document(&doc).await?;
-    if created.content.as_deref().is_some_and(|c| !c.trim().is_empty()) {
+    if created
+        .content
+        .as_deref()
+        .is_some_and(|c| !c.trim().is_empty())
+    {
         crate::commands::ai_learning::try_enqueue_document(app, &created.id);
     }
 
@@ -988,7 +998,11 @@ pub async fn create_document(
 
     let doc = Document::with_collection(title, file_path, file_type, collection_id);
     let created = repo.create_document(&doc).await?;
-    if created.content.as_deref().is_some_and(|c| !c.trim().is_empty()) {
+    if created
+        .content
+        .as_deref()
+        .is_some_and(|c| !c.trim().is_empty())
+    {
         crate::commands::ai_learning::try_enqueue_document(&app, &created.id);
     }
     Ok(created)

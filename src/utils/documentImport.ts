@@ -10,13 +10,10 @@ import { arxivHtmlAssetBase, parseArxivInput } from './articleImport/arxivResolv
 import { isDecorativeOrChromeImage, preserveCssPixelDimensions } from './articleImport/imageNormalizer';
 
 /**
- * CORS proxies for browser mode
+ * Direct fetch only; public third-party CORS relays are forbidden.
  */
-const CORS_PROXIES = [
-  null, // Try direct first
-  'https://api.allorigins.win/raw?url=',
-  'https://corsproxy.io/?',
-  'https://api.codetabs.com/v1/proxy?quest='
+const CORS_PROXIES: readonly (string | null)[] = [
+  null,
 ];
 
 /**

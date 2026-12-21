@@ -11,7 +11,7 @@ describe("settingsStore notification persistence", () => {
     useSettingsStore.setState({ settings: cloneDefaults() });
   });
 
-  it("persists notification changes without changing the store version", () => {
+  it("persists notification changes at the current store version", () => {
     useSettingsStore.getState().updateSettingsCategory("notifications", {
       enabled: true,
       reminderTime: "07:30",
@@ -19,7 +19,7 @@ describe("settingsStore notification persistence", () => {
     });
 
     const stored = JSON.parse(localStorage.getItem("plethora-settings") || "{}");
-    expect(stored.version).toBe(15);
+    expect(stored.version).toBe(16);
     expect(stored.state.settings.notifications).toMatchObject({
       enabled: true,
       reminderTime: "07:30",
@@ -681,5 +681,18 @@ describe("settingsStore extract progressive summaries opt-in", () => {
     expect(controls.extractProgressiveSummaries).toBe(true);
     expect(controls.autoSummarize).toBe(defaultSettings.ai.aiControls.autoSummarize);
     expect(controls.summaryLength).toBe(defaultSettings.ai.aiControls.summaryLength);
+  });
+});
+
+it("migrates the old diagram preset once without changing review settings", async () => {
+  const role = JSON.stringify(["router", "openrouter/free"]);
+  localStorage.setItem("plethora-settings", JSON.stringify({
+    version: 15,
+    state: { settings: { ai: { spatial: { planner: role, generator: role, critic: role, repair: role,
+      escalation: role, reviewMode: "strict", hostedReview: true, localOnly: false } } } },
+  }));
+  await useSettingsStore.persist.rehydrate();
+  expect(useSettingsStore.getState().settings.ai.spatial).toEqual({
+    reviewMode: "strict", hostedReview: true, localOnly: false,
   });
 });

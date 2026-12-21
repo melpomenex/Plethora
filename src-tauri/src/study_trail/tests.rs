@@ -51,12 +51,20 @@ mod tests {
         };
         let res = retrieve_segments_for_objective(
             &[src],
-            &make_query("Understand the distinction between appearance and reality", "Appearance and Reality"),
+            &make_query(
+                "Understand the distinction between appearance and reality",
+                "Appearance and Reality",
+            ),
             "2026-11-17T00:00:00Z",
         );
-        assert_eq!(res.coverage_status, ObjectiveCoverageStatus::AdequatelyCovered);
+        assert_eq!(
+            res.coverage_status,
+            ObjectiveCoverageStatus::AdequatelyCovered
+        );
         assert_eq!(res.segments.len(), 1);
-        assert!(res.segments[0].excerpt_preview.contains("table looks brown"));
+        assert!(res.segments[0]
+            .excerpt_preview
+            .contains("table looks brown"));
     }
 
     #[test]
@@ -106,10 +114,15 @@ mod tests {
             &make_query("Explain justified true belief", "Justified True Belief"),
             "2026-11-17T00:00:00Z",
         );
-        assert_eq!(res.coverage_status, ObjectiveCoverageStatus::AdequatelyCovered);
+        assert_eq!(
+            res.coverage_status,
+            ObjectiveCoverageStatus::AdequatelyCovered
+        );
         assert_eq!(res.segments.len(), 1);
         assert_eq!(res.segments[0].start_locator["pageNumber"], 3);
-        assert!(!res.segments[0].excerpt_preview.contains("Gettier, E. (1963)"));
+        assert!(!res.segments[0]
+            .excerpt_preview
+            .contains("Gettier, E. (1963)"));
     }
 
     #[test]
@@ -119,9 +132,13 @@ mod tests {
             document_id: "doc-bib",
             text: md,
         });
-        assert_eq!(classify_structural_unit(&units[0]), StructuralClass::Bibliography);
+        assert_eq!(
+            classify_structural_unit(&units[0]),
+            StructuralClass::Bibliography
+        );
 
-        let ctx = ClassificationContext::from_objective_text("Analyze citation style in a bibliography");
+        let ctx =
+            ClassificationContext::from_objective_text("Analyze citation style in a bibliography");
         assert!(ctx.is_permitted(StructuralClass::Bibliography));
     }
 
@@ -181,7 +198,10 @@ mod tests {
             &make_query("Define epistemic justification", "Epistemic Justification"),
             "2026-11-17T00:00:00Z",
         );
-        assert_eq!(res.coverage_status, ObjectiveCoverageStatus::AdequatelyCovered);
+        assert_eq!(
+            res.coverage_status,
+            ObjectiveCoverageStatus::AdequatelyCovered
+        );
         assert_eq!(res.segments[0].title, "Chapter 41: Epistemic Justification");
     }
 
@@ -202,7 +222,10 @@ mod tests {
             &make_query("Explain induction", "Induction"),
             "2026-11-17T00:00:00Z",
         );
-        assert_eq!(res.coverage_status, ObjectiveCoverageStatus::SourceUnavailable);
+        assert_eq!(
+            res.coverage_status,
+            ObjectiveCoverageStatus::SourceUnavailable
+        );
         assert!(res.diagnostics.iter().any(|d| d.contains("OCR")));
     }
 
@@ -234,10 +257,16 @@ mod tests {
         };
         let res = retrieve_segments_for_objective(
             &[src],
-            &make_query("Explain Plato's allegory of the cave", "Allegory of the Cave"),
+            &make_query(
+                "Explain Plato's allegory of the cave",
+                "Allegory of the Cave",
+            ),
             "2026-11-17T00:00:00Z",
         );
-        assert_eq!(res.coverage_status, ObjectiveCoverageStatus::AdequatelyCovered);
+        assert_eq!(
+            res.coverage_status,
+            ObjectiveCoverageStatus::AdequatelyCovered
+        );
         assert_eq!(res.segments[0].start_locator["kind"], "youtube");
         assert_eq!(res.segments[0].start_locator["timeSeconds"], 60.0);
     }
@@ -288,19 +317,33 @@ mod tests {
         let order = topological_concept_order(&nodes, &prereqs);
         assert_eq!(order, vec!["n-pre".to_string(), "n-dep".to_string()]);
 
-        let trail = plan_study_trail("p1", "v1", &nodes, &prereqs, &[], &[], &[], "2026-11-17T00:00:00Z");
+        let trail = plan_study_trail(
+            "p1",
+            "v1",
+            &nodes,
+            &prereqs,
+            &[],
+            &[],
+            &[],
+            "2026-11-17T00:00:00Z",
+        );
         assert_eq!(trail.len(), 2);
         assert_eq!(trail[0].node_id, "n-pre");
         assert_eq!(trail[1].node_id, "n-dep");
 
-        let elig_guided = evaluate_assessment_eligibility(AssessmentEligibilityPolicy::Guided, &trail);
+        let elig_guided =
+            evaluate_assessment_eligibility(AssessmentEligibilityPolicy::Guided, &trail);
         assert!(elig_guided.eligible); // no segments assigned yet -> 0/0 required
         let mut req_trail = trail;
         req_trail[0].segment_id = Some("seg-1".to_string());
         req_trail[0].status = StudyTrailItemStatus::Pending;
-        let elig_blocked = evaluate_assessment_eligibility(AssessmentEligibilityPolicy::Guided, &req_trail);
+        let elig_blocked =
+            evaluate_assessment_eligibility(AssessmentEligibilityPolicy::Guided, &req_trail);
         assert!(!elig_blocked.eligible);
-        let elig_first = evaluate_assessment_eligibility(AssessmentEligibilityPolicy::AssessmentFirst, &req_trail);
+        let elig_first = evaluate_assessment_eligibility(
+            AssessmentEligibilityPolicy::AssessmentFirst,
+            &req_trail,
+        );
         assert!(elig_first.eligible);
         assert!(elig_first.test_out_available);
     }
@@ -310,7 +353,11 @@ mod tests {
         let html = r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Why Buddhism is True</title></head><body><h2 class="h2n">1</h2><h2 class="h2">Taking the Red Pill</h2><p><span class="stickup">A</span>t the risk of overdramatizing the human condition: Simon &amp; Schuster explores illusion and perception. Therefore, seeing clearly requires inspecting our evolved biases because feelings can mislead us.</p></body></html>"#;
         let units = analyze_document_structure(StructuralSourceInput::EpubTitledSpines {
             document_id: "doc-dropcap",
-            spines: &[(7, Some("1. Taking the Red Pill".to_string()), html.to_string())],
+            spines: &[(
+                7,
+                Some("1. Taking the Red Pill".to_string()),
+                html.to_string(),
+            )],
         });
         assert_eq!(units.len(), 1);
         assert_eq!(units[0].spine_index, Some(7));
@@ -341,7 +388,10 @@ mod tests {
             is_heading_only: false,
             is_repeated_running_line: false,
         };
-        assert_eq!(classify_structural_unit(&index_unit), StructuralClass::Index);
+        assert_eq!(
+            classify_structural_unit(&index_unit),
+            StructuralClass::Index
+        );
 
         let endnotes_unit = crate::study_trail::structural_analyzer::StructuralUnit {
             unit_id: "u-notes".to_string(),
@@ -362,7 +412,10 @@ mod tests {
             is_heading_only: false,
             is_repeated_running_line: false,
         };
-        assert_eq!(classify_structural_unit(&endnotes_unit), StructuralClass::Bibliography);
+        assert_eq!(
+            classify_structural_unit(&endnotes_unit),
+            StructuralClass::Bibliography
+        );
     }
 
     #[test]
@@ -399,13 +452,19 @@ mod tests {
             ),
             "2026-11-18T00:00:00Z",
         );
-        assert_eq!(res.coverage_status, ObjectiveCoverageStatus::AdequatelyCovered);
+        assert_eq!(
+            res.coverage_status,
+            ObjectiveCoverageStatus::AdequatelyCovered
+        );
         let seg = &res.segments[0];
         assert_eq!(seg.title, "Chapter 2: Theravada and Mahayana");
         assert!(seg.word_count <= 200);
         let start_q = seg.start_locator["textQuote"].as_str().unwrap();
         let end_q = seg.end_locator["textQuote"].as_str().unwrap();
-        assert!(start_q.starts_with("Theravada and Mahayana"), "got: {start_q}");
+        assert!(
+            start_q.starts_with("Theravada and Mahayana"),
+            "got: {start_q}"
+        );
         assert!(end_q.ends_with("every Buddhist tradition."), "got: {end_q}");
     }
 
@@ -445,14 +504,27 @@ mod tests {
             assert!(!res.segments.is_empty());
             let seg = &res.segments[0];
             let spine_idx = seg.start_locator["spineIndex"].as_u64().unwrap_or(0);
-            assert!(spine_idx > 0, "expected real chapter/terminology spine, got 0");
-            assert!(seg.word_count <= 950, "expected focused excerpt, got {} words", seg.word_count);
             assert!(
-                !seg.parent_section_label.as_deref().unwrap_or("").eq_ignore_ascii_case("Index"),
+                spine_idx > 0,
+                "expected real chapter/terminology spine, got 0"
+            );
+            assert!(
+                seg.word_count <= 950,
+                "expected focused excerpt, got {} words",
+                seg.word_count
+            );
+            assert!(
+                !seg.parent_section_label
+                    .as_deref()
+                    .unwrap_or("")
+                    .eq_ignore_ascii_case("Index"),
                 "must not select Index"
             );
             let start_q = seg.start_locator["textQuote"].as_str().unwrap();
-            assert!(!start_q.starts_with("Why Buddhism is True "), "title leaked into quote: {start_q}");
+            assert!(
+                !start_q.starts_with("Why Buddhism is True "),
+                "title leaked into quote: {start_q}"
+            );
         }
 
         let reset_path = "/mnt/Elements/Downloads/books/epub/Alex Jones - The Great Reset_ And the War for the World-Skyhorse (2022).epub";
@@ -490,7 +562,11 @@ mod tests {
             let seg = &res.segments[0];
             assert!(seg.start_locator["spineIndex"].as_u64().unwrap_or(0) >= 7);
             assert!(seg.word_count <= 950);
-            assert!(!seg.parent_section_label.as_deref().unwrap_or("").contains("Notes"));
+            assert!(!seg
+                .parent_section_label
+                .as_deref()
+                .unwrap_or("")
+                .contains("Notes"));
         }
     }
 
@@ -544,7 +620,11 @@ mod tests {
         let end_page = seg.end_locator["pageNumber"].as_u64().unwrap_or(0) as usize;
         assert!(start_page >= 1 && start_page <= pages.len());
         assert!(end_page >= start_page && end_page <= pages.len());
-        assert!(seg.word_count <= 950, "expected focused PDF excerpt, got {}", seg.word_count);
+        assert!(
+            seg.word_count <= 950,
+            "expected focused PDF excerpt, got {}",
+            seg.word_count
+        );
 
         let matched_text_lower = format!(
             "{} {} {} {}",
@@ -565,7 +645,10 @@ mod tests {
 
         let start_q = seg.start_locator["textQuote"].as_str().unwrap_or("").trim();
         let end_q = seg.end_locator["textQuote"].as_str().unwrap_or("").trim();
-        assert!(!start_q.is_empty(), "expected non-empty PDF start textQuote");
+        assert!(
+            !start_q.is_empty(),
+            "expected non-empty PDF start textQuote"
+        );
         assert!(!end_q.is_empty(), "expected non-empty PDF end textQuote");
 
         // Verify quotes occur in their respective page texts at word boundaries
@@ -577,7 +660,10 @@ mod tests {
         if let Some(pos) = start_page_norm.find(&start_q_norm) {
             if pos > 0 {
                 let prev = start_page_norm[..pos].chars().last().unwrap();
-                assert!(prev.is_whitespace(), "start textQuote clipped mid-word: {start_q_norm}");
+                assert!(
+                    prev.is_whitespace(),
+                    "start textQuote clipped mid-word: {start_q_norm}"
+                );
             }
         } else {
             panic!("start textQuote not found on page {start_page}: {start_q_norm}");
@@ -586,7 +672,10 @@ mod tests {
             let after_idx = pos + end_q_norm.len();
             if after_idx < end_page_norm.len() {
                 let next = end_page_norm[after_idx..].chars().next().unwrap();
-                assert!(next.is_whitespace(), "end textQuote clipped mid-word: {end_q_norm}");
+                assert!(
+                    next.is_whitespace(),
+                    "end textQuote clipped mid-word: {end_q_norm}"
+                );
             }
         } else {
             panic!("end textQuote not found on page {end_page}: {end_q_norm}");

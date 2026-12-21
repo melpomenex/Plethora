@@ -1897,3 +1897,15 @@
 :root[data-presentation="tablet"] .bulk-action-bar-container {
   bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px)) !important;
 }
+
+/* Keep Queue scrolling vertical without disabling the row's JS swipe actions. */
+.mobile-queue-surface {
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+}
+
+.mobile-queue-list {
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+  touch-action: pan-y pinch-zoom;
+}

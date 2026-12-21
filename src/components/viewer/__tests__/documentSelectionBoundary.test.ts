@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isDesktopSelectionInViewerContent,
   isMobileSelectionInViewerContent,
+  shouldDismissFloatingExtractForMouseEvent,
   shouldDismissViewerSelectionForMouseEvent,
 } from "../documentSelectionBoundary";
 
@@ -88,6 +89,37 @@ describe("documentSelectionBoundary", () => {
     expect(dismisses(ctxItem)).toBe(false);
     expect(dismisses(dialogText)).toBe(false);
     expect(dismisses(viewerText.parentElement!)).toBe(true);
+    expect(dismisses(viewerText.parentElement!, { button: 2 })).toBe(false);
+    expect(dismisses(viewerText.parentElement!, { ctrlKey: true })).toBe(false);
+  });
+
+  it("dismisses floating Create Extract on clicks outside or into Assistant interactive controls, while protecting the button itself, dialogs, menus, and dictionary popup", () => {
+    const { host, viewerText, assistantText, extractBtn, ctxItem, dialogText } = makeDomFixture();
+    const composer = document.createElement("textarea");
+    const clearBtn = document.createElement("button");
+    clearBtn.setAttribute("data-testid", "selection-context-clear");
+    const dictPopup = document.createElement("div");
+    dictPopup.setAttribute("data-dictionary-popup", "true");
+    dictPopup.innerHTML = "<button id='dict-close'>Close</button>";
+    const assistantPanel = host.querySelector("[data-assistant-panel='true']")!;
+    assistantPanel.appendChild(composer);
+    assistantPanel.appendChild(clearBtn);
+    host.appendChild(dictPopup);
+
+    function dismisses(target: Node, init?: MouseEventInit) {
+      const event = new MouseEvent("mousedown", init);
+      target.dispatchEvent(event);
+      return shouldDismissFloatingExtractForMouseEvent(event);
+    }
+
+    expect(dismisses(viewerText.parentElement!)).toBe(true);
+    expect(dismisses(composer)).toBe(true);
+    expect(dismisses(clearBtn)).toBe(false);
+    expect(dismisses(assistantText.parentElement!)).toBe(false);
+    expect(dismisses(extractBtn)).toBe(false);
+    expect(dismisses(ctxItem)).toBe(false);
+    expect(dismisses(dialogText)).toBe(false);
+    expect(dismisses(dictPopup.querySelector("#dict-close")!)).toBe(false);
     expect(dismisses(viewerText.parentElement!, { button: 2 })).toBe(false);
     expect(dismisses(viewerText.parentElement!, { ctrlKey: true })).toBe(false);
   });

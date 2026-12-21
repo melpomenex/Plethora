@@ -9,7 +9,10 @@
  */
 
 import { requestPaidConsent } from "../../../utils/aiBillingConsent";
-import { ensureCloudAiDisclosure } from "../../privacy/cloudAiDisclosure";
+import {
+  ensureCloudAiDisclosure,
+  getCloudAiDisclosureBlockReason,
+} from "../../privacy/cloudAiDisclosure";
 import { resolveDestination } from "./turnPolicy";
 
 export interface PrivacySubjectDocument {
@@ -127,18 +130,22 @@ export async function enforceAssistantPrivacyAndConsent(
 
   // 3. One-time Cloud AI disclosure modal for non-local providers
   if (!isLocal) {
-    const disclosed = await ensureCloudAiDisclosure({
-      featureClass: "ai_actions",
+    const disclosureOpts = {
+      featureClass: "ai_actions" as const,
       provider: options.providerId,
-      baseUrl: options.baseUrl, model: options.model,
+      baseUrl: options.baseUrl,
+      model: options.model,
       isLocal: false,
-    });
+    };
+    const disclosed = await ensureCloudAiDisclosure(disclosureOpts);
     if (!disclosed) {
       return {
         allowed: false,
         stripSourceContent: true,
         reason: "cloud_disclosure_declined",
-        message: "Cloud AI disclosure was declined.",
+        message:
+          getCloudAiDisclosureBlockReason?.(disclosureOpts) ??
+          "Cloud AI disclosure was declined.",
       };
     }
   }

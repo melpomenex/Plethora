@@ -2,7 +2,7 @@
  * Reading goals and streaks API
  */
 
-import { invoke } from '@tauri-apps/api/core';
+import { invokeCommand as invoke } from '../lib/tauri';
 import type {
   Achievement,
   GoalProgress,

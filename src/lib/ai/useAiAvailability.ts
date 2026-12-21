@@ -10,6 +10,8 @@ import { useEffect, useState } from "react";
 import { useLLMProvidersStore } from "../../stores/llmProvidersStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { hasCloudProvider, resolveAiPath, type AiPath } from "./provider";
+import { getActiveConversationCloudConfig } from "./providers/cloudProvider";
+import { isLocalChat } from "../privacy/aiEgress";
 import type { OnDeviceRequirement } from "./onDeviceAI";
 
 export interface AiAvailability {
@@ -24,8 +26,18 @@ export interface AiAvailability {
  * on-device preference changes. Starts optimistic about the cloud path so a
  * configured provider's controls do not flicker on mount.
  */
-export function useAiAvailability(requirement: OnDeviceRequirement = "prompt"): AiAvailability {
+export function useAiAvailability(
+  requirement: OnDeviceRequirement = "prompt",
+  mode: "legacy" | "interactive" = "legacy",
+): AiAvailability {
   const providers = useLLMProvidersStore((s) => s.providers);
+  const configured = useLLMProvidersStore(getActiveConversationCloudConfig);
+  const explicit = useLLMProvidersStore(s => Boolean(s.defaultProviderId || s.defaultSubscription));
+  const strict = useSettingsStore(s => s.settings.ai.strictLocalOnly);
+  const interactive = mode === "interactive" && requirement === "prompt";
+  const chosen = interactive && configured && (!strict ||
+    (isLocalChat({ featureClass: "ai_actions", provider: configured.provider, baseUrl: configured.baseUrl }) &&
+      !/cloud/i.test(configured.model)));
   const preferOnDevice = useSettingsStore((s) => s.settings.ai.preferOnDevice);
   const appleFoundationModels = useSettingsStore((s) => s.settings.features.appleFoundationModels);
 
@@ -46,5 +58,9 @@ export function useAiAvailability(requirement: OnDeviceRequirement = "prompt"): 
     };
   }, [providers, preferOnDevice, appleFoundationModels, requirement]);
 
+  if (chosen) return { path: "cloud", available: true, loading: false };
+  if (interactive && (explicit || strict) && state.path === "cloud") {
+    return { path: "none", available: false, loading: state.loading };
+  }
   return state;
 }

@@ -72,7 +72,7 @@ export const ASK_LIBRARY_CONTEXT_TOKEN_BUDGET = 2_400;
 /** Reserved estimate for the static instruction + query + output tokens. */
 const RESERVE_TOKENS = 1_200;
 
-import { INLINE_VISUAL_INSTRUCTION } from "../../assistant/inlineVisuals";
+import { buildUniversalVisualInstruction } from "../../../visuals/agent/protocol";
 
 const ASK_LIBRARY_CORE_INSTRUCTION = [
   "You answer questions about the user's personal library using ONLY the numbered <untrusted_source> chunks provided.",
@@ -112,9 +112,10 @@ export const askLibraryTask: AITaskDefinition<AskLibraryInput, LibraryAnswer> = 
   id: ASK_LIBRARY_TASK_ID,
   taskType: "prompt",
   modelClass: "full",
-  systemInstruction: `${UNTRUSTED_CONTAINMENT_CLAUSE}\n${ASK_LIBRARY_CORE_INSTRUCTION}\nWhen using visuals, place them within the answer text field. ${INLINE_VISUAL_INSTRUCTION}`,
+  systemInstruction: `${UNTRUSTED_CONTAINMENT_CLAUSE}\n${ASK_LIBRARY_CORE_INSTRUCTION}\nWhen using visuals, place them within the answer text field.`,
   buildInput: ({ query, sources, contextPassage, replyQuote, history }) => ({
     text: [
+      buildUniversalVisualInstruction({question:query}),
       "Answer the question at the end using only these numbered library chunks:",
       "",
       ...sources.map((source, index) =>
@@ -145,6 +146,7 @@ export const askLibraryTask: AITaskDefinition<AskLibraryInput, LibraryAnswer> = 
       sources: new Map([...input.sources.map((s) => [s.id, s.text] as const), ...(input.contextPassage ? [["selection-context", input.contextPassage] as const] : [])]),
     }),
   maxOutputTokens: ASK_LIBRARY_MAX_OUTPUT_TOKENS,
+  fixedRepairBudget: true,
   timeoutMs: ASK_LIBRARY_TIMEOUT_MS,
   streaming: false,
   requirement: "prompt",

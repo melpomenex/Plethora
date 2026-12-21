@@ -522,7 +522,8 @@ describe("QueueScrollPage session rebuild stability (optimal path)", () => {
 
     // Initial composition: [doc-1, card-1, doc-2].
     expect(await screen.findByTestId("document-viewer")).toHaveAttribute("data-document-id", "doc-1");
-    fireEvent.click(await screen.findByRole("button", { name: "Continue later" }));
+    await screen.findByRole("button", { name: "Continue later" });
+    fireEvent.keyDown(window, { key: "1", altKey: true });
     await waitFor(() => expect(reading.submit).toHaveBeenCalledTimes(1));
     expect(api.rateDocumentEngaging).not.toHaveBeenCalled();
 
@@ -659,7 +660,7 @@ describe("QueueScrollPage session rebuild stability (queue-list path)", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Continue later" }));
       await awaitFlashcardCurrent();
       expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
-      expect(expire).toBeDefined();
+      await waitFor(() => expect(expire).toBeDefined());
       act(() => expire?.());
       expect(screen.queryByText(/Reading decision saved/)).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();

@@ -2,8 +2,15 @@
     "name": "Plethora - Read anything. Learn everything.",
     "short_name": "Plethora",
     "description": "Smart learning with spaced repetition, document management, and AI-powered study tools",
+    "id": "/",
     "start_url": "/",
     "display": "standalone",
+    "launch_handler": {
+        "client_mode": [
+            "focus-existing",
+            "auto"
+        ]
+    },
     "background_color": "#0a0a0a",
     "theme_color": "#6daa2c",
     "orientation": "any",

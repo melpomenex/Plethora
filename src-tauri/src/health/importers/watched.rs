@@ -131,7 +131,10 @@ pub async fn list_watched_folders(
         .collect())
 }
 
-pub async fn remove_watched_folder(vault: &HealthVault, folder_id: &str) -> Result<(), ImportError> {
+pub async fn remove_watched_folder(
+    vault: &HealthVault,
+    folder_id: &str,
+) -> Result<(), ImportError> {
     sqlx::query("DELETE FROM health_watched_import_folders WHERE id = ?1")
         .bind(folder_id)
         .execute(&vault.pool)

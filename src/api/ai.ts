@@ -362,6 +362,7 @@ export function daqueHttpProviderFor(providerId: string): DaqeHttpProvider | nul
     case "gemini-decisions":
       return "gemini-decisions";
     case "laya":
+    case "laya-vega":
     case "local-decision-engine":
       return "system-one";
     default:

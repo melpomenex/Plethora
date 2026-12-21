@@ -740,7 +740,7 @@ async fn feedback_override_undo_rebuild_and_feed_independence() {
             source_scope_config: Default::default(),
             classification_mode: ClassificationMode::FastLocal,
             curation_strictness: CurationStrictness::Balanced,
-        evaluation_depth: EvaluationDepth::Adaptive,
+            evaluation_depth: EvaluationDepth::Adaptive,
             minimum_relevance: None,
             freshness_window_days: None,
             sort_order: SmartFeedSortOrder::Relevance,
@@ -764,7 +764,7 @@ async fn feedback_override_undo_rebuild_and_feed_independence() {
             source_scope_config: Default::default(),
             classification_mode: ClassificationMode::FastLocal,
             curation_strictness: CurationStrictness::Balanced,
-        evaluation_depth: EvaluationDepth::Adaptive,
+            evaluation_depth: EvaluationDepth::Adaptive,
             minimum_relevance: None,
             freshness_window_days: None,
             sort_order: SmartFeedSortOrder::Relevance,
@@ -924,7 +924,7 @@ async fn llm_error_recovery_retry_prompt_injection_and_consent_enforcement() {
             source_scope_config: Default::default(),
             classification_mode: ClassificationMode::Cloud,
             curation_strictness: CurationStrictness::Balanced,
-        evaluation_depth: EvaluationDepth::Adaptive,
+            evaluation_depth: EvaluationDepth::Adaptive,
             minimum_relevance: None,
             freshness_window_days: None,
             sort_order: SmartFeedSortOrder::Relevance,
@@ -1112,7 +1112,7 @@ async fn folder_scoping_ingestion_hook_cancellation_cache_and_export_import() {
             },
             classification_mode: ClassificationMode::FastLocal,
             curation_strictness: CurationStrictness::Balanced,
-        evaluation_depth: EvaluationDepth::Adaptive,
+            evaluation_depth: EvaluationDepth::Adaptive,
             minimum_relevance: None,
             freshness_window_days: None,
             sort_order: SmartFeedSortOrder::Relevance,
@@ -1215,7 +1215,7 @@ async fn dimension_mismatch_is_ignored_and_offline_embedding_degrades() {
             source_scope_config: Default::default(),
             classification_mode: ClassificationMode::FastLocal,
             curation_strictness: CurationStrictness::Balanced,
-        evaluation_depth: EvaluationDepth::Adaptive,
+            evaluation_depth: EvaluationDepth::Adaptive,
             minimum_relevance: None,
             freshness_window_days: None,
             sort_order: SmartFeedSortOrder::Relevance,
@@ -1414,7 +1414,7 @@ async fn mid_batch_cancellation_stops_evaluation_cleanly() {
             source_scope_config: Default::default(),
             classification_mode: ClassificationMode::Cloud,
             curation_strictness: CurationStrictness::Balanced,
-        evaluation_depth: EvaluationDepth::Adaptive,
+            evaluation_depth: EvaluationDepth::Adaptive,
             minimum_relevance: None,
             freshness_window_days: None,
             sort_order: SmartFeedSortOrder::Relevance,
@@ -1683,8 +1683,9 @@ fn laya_system_one_request_parsing_and_policy_resolution() {
         },
         "usage": { "input_tokens": 120, "output_tokens": 18 }
     });
-    let parsed = LayaSystemOneLlm::parse_response(&feed, &raw_resp, DecisionSource::IntelligentLocal)
-        .expect("should parse valid Laya System One response");
+    let parsed =
+        LayaSystemOneLlm::parse_response(&feed, &raw_resp, DecisionSource::IntelligentLocal)
+            .expect("should parse valid Laya System One response");
     assert_eq!(parsed.decision, MatchDecision::INCLUDE);
     assert_eq!(parsed.decision_source, DecisionSource::IntelligentLocal);
     assert_eq!(parsed.evaluation_status, EvaluationStatus::Completed);
@@ -1713,7 +1714,9 @@ fn laya_system_one_request_parsing_and_policy_resolution() {
     };
     let resolved = resolve_llm_for_feed(&feed, None, Some(&laya_cfg), false)
         .expect("loopback Laya should resolve without ai_config");
-    assert!(resolved.provider_label().starts_with("laya:http://127.0.0.1:8000"));
+    assert!(resolved
+        .provider_label()
+        .starts_with("laya:http://127.0.0.1:8000"));
 
     // Non-loopback Laya URL is blocked in IntelligentLocal mode
     let remote_laya = SmartFeedLayaConfig {
@@ -1752,7 +1755,7 @@ async fn intelligent_local_feed_never_uses_cloud_embeddings() {
             source_scope_config: SourceScopeConfig::default(),
             classification_mode: ClassificationMode::IntelligentLocal,
             curation_strictness: CurationStrictness::Balanced,
-        evaluation_depth: EvaluationDepth::Adaptive,
+            evaluation_depth: EvaluationDepth::Adaptive,
             minimum_relevance: None,
             freshness_window_days: None,
             sort_order: SmartFeedSortOrder::Relevance,
@@ -1832,7 +1835,7 @@ async fn mid_batch_cancellation_halts_llm_calls_within_batch() {
             source_scope_config: SourceScopeConfig::default(),
             classification_mode: ClassificationMode::Cloud,
             curation_strictness: CurationStrictness::Balanced,
-        evaluation_depth: EvaluationDepth::Adaptive,
+            evaluation_depth: EvaluationDepth::Adaptive,
             minimum_relevance: None,
             freshness_window_days: None,
             sort_order: SmartFeedSortOrder::Relevance,
@@ -1930,7 +1933,7 @@ async fn background_ingestion_does_not_cloud_embed_intelligent_local_only_articl
             },
             classification_mode: ClassificationMode::Cloud,
             curation_strictness: CurationStrictness::Balanced,
-        evaluation_depth: EvaluationDepth::Adaptive,
+            evaluation_depth: EvaluationDepth::Adaptive,
             minimum_relevance: None,
             freshness_window_days: None,
             sort_order: SmartFeedSortOrder::Relevance,
@@ -1958,7 +1961,7 @@ async fn background_ingestion_does_not_cloud_embed_intelligent_local_only_articl
             },
             classification_mode: ClassificationMode::IntelligentLocal,
             curation_strictness: CurationStrictness::Balanced,
-        evaluation_depth: EvaluationDepth::Adaptive,
+            evaluation_depth: EvaluationDepth::Adaptive,
             minimum_relevance: None,
             freshness_window_days: None,
             sort_order: SmartFeedSortOrder::Relevance,
@@ -2000,7 +2003,6 @@ async fn background_ingestion_does_not_cloud_embed_intelligent_local_only_articl
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].embeddings_generated, 0);
 }
-
 
 #[test]
 fn laya_budget_respects_token_limits_exclusions_and_multilingual_text() {
@@ -2102,8 +2104,14 @@ fn normalize_preserves_structure_strips_boilerplate_and_tracks_provenance() {
     assert_eq!(snap.content_provenance, ContentProvenance::FullExtracted);
     assert!(snap.structured_body_text.contains("## Manufacturing"));
     assert!(snap.structured_body_text.contains("\n\n"));
-    assert!(!snap.structured_body_text.to_lowercase().contains("subscribe to our newsletter"));
-    assert!(!snap.structured_body_text.to_lowercase().contains("accept all cookies"));
+    assert!(!snap
+        .structured_body_text
+        .to_lowercase()
+        .contains("subscribe to our newsletter"));
+    assert!(!snap
+        .structured_body_text
+        .to_lowercase()
+        .contains("accept all cookies"));
 
     // Content beyond 4000 chars changes content_hash
     let mut row2 = row.clone();
@@ -2124,7 +2132,8 @@ fn passages_chunk_long_article_and_dual_retrieval_finds_late_and_negative_eviden
     let tok = LayaTokenizer::discover_global();
     let filler = "Municipal budget hearings and transit schedules dominated city council deliberations this week. ".repeat(80);
     let late_ai = "In a major shift, the research lab unveiled a new sparse mixture-of-experts language model with 4-bit KV cache quantization for local inference.";
-    let excl_para = "Opinion: Why crypto token speculation and gadget hype distract from real engineering.";
+    let excl_para =
+        "Opinion: Why crypto token speculation and gadget hype distract from real engineering.";
 
     let row = ScopedArticleRow {
         id: "art-long-1".into(),
@@ -2150,9 +2159,15 @@ fn passages_chunk_long_article_and_dual_retrieval_finds_late_and_negative_eviden
 
     let snap = build_article_snapshot(&row);
     let passages = chunk_article_snapshot(&snap, &tok, 240, 32);
-    assert!(passages.len() >= 3, "expected >=3 passages, got {}", passages.len());
+    assert!(
+        passages.len() >= 3,
+        "expected >=3 passages, got {}",
+        passages.len()
+    );
     assert!(passages.iter().all(|p| !p.text.is_empty()));
-    assert!(passages.iter().any(|p| p.text.contains("mixture-of-experts")));
+    assert!(passages
+        .iter()
+        .any(|p| p.text.contains("mixture-of-experts")));
 
     let feed = SmartFeed {
         id: "f-ai".into(),
@@ -2184,7 +2199,9 @@ fn passages_chunk_long_article_and_dual_retrieval_finds_late_and_negative_eviden
     let retrieved = retrieve_passages_for_feed(&profile, &passages, &vecs, 3);
     assert!(!retrieved.is_empty());
     assert!(
-        retrieved.iter().any(|r| r.passage.text.contains("mixture-of-experts")),
+        retrieved
+            .iter()
+            .any(|r| r.passage.text.contains("mixture-of-experts")),
         "late-article AI passage should be retrieved"
     );
     assert!(
@@ -2400,7 +2417,15 @@ fn routing_and_aggregation_enforce_topical_centrality_and_strictness() {
         DecisionSource::IntelligentLocal,
     );
     assert_eq!(agg_primary.decision, MatchDecision::INCLUDE);
-    assert!(agg_primary.diagnostics.as_ref().unwrap().supporting_passages.len() >= 1);
+    assert!(
+        agg_primary
+            .diagnostics
+            .as_ref()
+            .unwrap()
+            .supporting_passages
+            .len()
+            >= 1
+    );
 }
 
 #[tokio::test]
@@ -2471,14 +2496,10 @@ async fn migration_161_persists_passages_embeddings_and_diagnostics() {
     )
     .await
     .unwrap();
-    let loaded_e = repository::load_passage_embeddings(
-        &pool,
-        &["p-mig-1".into()],
-        "mock",
-        "mock-v1",
-    )
-    .await
-    .unwrap();
+    let loaded_e =
+        repository::load_passage_embeddings(&pool, &["p-mig-1".into()], "mock", "mock-v1")
+            .await
+            .unwrap();
     assert_eq!(loaded_e.get("p-mig-1").unwrap().len(), 4);
 
     let diag = SmartFeedMatchDiagnostics {
@@ -2533,19 +2554,21 @@ async fn migration_161_persists_passages_embeddings_and_diagnostics() {
     .await
     .unwrap();
 
-    let (items, _) = repository::query_feed_articles(
-        &pool,
-        &feed.id,
-        &SmartFeedArticlesFilter::default(),
-    )
-    .await
-    .unwrap();
+    let (items, _) =
+        repository::query_feed_articles(&pool, &feed.id, &SmartFeedArticlesFilter::default())
+            .await
+            .unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].evaluation_depth, EvaluationDepth::Thorough);
     assert_eq!(items[0].content_provenance, ContentProvenance::RssEmbedded);
     assert_eq!(items[0].passages_evaluated, 1);
     assert_eq!(
-        items[0].diagnostics.as_ref().unwrap().primary_centrality.as_deref(),
+        items[0]
+            .diagnostics
+            .as_ref()
+            .unwrap()
+            .primary_centrality
+            .as_deref(),
         Some("PRIMARY")
     );
 }
@@ -2634,7 +2657,10 @@ async fn live_laya_token_aware_classification_smoke_if_running() {
         .await
         .expect("live Laya adaptive adjudication should succeed");
 
-    assert!(!out.unexpected_truncation, "token-aware budgeting should prevent unexpected truncation");
+    assert!(
+        !out.unexpected_truncation,
+        "token-aware budgeting should prevent unexpected truncation"
+    );
     assert!(out.passages_evaluated >= 1);
     assert!(out.diagnostics.is_some());
 }

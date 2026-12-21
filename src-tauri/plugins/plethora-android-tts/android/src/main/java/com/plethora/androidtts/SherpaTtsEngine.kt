@@ -71,11 +71,17 @@ class SherpaTtsEngine(private val context: Context) {
                     }
                 }
                 TtsModelKind.KOKORO -> {
+                    val dictDir = findDir(modelDir, "dict")?.absolutePath ?: ""
+                    val lexicons = listOf("lexicon-us-en.txt", "lexicon-zh.txt")
+                        .mapNotNull { findFile(modelDir, it)?.absolutePath }
+                        .joinToString(",")
                     kokoro = OfflineTtsKokoroModelConfig().apply {
                         model = onnx.absolutePath
                         this.tokens = tokens.absolutePath
                         if (voices != null) this.voices = voices.absolutePath
                         if (dataDir.isNotEmpty()) this.dataDir = dataDir
+                        if (dictDir.isNotEmpty()) this.dictDir = dictDir
+                        if (lexicons.isNotEmpty()) this.lexicon = lexicons
                     }
                 }
             }

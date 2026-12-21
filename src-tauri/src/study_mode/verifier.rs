@@ -208,7 +208,10 @@ pub fn verify_artifact_deterministic(input: &VerificationInput<'_>) -> Verificat
         PedagogicalRating::Pass
     };
 
-    let accuracy_rating = if issues.iter().any(|i| i.contains("unsafe") || i.contains("invalid_multiple_choice")) {
+    let accuracy_rating = if issues
+        .iter()
+        .any(|i| i.contains("unsafe") || i.contains("invalid_multiple_choice"))
+    {
         PedagogicalRating::Fail
     } else {
         PedagogicalRating::Pass
@@ -267,11 +270,16 @@ mod tests {
             authorized_source_ids: &["doc-1".to_string()],
             expected_revision: "rev-1",
             artifact_revision: "rev-1",
-            source_texts: &["Photosynthesis converts light energy into chemical energy.".to_string()],
+            source_texts: &[
+                "Photosynthesis converts light energy into chemical energy.".to_string()
+            ],
             payload: &payload,
         });
         assert!(!res.valid);
-        assert!(res.issues.iter().any(|i| i == "citation_quote_not_found_in_source"));
+        assert!(res
+            .issues
+            .iter()
+            .any(|i| i == "citation_quote_not_found_in_source"));
         assert!(!res.report.hard_gate_passed);
     }
 
@@ -288,7 +296,9 @@ mod tests {
             authorized_source_ids: &["doc-1".to_string()],
             expected_revision: "rev-1",
             artifact_revision: "rev-1",
-            source_texts: &["Photosynthesis converts light energy into chemical energy.".to_string()],
+            source_texts: &[
+                "Photosynthesis converts light energy into chemical energy.".to_string()
+            ],
             payload: &payload,
         });
         assert!(!res.valid);
@@ -307,7 +317,9 @@ mod tests {
             authorized_source_ids: &["doc-1".to_string()],
             expected_revision: "rev-1",
             artifact_revision: "rev-1",
-            source_texts: &["Photosynthesis converts light energy into chemical energy.".to_string()],
+            source_texts: &[
+                "Photosynthesis converts light energy into chemical energy.".to_string()
+            ],
             payload: &payload,
         });
         assert!(res.valid);

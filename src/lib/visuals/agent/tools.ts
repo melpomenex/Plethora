@@ -1,3 +1,4 @@
+import {attachMeasurements,blocked} from "../science/svg";
 import type { VisualThemeMode } from "../designTokens";
 import { compileInteractiveFallbackSvg } from "../interactive/compiler";
 import { applyScenePatch, compileSceneGraph, type ScenePatch } from "../scene/compiler";
@@ -233,6 +234,7 @@ function compileAndValidate(
     };
   }
 
+  validation=attachMeasurements(validation,sanitized.sanitizedSvg);
   return {
     sanitizedSvg: sanitized.sanitizedSvg,
     dimensions: sanitized.dimensions,
@@ -290,13 +292,13 @@ function upsertArtifact(
       provider: context.capabilities.provider,
       modelId: context.capabilities.modelId,
     },
-    revisions: existing ? [...existing.revisions, revisionEntry] : [revisionEntry],
+    revisions: existing ? [...existing.revisions.filter(r=>!blocked(r.validation)), revisionEntry] : [revisionEntry],
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
 
   context.artifacts.set(id, artifact);
-  context.onArtifactUpdated?.(artifact);
+  if(!context.signal?.aborted&&!blocked(artifact.validation))context.onArtifactUpdated?.(artifact);
   return artifact;
 }
 
@@ -787,7 +789,7 @@ export async function executeVisualTool(
         if (!existing) {
           return { id, ok: false, tool: name, error: `Artifact "${artifactId}" not found.` };
         }
-        if (!existing.validation.structuralValid) {
+        if (context.signal?.aborted || blocked(existing.validation)) {
           return {
             id,
             ok: false,

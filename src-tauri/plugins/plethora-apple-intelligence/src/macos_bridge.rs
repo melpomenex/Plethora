@@ -69,9 +69,8 @@ fn take_string(ptr: *mut c_char) -> Result<String, Error> {
 }
 
 fn json_value_or_error(json: &str) -> Result<serde_json::Value, Error> {
-    let value: serde_json::Value = serde_json::from_str(json).map_err(|e| {
-        Error::new("inference_failed", format!("Invalid native JSON: {e}"))
-    })?;
+    let value: serde_json::Value = serde_json::from_str(json)
+        .map_err(|e| Error::new("inference_failed", format!("Invalid native JSON: {e}")))?;
     if let Some(code) = value.get("code").and_then(|c| c.as_str()) {
         let message = value
             .get("message")
@@ -82,7 +81,9 @@ fn json_value_or_error(json: &str) -> Result<serde_json::Value, Error> {
     Ok(value)
 }
 
-pub fn fm_availability_with_payload(_payload: serde_json::Value) -> Result<serde_json::Value, Error> {
+pub fn fm_availability_with_payload(
+    _payload: serde_json::Value,
+) -> Result<serde_json::Value, Error> {
     fm_availability()
 }
 
@@ -93,7 +94,8 @@ pub fn fm_availability() -> Result<serde_json::Value, Error> {
 }
 
 pub fn fm_generate(payload: serde_json::Value) -> Result<serde_json::Value, Error> {
-    let args = CString::new(payload.to_string()).map_err(|e| Error::new("invalid_argument", e.to_string()))?;
+    let args = CString::new(payload.to_string())
+        .map_err(|e| Error::new("invalid_argument", e.to_string()))?;
     let ptr = unsafe { plethora_fm_generate(args.as_ptr()) };
     let json = take_string(ptr)?;
     json_value_or_error(&json)
@@ -103,13 +105,12 @@ pub fn fm_generate_stream(
     app: AppHandle<Wry>,
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, Error> {
-    let args = CString::new(payload.to_string()).map_err(|e| Error::new("invalid_argument", e.to_string()))?;
+    let args = CString::new(payload.to_string())
+        .map_err(|e| Error::new("invalid_argument", e.to_string()))?;
     let ctx = StreamCtx { app };
     let ctx_box = Box::new(ctx);
     let ctx_ptr = Box::into_raw(ctx_box) as *mut std::ffi::c_void;
-    let ptr = unsafe {
-        plethora_fm_generate_stream(args.as_ptr(), Some(stream_callback), ctx_ptr)
-    };
+    let ptr = unsafe { plethora_fm_generate_stream(args.as_ptr(), Some(stream_callback), ctx_ptr) };
     // Reclaim context box
     unsafe {
         drop(Box::from_raw(ctx_ptr as *mut StreamCtx));
@@ -122,14 +123,16 @@ pub fn fm_generate_stream(
 }
 
 pub fn fm_cancel(payload: serde_json::Value) -> Result<serde_json::Value, Error> {
-    let args = CString::new(payload.to_string()).map_err(|e| Error::new("invalid_argument", e.to_string()))?;
+    let args = CString::new(payload.to_string())
+        .map_err(|e| Error::new("invalid_argument", e.to_string()))?;
     let ptr = unsafe { plethora_fm_cancel(args.as_ptr()) };
     let json = take_string(ptr)?;
     Ok(serde_json::from_str(&json).unwrap_or(serde_json::json!({ "ok": true })))
 }
 
 pub fn fm_count_tokens(payload: serde_json::Value) -> Result<serde_json::Value, Error> {
-    let args = CString::new(payload.to_string()).map_err(|e| Error::new("invalid_argument", e.to_string()))?;
+    let args = CString::new(payload.to_string())
+        .map_err(|e| Error::new("invalid_argument", e.to_string()))?;
     let ptr = unsafe { plethora_fm_count_tokens(args.as_ptr()) };
     let json = take_string(ptr)?;
     json_value_or_error(&json)
@@ -165,7 +168,10 @@ pub fn fm_capabilities_snapshot() -> Result<crate::AppleIntelligenceSnapshot, Er
         .and_then(|s| s.as_str())
         .unwrap_or("unavailable")
         .to_string();
-    let reason = avail.get("reason").and_then(|r| r.as_str()).map(String::from);
+    let reason = avail
+        .get("reason")
+        .and_then(|r| r.as_str())
+        .map(String::from);
     let foundation = crate::FeatureState {
         status: status.clone(),
         reason: reason.clone(),

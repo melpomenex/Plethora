@@ -150,7 +150,11 @@ impl RuntimeMetricsCollector {
         sample
     }
 
-    pub fn history(&self, max_age_ms: Option<u64>, current_monotonic_ms: u64) -> Vec<RuntimeMetricSample> {
+    pub fn history(
+        &self,
+        max_age_ms: Option<u64>,
+        current_monotonic_ms: u64,
+    ) -> Vec<RuntimeMetricSample> {
         let Ok(ring) = self.ring.lock() else {
             return Vec::new();
         };

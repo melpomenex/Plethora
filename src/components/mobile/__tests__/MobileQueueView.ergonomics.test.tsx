@@ -85,6 +85,16 @@ describe("MobileQueueView.ergonomics", () => {
     expect(await screen.findByText("Captured to Inbox")).toBeInTheDocument();
   });
 
+  it("wraps Queue filters and confines page and list overflow without removing row swipes", () => {
+    const { container } = render(<MobileQueueView />);
+    const queue = container.querySelector('[data-responsive-surface="queue"]');
+    expect(queue).toHaveClass("mobile-queue-surface");
+    expect(queue?.querySelector(".mobile-queue-filters")).toHaveClass("flex-wrap");
+    expect(queue?.querySelector("[data-horizontal-scroll]")).toBeNull();
+    expect(queue?.querySelector(".mobile-queue-list")).toHaveClass("overflow-y-auto");
+    expect(queue?.querySelector(".mobile-queue-list .swipeable-item")).not.toBeNull();
+  });
+
   it("does not render the bottom thumb-arc rating dock on the queue list", () => {
     render(<MobileQueueView />);
 

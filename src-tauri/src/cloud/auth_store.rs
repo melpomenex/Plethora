@@ -72,7 +72,9 @@ impl AuthStore {
         if Self::should_use_keyring() {
             if let Err(keychain_err) = self.keyring.set(KEYRING_SERVICE, username, &json) {
                 if cfg!(any(target_os = "android", target_os = "ios")) {
-                    return Err(AppError::Internal("Mobile credential storage unavailable".into()));
+                    return Err(AppError::Internal(
+                        "Mobile credential storage unavailable".into(),
+                    ));
                 }
                 tracing::warn!(
                     "Keychain unavailable for {}, falling back to encrypted file: {}",
@@ -431,7 +433,13 @@ fn user_id() -> String {
     )
 }
 
+struct PendingGrant {
+    created: std::time::Instant,
+    provider: Box<dyn CloudProvider>,
+}
+
 pub struct CloudAuthProvider {
+    pending: Arc<std::sync::Mutex<HashMap<CloudProviderType, PendingGrant>>>,
     providers: std::sync::Arc<
         std::sync::Mutex<HashMap<CloudProviderType, Arc<RwLock<Box<dyn CloudProvider>>>>>,
     >,
@@ -440,6 +448,7 @@ pub struct CloudAuthProvider {
 impl Clone for CloudAuthProvider {
     fn clone(&self) -> Self {
         Self {
+            pending: Arc::clone(&self.pending),
             providers: std::sync::Arc::clone(&self.providers),
         }
     }
@@ -448,8 +457,33 @@ impl Clone for CloudAuthProvider {
 impl CloudAuthProvider {
     pub fn new() -> Self {
         Self {
+            pending: Arc::default(),
             providers: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),
         }
+    }
+
+    /// A pending authorization is not a connected provider. Keep its state
+    /// and proof-key verifier in native memory until the callback arrives.
+    pub fn begin_grant(&self, kind: CloudProviderType, provider: Box<dyn CloudProvider>) {
+        self.pending
+            .lock()
+            .expect("pending grants poisoned")
+            .insert(
+                kind,
+                PendingGrant {
+                    created: std::time::Instant::now(),
+                    provider,
+                },
+            );
+    }
+
+    pub fn consume_grant(&self, kind: CloudProviderType) -> Option<Box<dyn CloudProvider>> {
+        self.pending
+            .lock()
+            .expect("pending grants poisoned")
+            .remove(&kind)
+            .filter(|grant| grant.created.elapsed() < std::time::Duration::from_secs(600))
+            .map(|grant| grant.provider)
     }
 
     pub fn get_provider(
@@ -471,6 +505,7 @@ impl CloudAuthProvider {
     }
 
     pub fn remove_provider(&self, provider_type: CloudProviderType) {
+        self.consume_grant(provider_type);
         self.providers
             .lock()
             .expect("auth_store mutex poisoned")
@@ -490,6 +525,20 @@ mod tests {
     use super::*;
     use crate::utils::keychain::force_keyring_for_tests;
     use crate::utils::keychain::testing::MemoryKeyring;
+
+    #[test]
+    fn pending_grants_are_single_use_and_do_not_connect_accounts() {
+        let providers = CloudAuthProvider::new();
+        let kind = CloudProviderType::Dropbox;
+        let provider = crate::cloud::DropboxProvider::new(crate::cloud::DropboxConfig::default());
+        providers.begin_grant(kind, Box::new(provider));
+        assert!(!providers.is_authenticated(kind));
+        assert!(providers
+            .consume_grant(CloudProviderType::OneDrive)
+            .is_none());
+        assert!(providers.clone().consume_grant(kind).is_some());
+        assert!(providers.consume_grant(kind).is_none());
+    }
 
     /// Keyring backend whose every operation fails — forces the encrypted-file
     /// fallback path so tests can seed files.

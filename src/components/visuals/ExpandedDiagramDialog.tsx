@@ -1,3 +1,4 @@
+import {LessonIllustration} from "../study-plans/lessons/LessonIllustration";
 import { useEffect, useRef, useState } from "react";
 import type { VisualArtifactV2 } from "../../lib/visuals/types";
 
@@ -81,13 +82,15 @@ export function ExpandedDiagramDialog({
   const activeRevision =
     artifact.revisions.find((r) => r.revision === selectedRevision) ??
     artifact.revisions[artifact.revisions.length - 1];
-  const svgToShow = activeRevision?.sanitizedSvg ?? artifact.sanitizedSvg;
+  const latest=activeRevision===artifact.revisions.at(-1);
+  const svgToShow = latest?artifact.sanitizedSvg:activeRevision?.sanitizedSvg??artifact.sanitizedSvg;
+  const payload=activeRevision?.payload??artifact.payload;
 
   return (
     <dialog
       ref={dialogRef}
       className="uv-dialog"
-      aria-label={artifact.title || "Expanded diagram"}
+      aria-label={payload.kind==="specialized"?"Expanded diagram":artifact.title || "Expanded diagram"}
       onClose={onClose}
       onPointerDown={(event) => {
         pressedBackdrop.current = event.target === event.currentTarget
@@ -165,7 +168,7 @@ export function ExpandedDiagramDialog({
         ref={canvasRef}
         className="uv-dialog-canvas"
         onPointerDown={(event) => {
-          if (event.button !== 0 || pointers.current.size >= 2) return;
+          if (payload.kind==="specialized" || event.button !== 0 || pointers.current.size >= 2) return;
           event.currentTarget.setPointerCapture(event.pointerId);
           pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
         }}
@@ -190,14 +193,14 @@ export function ExpandedDiagramDialog({
         onPointerCancel={(event) => { pointers.current.delete(event.pointerId); }}
         onLostPointerCapture={(event) => { pointers.current.delete(event.pointerId); }}
       >
-        <div
+        {payload.kind==="specialized" ? open&&<div className="vl-inline" style={{width:"min(100%,780px)",transform:`scale(${view.zoom})`}}><LessonIllustration key={selectedRevision} visual={payload.specialized}/></div> : <div
           className={artifact.payload.kind === "svg" ? "uv-dialog-figure uv-raw-svg" : "uv-dialog-figure"}
           style={{
             transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`,
             transformOrigin: "center center",
           }}
           dangerouslySetInnerHTML={{ __html: svgToShow }}
-        />
+        />}
       </div>
     </dialog>
   );

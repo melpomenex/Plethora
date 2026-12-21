@@ -58,8 +58,8 @@ describe("extractKeyTerms", () => {
     expect(extractKeyTerms("alpha beta gamma delta epsilon", 2)).toHaveLength(2);
   });
 
-  it("yields no terms for short CJK answers (drift detection safely no-ops)", () => {
-    expect(extractKeyTerms("記憶", 3)).toEqual([]);
+  it("preserves short CJK content words for drift detection", () => {
+    expect(extractKeyTerms("記憶", 3)).toEqual(["記憶"]);
   });
 });
 

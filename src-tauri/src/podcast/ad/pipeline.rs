@@ -115,8 +115,7 @@ pub fn detect_ad_intervals_from_sources_with_silence(
         }
     }
 
-    let merged =
-        merge_and_filter_intervals(raw_intervals, episode_duration_ms, min_ad_duration_ms);
+    let merged = merge_and_filter_intervals(raw_intervals, episode_duration_ms, min_ad_duration_ms);
     merged.intervals
 }
 
@@ -148,9 +147,7 @@ async fn update_job_status(
         updated_at: chrono::Utc::now().to_rfc3339(),
     };
     let _ = repo.upsert_podcast_processing_job(&job).await;
-    let _ = repo
-        .update_episode_ad_status(episode_id, &status_str)
-        .await;
+    let _ = repo.update_episode_ad_status(episode_id, &status_str).await;
     let _ = app_handle.emit(
         "podcast://ad-detection-progress",
         serde_json::json!({
@@ -314,10 +311,7 @@ async fn run_episode_ad_detection_inner(
     )
     .await;
 
-    let media_revision = episode
-        .guid
-        .clone()
-        .unwrap_or_else(|| episode_id.clone());
+    let media_revision = episode.guid.clone().unwrap_or_else(|| episode_id.clone());
     let episode_duration_ms = episode.duration.unwrap_or(0).max(0) * 1000;
     let min_ad_duration_ms = (settings.min_ad_duration_seconds.max(3) as i64) * 1000;
     let boundary_snap_window_ms =
@@ -383,9 +377,7 @@ async fn run_episode_ad_detection_inner(
         )
     });
 
-    if transcript_segments.is_empty()
-        && trigger_transcription_if_missing
-        && !transcript_in_progress
+    if transcript_segments.is_empty() && trigger_transcription_if_missing && !transcript_in_progress
     {
         let config = read_transcription_config(&repo).await;
         let configured_local_model = config.as_ref().and_then(|c| {
@@ -441,9 +433,7 @@ async fn run_episode_ad_detection_inner(
                         "[podcast-ad] Background transcription for ad detection failed on {}: {}",
                         bg_ep_id, e
                     );
-                    let _ = bg_repo
-                        .update_episode_ad_status(&bg_ep_id, "ready")
-                        .await;
+                    let _ = bg_repo.update_episode_ad_status(&bg_ep_id, "ready").await;
                 }
             });
 
@@ -514,7 +504,8 @@ mod tests {
             TranscriptSegment {
                 start_ms: 15_000,
                 end_ms: 35_000,
-                text: "Go to expressvpn.com/tucker and use promo code TUCKER for 3 months free.".into(),
+                text: "Go to expressvpn.com/tucker and use promo code TUCKER for 3 months free."
+                    .into(),
                 confidence: 0.95,
                 words_json: None,
             },
@@ -528,12 +519,7 @@ mod tests {
         ];
 
         let intervals = detect_ad_intervals_from_sources(
-            "ep-1",
-            "rev-1",
-            &chapters,
-            &segments,
-            3_600_000,
-            10_000,
+            "ep-1", "rev-1", &chapters, &segments, 3_600_000, 10_000,
         );
 
         assert_eq!(intervals.len(), 2);

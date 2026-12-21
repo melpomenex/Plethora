@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { LessonVisual } from "../../lib/ai/schemas/lessonVisual";
 import { buildVisualArtifactFromPayload } from "../../lib/visuals/agent/orchestrator";
 import { saveVisualArtifact } from "../../lib/visuals/persistence/repository";
@@ -65,7 +65,7 @@ export function UniversalDiagramCard({
 }: UniversalDiagramCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [interactiveSvg, setInteractiveSvg] = useState<string | null>(null);
+  const [exploration, setExploration] = useState<{artifact:VisualArtifactV2;svg:string}|null>(null);
   const persistedRef = useRef<string | null>(null);
 
   const resolvedArtifact = useMemo<VisualArtifactV2 | null>(() => {
@@ -105,17 +105,20 @@ export function UniversalDiagramCard({
     messageId,
   ]);
 
+  const updateExploration=useCallback((svg:string)=>{
+    if(resolvedArtifact)setExploration({artifact:resolvedArtifact,svg});
+  },[resolvedArtifact]);
   useEffect(() => {
-    if (!resolvedArtifact || !conversationId) return;
+    if (streaming || partial || !resolvedArtifact || resolvedArtifact.validation.status==="invalid" || !conversationId) return;
     const key = `${resolvedArtifact.id}:${resolvedArtifact.updatedAt}`;
     if (persistedRef.current === key) return;
     persistedRef.current = key;
     void saveVisualArtifact(resolvedArtifact).catch(() => {
       // Non-fatal: diagram still renders inline
     });
-  }, [resolvedArtifact, conversationId]);
+  }, [resolvedArtifact, conversationId, streaming, partial]);
 
-  if (partial && streaming) {
+  if (streaming) {
     return (
       <figure className="uv-card" aria-busy="true">
         <div className="uv-placeholder">
@@ -130,7 +133,7 @@ export function UniversalDiagramCard({
     );
   }
 
-  if (!resolvedArtifact || !resolvedArtifact.validation.structuralValid) {
+  if (!resolvedArtifact || !resolvedArtifact.validation.structuralValid || (!providedArtifact && resolvedArtifact.validation.status==="invalid")) {
     return (
       <figure className="uv-card">
         <div className="uv-placeholder">
@@ -152,7 +155,7 @@ export function UniversalDiagramCard({
     );
   }
 
-  const activeSvg = interactiveSvg ?? resolvedArtifact.sanitizedSvg;
+  const activeSvg = exploration?.artifact===resolvedArtifact?exploration.svg:resolvedArtifact.sanitizedSvg;
   const slug = (resolvedArtifact.title || "diagram")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -216,6 +219,7 @@ export function UniversalDiagramCard({
           <button
             type="button"
             className="uv-btn"
+            aria-label={isLegacySpecialized?"Expand diagram":undefined}
             onClick={() => setExpanded(true)}
           >
             Expand
@@ -232,14 +236,15 @@ export function UniversalDiagramCard({
         </div>
       </div>
 
-      <div className="uv-viewport">
+      <div className={isLegacySpecialized?"uv-viewport vl-inline":"uv-viewport"}>
         {isLegacySpecialized && resolvedArtifact.payload.kind === "specialized" ? (
           <LessonIllustration visual={resolvedArtifact.payload.specialized} />
         ) : resolvedArtifact.payload.kind === "interactive" ? (
           <Suspense fallback={<div className="uv-placeholder">Loading interactive diagram…</div>}>
             <InteractiveVisualWidget
               spec={resolvedArtifact.payload.interactive}
-              onSvgChange={setInteractiveSvg}
+              key={resolvedArtifact.id}
+              onSvgChange={updateExploration}
             />
           </Suspense>
         ) : resolvedArtifact.payload.kind === "annotated-figure" ? (

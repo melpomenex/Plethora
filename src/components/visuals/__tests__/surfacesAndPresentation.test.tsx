@@ -35,6 +35,35 @@ describe("Universal Inline Diagram Presentation Across Surfaces", () => {
     expect(screen.getAllByRole("button", { name: "PNG" })).toHaveLength(2);
   });
 
+  it("shows current and legacy SVG fences inline without a disclosure", () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="10" fill="red"/></svg>';
+    const content = [
+      "A relevant paragraph.", "```plethora-svg show-me", svg, "```",
+      "An ordinary diagram.", "```plethora-svg", svg, "```",
+      "No usable image here.", "```plethora-svg show-me", "not SVG", "```",
+    ].join("\n");
+    render(<AssistantResponseContent content={content} />);
+    expect(screen.queryByRole("button", { name: "Show me" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Expand" })).toHaveLength(2);
+    expect(screen.getByText(/Diagram unavailable/)).toBeVisible();
+  });
+
+  it("offers only a completed, vetted 3D view and leaves prose readable", () => {
+    const content = [
+      "The cross product points out of the plane.", "```plethora-3d", '{"template":"cross"}', "```",
+      "No custom scene.", "```plethora-3d", '{"template":"cross","objects":[]}', "```",
+      "No unsupported scene.", "```plethora-3d", '{"template":"unknown"}', "```",
+      "No partial scene.", "```plethora-3d", '{"template":"water"}',
+    ].join("\n");
+    const { container } = render(<AssistantResponseContent content={content} />);
+    const cue = screen.getByRole("button", { name: "Show me" });
+    expect(cue).toHaveAttribute("aria-expanded", "false");
+    expect(cue.closest(".uv-show-me")?.previousElementSibling).toHaveTextContent("points out of the plane");
+    expect(screen.getByText("No partial scene.")).toBeVisible();
+    expect(container.querySelector("canvas")).toBeNull();
+    expect(container.textContent).not.toContain('"template"');
+  });
+
   it("shows a stable placeholder during streaming without rendering broken SVG", () => {
     const partial = [
       "Explaining photosynthesis:",

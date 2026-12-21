@@ -164,14 +164,12 @@ pub async fn delete_visual_artifact_in_pool(
     id: &str,
     deleted_at_ms: i64,
 ) -> Result<(), String> {
-    sqlx::query(
-        "UPDATE visual_diagram_artifacts SET deleted_at_ms = ?2 WHERE id = ?1",
-    )
-    .bind(id)
-    .bind(deleted_at_ms)
-    .execute(pool)
-    .await
-    .map_err(|e| format!("Failed to delete visual artifact: {}", e))?;
+    sqlx::query("UPDATE visual_diagram_artifacts SET deleted_at_ms = ?2 WHERE id = ?1")
+        .bind(id)
+        .bind(deleted_at_ms)
+        .execute(pool)
+        .await
+        .map_err(|e| format!("Failed to delete visual artifact: {}", e))?;
     Ok(())
 }
 
@@ -200,10 +198,7 @@ pub async fn visual_artifact_list_by_conversation(
 }
 
 #[tauri::command]
-pub async fn visual_artifact_delete(
-    id: String,
-    repo: State<'_, Repository>,
-) -> Result<(), String> {
+pub async fn visual_artifact_delete(id: String, repo: State<'_, Repository>) -> Result<(), String> {
     let now_ms = chrono::Utc::now().timestamp_millis();
     delete_visual_artifact_in_pool(repo.pool(), &id, now_ms).await
 }
@@ -267,13 +262,23 @@ mod tests {
         };
 
         save_visual_artifact_in_pool(&pool, &sample).await.unwrap();
-        let fetched = get_visual_artifact_in_pool(&pool, "vis_test_1").await.unwrap().unwrap();
+        let fetched = get_visual_artifact_in_pool(&pool, "vis_test_1")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(fetched.title, "Cell Membrane");
 
-        let list = list_visual_artifacts_in_pool(&pool, "conv_1").await.unwrap();
+        let list = list_visual_artifacts_in_pool(&pool, "conv_1")
+            .await
+            .unwrap();
         assert_eq!(list.len(), 1);
 
-        delete_visual_artifact_in_pool(&pool, "vis_test_1", 2000).await.unwrap();
-        assert!(get_visual_artifact_in_pool(&pool, "vis_test_1").await.unwrap().is_none());
+        delete_visual_artifact_in_pool(&pool, "vis_test_1", 2000)
+            .await
+            .unwrap();
+        assert!(get_visual_artifact_in_pool(&pool, "vis_test_1")
+            .await
+            .unwrap()
+            .is_none());
     }
 }

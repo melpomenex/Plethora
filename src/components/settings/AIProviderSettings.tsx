@@ -1,3 +1,4 @@
+import {SpatialSettings} from "./SpatialSettings";
 import { permitsDistribution } from "../../lib/distributionPolicy";
 /**
  * AI Provider Settings Component
@@ -8,6 +9,7 @@ import { SettingsSection, SettingsRow } from "./SettingsPage";
 import { MirageInstallCard } from "./MirageInstallCard";
 import { SettingsSearchTarget } from "./search/SettingsSearchNavigation";
 import { SubscriptionProviderSettings } from "./SubscriptionProviderSettings";
+import { getActiveConversationCloudConfig, isUsableConversationConfig } from "../../lib/ai/providers/cloudProvider";
 import { isSubscriptionProvider } from "../../utils/llmProviderUtils";
 import { LLMProviderSettings, type LLMProviderConfig as ApiKeyProviderConfig } from "./LLMProviderSettings";
 import { OnDeviceAiPanel } from "./OnDeviceAiPanel";
@@ -48,6 +50,8 @@ export function AISettings({ onChange }: { onChange: () => void }) {
     preserved: number;
   } | null>(null);
   const providers = useLLMProvidersStore((state) => state.providers);
+  const defaultId = useLLMProvidersStore((state) => state.defaultProviderId);
+  const effectiveDefault = useLLMProvidersStore(getActiveConversationCloudConfig);
   const addProvider = useLLMProvidersStore((state) => state.addProvider);
   const updateProvider = useLLMProvidersStore((state) => state.updateProvider);
   const removeProvider = useLLMProvidersStore((state) => state.removeProvider);
@@ -258,6 +262,34 @@ export function AISettings({ onChange }: { onChange: () => void }) {
   return (
     <>
       <SubscriptionProviderSettings onChange={onChange} />
+      <SettingsSearchTarget id="ai.defaultModel" label="Default AI model">
+        <label className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
+          Default AI model
+          <select className="max-w-full rounded border bg-background p-1"
+            value={defaultId ?? effectiveDefault?.id ?? ""}
+            onChange={(event) => {
+              const chosen = providers.find(row => row.id === event.target.value && isUsableConversationConfig(row));
+              if (!chosen) return;
+              const state = useLLMProvidersStore.getState();
+              const isSavedCombinedPlan = chosen.provider === "chatgpt-plan" && chosen.diagramReviewModel === chosen.model;
+              useLLMProvidersStore.setState({
+                defaultProviderId: chosen.id,
+                defaultSubscription: isSubscriptionProvider(chosen.provider) ? chosen.provider : undefined,
+                ...(isSavedCombinedPlan ? { diagramSubscription: "chatgpt-plan", diagramSubscriptionModel: chosen.model }
+                  : state.diagramSubscription === state.defaultSubscription && state.diagramSubscription !== chosen.provider
+                    ? { diagramSubscription: undefined, diagramSubscriptionModel: undefined } : {}),
+              });
+              onChange();
+            }}>
+            <option value="" disabled>Connect an AI provider to choose a model</option>
+            {defaultId && !providers.some(row => row.id === defaultId && isUsableConversationConfig(row)) &&
+              <option value={defaultId} disabled>Saved model unavailable</option>}
+            {providers.filter(isUsableConversationConfig).map(row =>
+              <option key={row.id} value={row.id}>{row.name} · {row.model}</option>)}
+          </select>
+        </label>
+      </SettingsSearchTarget>
+      <SpatialSettings onChange={onChange} />
 
       <SettingsSearchTarget id="ai.providers" label="AI Providers">
         <LLMProviderSettings

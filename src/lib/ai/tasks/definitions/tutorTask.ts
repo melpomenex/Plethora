@@ -1,3 +1,5 @@
+import {admitLesson} from "../../../visuals/science/lesson";
+import { spatialInstruction } from "../../../visuals/three/inlineCatalog";
 /**
  * `TutorTurnTask` — one Socratic tutoring turn (design D24 /
  * ai-socratic-tutoring spec, tasks 7.1–7.2).
@@ -149,6 +151,7 @@ function buildTutorTurnInput(input: TutorTurnTaskInput) {
   }
   lines.push("", `Respond with ONLY a JSON object of this shape: ${TUTOR_TURN_SCHEMA.json}`);
   if (input.lessonAuthority && (input.forcedMove === "hint" || input.forcedMove === "explain")) lines.push(LESSON_VISUAL_PROMPT);
+  if (input.lessonAuthority && input.forcedMove === "explain") lines.push("Put the optional 3D fence only in the content string. " + spatialInstruction(input.topic));
   return { text: lines.join("\n") };
 }
 
@@ -165,7 +168,11 @@ function tutorTurnTaskDefinition(
     buildInput: buildTutorTurnInput,
     outputKind: "structured",
     schema: TUTOR_TURN_SCHEMA,
-    validate: (output: unknown) => validateTutorTurn(output),
+    validate: (output: unknown,input) => {
+      const result=validateTutorTurn(output);
+      if(result.ok&&result.value.visual)result.value.visual=admitLesson(result.value.visual,input?.conversation?.at(-1)?.text??input?.topic??"",result.value.content);
+      return result;
+    },
     maxOutputTokens: TUTOR_TURN_MAX_OUTPUT_TOKENS,
     timeoutMs: TUTOR_TURN_TIMEOUT_MS,
     // Structured output via strict-JSON text streams fine chunk-by-chunk; the

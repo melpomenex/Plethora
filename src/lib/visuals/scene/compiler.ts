@@ -7,7 +7,6 @@ import type {
 } from "../types";
 import type { LessonVisual } from "../../ai/schemas/lessonVisual";
 import {
-  getVisualDesignTokens,
   type VisualDesignTokens,
   type VisualThemeMode,
 } from "../designTokens";
@@ -366,7 +365,8 @@ function renderResolvedConnector(
   if (connection.label && labelPosition && labelBBox) {
     labelSvg =
       `<rect x="${labelBBox.x.toFixed(2)}" y="${labelBBox.y.toFixed(2)}" width="${labelBBox.width.toFixed(2)}" height="${labelBBox.height.toFixed(2)}" rx="4" fill="${tokens.background}" stroke="${tokens.border}" stroke-width="0.75" opacity="0.92" />` +
-      `<text x="${labelPosition.x.toFixed(2)}" y="${(labelPosition.y + 4).toFixed(2)}" text-anchor="middle" fill="${tokens.textPrimary}" font-family="${escapeXml(tokens.fontSans)}" font-size="11" font-weight="500">${escapeXml(connection.label)}</text>`;
+      renderMultilineText(labelPosition.x, labelPosition.y, connection.label, undefined,
+        tokens.textPrimary, 12, tokens.fontSans, 500);
   }
 
   return `<g data-object-id="${escapeXml(conn.id)}" data-from="${escapeXml(connection.from)}" data-to="${escapeXml(connection.to)}"><path d="${pathD}" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${tokens.strokeWidthBase}" stroke-linecap="round" stroke-linejoin="round"${dashAttr}${markerEnd}${markerStart} />${labelSvg}</g>`;
@@ -390,7 +390,7 @@ export function compileSceneGraph(
     `<marker id="${arrowEndId}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">` +
     `<path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="${tokens.textSecondary}" />` +
     `</marker>` +
-    `<marker id="${arrowStartId}" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">` +
+    `<marker id="${arrowStartId}" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto">` +
     `<path d="M 10 1.5 L 0 5 L 10 8.5 z" fill="${tokens.textSecondary}" />` +
     `</marker>` +
     `</defs>`;

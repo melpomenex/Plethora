@@ -1,3 +1,9 @@
+import { beforeEach as beforeProviderTest } from "vitest";
+import { setCloudAiDisclosurePresenter } from "../../../../lib/privacy/cloudAiDisclosure";
+
+// Exercise the mocked provider after an explicit consent decision.
+beforeProviderTest(() => setCloudAiDisclosurePresenter(async () => true));
+
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { captureAction, type ActionId, type ActionTarget } from "../model";
 import { resolveActionEnvelope } from "../execution";

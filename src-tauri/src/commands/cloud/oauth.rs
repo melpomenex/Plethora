@@ -13,7 +13,10 @@ use crate::cloud::{
 
 /// Start OAuth authentication flow
 #[tauri::command]
-pub async fn oauth_start(provider_type: String) -> Result<String, String> {
+pub async fn oauth_start(
+    provider_type: String,
+    auth_provider: State<'_, CloudAuthProvider>,
+) -> Result<String, String> {
     let provider_type = CloudProviderType::from_str(&provider_type)
         .ok_or_else(|| format!("Unknown provider type: {}", provider_type))?;
 
@@ -25,7 +28,9 @@ pub async fn oauth_start(provider_type: String) -> Result<String, String> {
         CloudProviderType::Dropbox => Box::new(DropboxProvider::new(DropboxConfig::default())),
     };
 
-    provider.authenticate().await.map_err(|e| e.to_string())
+    let url = provider.authenticate().await.map_err(|e| e.to_string())?;
+    auth_provider.begin_grant(provider_type, provider);
+    Ok(url)
 }
 
 /// Handle OAuth callback
@@ -40,20 +45,19 @@ pub async fn oauth_callback(
     let provider_type = CloudProviderType::from_str(&provider_type)
         .ok_or_else(|| format!("Unknown provider type: {}", provider_type))?;
 
-    let mut provider: Box<dyn CloudProvider> = match provider_type {
-        CloudProviderType::OneDrive => Box::new(OneDriveProvider::new(OneDriveConfig::default())),
-        CloudProviderType::GoogleDrive => {
-            Box::new(GoogleDriveProvider::new(GoogleDriveConfig::default()))
-        }
-        CloudProviderType::Dropbox => Box::new(DropboxProvider::new(DropboxConfig::default())),
-    };
+    let mut provider = auth_provider
+        .consume_grant(provider_type)
+        .ok_or_else(|| "Authorization expired. Start the connection again.".to_string())?;
 
     let result = provider
         .handle_callback(&code, &state)
         .await
         .map_err(|e| e.to_string())?;
 
-    if result.success {
+    if !result.success {
+        return Err("Authorization failed. Start the connection again.".into());
+    }
+    {
         // Persist the token to the OS keychain / encrypted file
         if let Some(token) = provider.auth_token() {
             auth_store

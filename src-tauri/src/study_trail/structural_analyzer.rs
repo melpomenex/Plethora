@@ -262,7 +262,10 @@ pub fn strip_html_to_blocks(html: &str) -> Vec<(Option<(u8, String)>, String)> {
                 if !current.is_empty() && !current.ends_with(' ') {
                     current.push(' ');
                 }
-            } else if !is_inline_html_tag(tag_name) && !current.is_empty() && !current.ends_with(' ') {
+            } else if !is_inline_html_tag(tag_name)
+                && !current.is_empty()
+                && !current.ends_with(' ')
+            {
                 current.push(' ');
             }
             continue;
@@ -668,9 +671,10 @@ fn analyze_html(
             section_start = offset + len;
         } else {
             let block_words = count_words(&text);
-            let is_toc_start = buf
-                .first()
-                .is_some_and(|first| first.trim().eq_ignore_ascii_case("contents") || first.trim().eq_ignore_ascii_case("table of contents"));
+            let is_toc_start = buf.first().is_some_and(|first| {
+                first.trim().eq_ignore_ascii_case("contents")
+                    || first.trim().eq_ignore_ascii_case("table of contents")
+            });
             if !buf.is_empty()
                 && buf_words >= SECTION_SPLIT_TARGET_WORDS
                 && !stack_is_non_prose(&stack)
@@ -999,7 +1003,8 @@ fn analyze_transcript(
     };
 
     for seg in segments {
-        let chapter_changed = seg.chapter.is_some() && seg.chapter != current_chapter && !buf.is_empty();
+        let chapter_changed =
+            seg.chapter.is_some() && seg.chapter != current_chapter && !buf.is_empty();
         let current_words: usize = buf.iter().map(|s| count_words(s)).sum();
         if chapter_changed || current_words >= 180 {
             flush(

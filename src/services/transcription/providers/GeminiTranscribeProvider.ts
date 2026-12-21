@@ -11,10 +11,6 @@ import {
   readProviderMessage,
   TranscriptionError,
 } from "../errors";
-import {
-  checkPremiumTranscriptionAllowed,
-  recordPremiumTranscriptionUsage,
-} from "../premiumGuard";
 import type {
   TranscriptionCapabilities,
   TranscriptionInput,
@@ -142,7 +138,6 @@ export async function postGeminiTranscription(
 
   const result = normalizeOpenRouterResponse(payload, providerId, model);
   const durationSeconds = result.durationSeconds ?? 0;
-  await recordPremiumTranscriptionUsage(durationSeconds, { providerId, model });
   return result;
 }
 
@@ -196,7 +191,6 @@ export class GeminiTranscribeProvider extends BaseProvider {
 
     const settings = useSettingsStore.getState().settings;
     const durationSeconds = input.durationSeconds ?? 0;
-    await checkPremiumTranscriptionAllowed(settings, durationSeconds);
 
     const language =
       options.language && options.language !== "auto" ? options.language : undefined;

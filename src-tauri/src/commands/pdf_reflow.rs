@@ -142,7 +142,10 @@ async fn persist_index_evidence(
     if page.schema_version == PDF_CANONICAL_SCHEMA_VERSION
         && page.engine_version == PDF_CANONICAL_ENGINE_VERSION
     {
-        if let Err(error) = crate::pdf::semantic_projection::store_page(repo, document_id, source_identity, page).await {
+        if let Err(error) =
+            crate::pdf::semantic_projection::store_page(repo, document_id, source_identity, page)
+                .await
+        {
             tracing::warn!(%error, "Could not persist canonical PDF search evidence");
         }
     }

@@ -199,7 +199,7 @@ describe("SessionJobWorker (Task 0.11 / OpenSpec D6)", () => {
       provider: "groq",
       authorizationJson: JSON.stringify({
         sessionId: "sess-1",
-        providerClass: "plethora-hosted",
+        providerClass: "byo-key",
         provider: "groq",
         endpoint: "https://api.groq.com",
         sourceKind: "recording",

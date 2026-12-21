@@ -170,6 +170,8 @@
   --md-z-snackbar: 1080;
   --md-z-tooltip: 1090;
   --md-z-critical: 9998;
+  /* Permission must be actionable above the reader selection sheets (9999). */
+  --md-z-permission: 10010;
 
   /* Material state-layer opacities (M3 spec values). */
   --md-state-hover: 0.08;

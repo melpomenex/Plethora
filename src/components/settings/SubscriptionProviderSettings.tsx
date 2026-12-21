@@ -6,6 +6,7 @@ import { AntigravityDiagramSettings } from "./AntigravityDiagramSettings";
 import { useLLMProvidersStore } from "../../stores/llmProvidersStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { hasAntigravityDesktop } from "../../lib/ai/antigravityDiagrams";
+import { roleId as spatialRoleId, wasChatGptPreset } from "../../lib/visuals/three/preferences";
 import {
   disconnectSubscription, subscriptionFailure, subscriptionModels, subscriptionSignIn, subscriptionStatus,
   SUBSCRIPTION_NAMES, supportsSubscriptionConnection, type SubscriptionModel, type SubscriptionStatus,
@@ -27,13 +28,17 @@ export function SubscriptionProviderSettings({ onChange }: { onChange: () => voi
   const pickerId = useId();
   const modelId = useId();
   const roleId = useId();
-  const [role, setRole] = useState<"chat" | "diagram" | "both">("chat");
   const keyId = useId();
   const [planKey, setPlanKey] = useState("");
   const [available, setAvailable] = useState<Partial<Record<SubscriptionProvider, SubscriptionStatus>>>({});
   const [choice, setChoice] = useState<Choice | "">(() => {
     const state = useLLMProvidersStore.getState();
     return state.defaultSubscription ?? state.diagramSubscription ?? "";
+  });
+  const [role, setRole] = useState<"chat" | "diagram" | "both">(() => {
+    const state = useLLMProvidersStore.getState();
+    const initial = state.defaultSubscription ?? state.diagramSubscription ?? "";
+    return initial && state.defaultSubscription === initial && state.diagramSubscription !== initial ? "chat" : "both";
   });
   const [catalog, setCatalog] = useState<{ provider: SubscriptionProvider; models: SubscriptionModel[]; loading?: boolean; error?: string }>();
   const [catalogRefresh, setCatalogRefresh] = useState(0);
@@ -121,17 +126,29 @@ export function SubscriptionProviderSettings({ onChange }: { onChange: () => voi
     if (busy || strict || !model || !models.some(option => option.id === model)) return;
     const state = useLLMProvidersStore.getState();
     const previous = state.providers.find(row => row.provider === provider);
-    const config = { id: previous?.id ?? provider, provider, name: SUBSCRIPTION_NAMES[provider], apiKey: "", model, enabled: true, temperature: 0.7, maxTokens: 4096 };
+    const config = { id: previous?.id ?? provider, provider, name: SUBSCRIPTION_NAMES[provider], apiKey: "", model, enabled: true, temperature: 0.7, maxTokens: 4096,
+      ...(provider === "chatgpt-plan" ? {
+        modelPricing: { [model]: models.find(option => option.id === model)! },
+        diagramReviewModel: role === "both" ? model : undefined,
+      } : {}),
+    };
     useLLMProvidersStore.setState({
       ...(role !== "diagram" ? {
         providers: previous ? state.providers.map(row => row.id === previous.id ? config : row) : [...state.providers, config],
+        defaultProviderId: config.id,
         defaultSubscription: provider,
       } : {}),
-      ...(role !== "chat" ? { diagramSubscription: provider, diagramSubscriptionModel: model } : {}),
+      ...(role !== "chat" ? { diagramSubscription: provider, diagramSubscriptionModel: model }
+        : state.diagramSubscription === provider ? { diagramSubscription: undefined, diagramSubscriptionModel: undefined } : {}),
     });
     if (role !== "chat") {
       const settings = useSettingsStore.getState();
-      settings.updateSettings({ ai: { ...settings.settings.ai, antigravityAutomaticDiagramsEnabled: false } });
+      const nextAi = { ...settings.settings.ai, antigravityAutomaticDiagramsEnabled: false };
+      if (provider === "chatgpt-plan" && role === "both" && previous &&
+          wasChatGptPreset(nextAi.spatial, spatialRoleId(previous.id, previous.model))) {
+        delete nextAi.spatial;
+      }
+      settings.updateSettings({ ai: nextAi });
     }
     setMessage(role === "both" ? "Chat and diagrams updated." : role === "chat" ? "Default chat model updated." : "Automatic diagrams updated.");
     onChange();
@@ -144,6 +161,7 @@ export function SubscriptionProviderSettings({ onChange }: { onChange: () => voi
     const state = useLLMProvidersStore.getState();
     useLLMProvidersStore.setState({
       providers: state.providers.filter(row => row.provider !== provider),
+      defaultProviderId: state.providers.some(row => row.id === state.defaultProviderId && row.provider === provider) ? undefined : state.defaultProviderId,
       defaultSubscription: state.defaultSubscription === provider ? undefined : state.defaultSubscription,
       diagramSubscription: state.diagramSubscription === provider ? undefined : state.diagramSubscription,
       diagramSubscriptionModel: state.diagramSubscription === provider ? undefined : state.diagramSubscriptionModel,
@@ -168,7 +186,12 @@ export function SubscriptionProviderSettings({ onChange }: { onChange: () => voi
         <div className="max-w-md space-y-1">
           <label htmlFor={pickerId} className="block text-sm font-medium">Provider</label>
           <PlanSelect id={pickerId} value={choice} disabled={busy}
-            onChange={event => { setChoice(event.target.value as Choice | ""); setPlanKey(""); setCatalog(undefined); setModel(""); setMessage(""); setError(""); }}>
+            onChange={event => {
+              const next = event.target.value as Choice | "";
+              setChoice(next);
+              setRole(next === "chatgpt-plan" ? "both" : "chat");
+              setPlanKey(""); setCatalog(undefined); setModel(""); setMessage(""); setError("");
+            }}>
             <option value="">Choose a provider</option>
             {PLANS.filter(id => available[id]?.previewEnabled || available[id]?.available || rows.some(row => row.provider === id)).map(id =>
               <option key={id} value={id}>{SUBSCRIPTION_NAMES[id]}</option>)}
@@ -227,7 +250,9 @@ export function SubscriptionProviderSettings({ onChange }: { onChange: () => voi
               <Button variant="text" onClick={() => setCatalogRefresh(value => value + 1)}>Reload models</Button>
             </>}
             {models.length > 0 && <>
-              <p className="text-sm text-muted-foreground">The model list comes from this provider. Optional diagrams send only the current typed question.</p>
+              <p className="text-sm text-muted-foreground">{selectedPlan === "chatgpt-plan" && role === "both"
+                ? "Saving uses this ChatGPT model for chat, diagrams, review and corrections. For standalone questions, ChatGPT may receive the question, explanation, diagram image and measurements. Extra calls use your plan allowance or credits. Your Interactive 3D overrides still apply."
+                : "The model list comes from this provider. Optional diagrams send only the current typed question."}</p>
               <Button onClick={() => assign(selectedPlan, role)} disabled={strict || busy || !model}>Save model</Button>
             </>}
           </div>
@@ -235,7 +260,7 @@ export function SubscriptionProviderSettings({ onChange }: { onChange: () => voi
             <summary className="w-fit cursor-pointer py-2">Manage connection</summary>
             {selectedPlan === "chatgpt-plan" && <p className="py-1"><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer" className="underline">Manage ChatGPT usage</a></p>}
           {defaultSubscription === selectedPlan && <Button variant="text" disabled={busy} onClick={() => {
-            useLLMProvidersStore.setState({ defaultSubscription: undefined });
+            useLLMProvidersStore.setState({ defaultSubscription: undefined, defaultProviderId: undefined });
             onChange();
           }}>Stop using as default chat</Button>}
           {diagramSubscription === selectedPlan && <Button variant="text" disabled={busy} onClick={() => {

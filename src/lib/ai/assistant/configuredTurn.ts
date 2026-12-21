@@ -1,3 +1,4 @@
+import { useLLMProvidersStore } from "../../../stores/llmProvidersStore";
 import { useSettingsStore } from "../../../stores/settingsStore";
 import { isSubscriptionProvider } from "../../../utils/llmProviderUtils";
 import { resolveAiPath } from "../provider";
@@ -8,17 +9,22 @@ import { loadDocumentQaText } from "../../../features/documentQa/sectionContextR
 import { isVideoDocumentFileType } from "../../../features/documentQa/legacyContextWindow";
 import { extractDocumentText } from "../../../api/documents";
 import { trimToTokenWindow } from "../../../utils/tokenizer";
-import { PinnedCloudProvider, getActiveConversationCloudConfig } from "../providers/cloudProvider";
+import { PinnedCloudProvider, cloudModelSupportsReasoning, getActiveConversationCloudConfig } from "../providers/cloudProvider";
 
 /** Shared configured adapter for surfaces that do not expose their own provider picker. */
 export async function runConfiguredAssistantTurn(options: Omit<AssistantTurnRequest, "provider"> & {
   documentIds?: string[]; signal?: AbortSignal;
 }) {
   const settings = useSettingsStore.getState().settings;
+  const strictLocalOnly = settings.ai.strictLocalOnly || options.strictLocalOnly;
   const ids = options.documentIds ?? (options.sourceId ? [options.sourceId] : []);
   const documents = await Promise.all(ids.map((id) => getDocument(id)));
   const configured = getActiveConversationCloudConfig();
-  const path = configured && isSubscriptionProvider(configured.provider) && !settings.ai.strictLocalOnly ? "cloud" : await resolveAiPath("prompt");
+  const { defaultProviderId, defaultSubscription } = useLLMProvidersStore.getState();
+  if (!configured && !strictLocalOnly && (defaultProviderId || defaultSubscription)) {
+    throw new Error("Your default AI model is unavailable. Check the connection in Settings → AI or choose another model.");
+  }
+  const path = configured && isSubscriptionProvider(configured.provider) && !strictLocalOnly ? "cloud" : await resolveAiPath("prompt");
   const provider = path === "ondevice" ? "ondevice" : configured?.provider ?? "ondevice";
   const configuredContextTokens = path === "ondevice" ? 4096 : configured?.contextWindowTokens;
   let sourceContent = options.sourceContent;
@@ -47,12 +53,21 @@ export async function runConfiguredAssistantTurn(options: Omit<AssistantTurnRequ
     }
     catch { sourceContent = ""; }
   }
+  const isCloudReasoning =
+    path === "cloud" &&
+    Boolean(configured) &&
+    configured?.provider !== "ollama" &&
+    (configured?.modelPricing?.[configured.model]?.reasoning ?? cloudModelSupportsReasoning(configured?.model));
+  const maxOutputTokens = isCloudReasoning
+    ? Math.max(configured?.maxTokens ?? 0, 32768)
+    : configured?.maxTokens;
   return runAssistantTurn({
     ...options, sourceContent, sourceCoverage, completeTranscriptSource, provider, model: configured?.model, apiKey: configured?.apiKey,
-    baseUrl: configured?.baseUrl, maxOutputTokens: configured?.maxTokens,
+    baseUrl: configured?.baseUrl, maxOutputTokens,
     configuredContextTokens,
-    memoryEnabled: settings.ai.memoryEnabled, strictLocalOnly: settings.ai.strictLocalOnly,
-    documentsForPrivacyCheck: documents,
+    memoryEnabled: settings.ai.memoryEnabled, strictLocalOnly,
+    hasAttachments: options.hasAttachments || ids.length > 0,
+    documentsForPrivacyCheck: [...documents, ...(options.documentsForPrivacyCheck ?? [])],
     sourceType: documents[0]?.fileType === "youtube" || documents[0]?.fileType === "video" ? "video" : options.sourceType,
     chatExecutor: path === "ondevice" || path === "none" ? async ({ messages, context, maxTokens, signal, onChunk }) => {
       const systemInstruction = messages.filter((message) => message.role === "system").map((message) => String(message.content)).join("\n\n");

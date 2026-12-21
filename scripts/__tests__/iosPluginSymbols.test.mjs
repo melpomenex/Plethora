@@ -21,6 +21,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { updateBatteryBridgePbx } from "../apply-ios-project-overrides.js";
 
 const repoRoot = join(fileURLToPath(import.meta.url), "..", "..", "..");
 const pluginsDir = join(repoRoot, "src-tauri", "plugins");
@@ -110,4 +111,17 @@ test("folder-import iOS symbol matches the Rust ios_plugin_binding! expectation"
     rustSymbols.sort(),
     "Swift @_cdecl exports and Rust ios_plugin_binding! names must match exactly"
   );
+});
+
+test("the iOS battery bridge is included in the app Sources group and build phase", () => {
+  const ios = join(repoRoot, "src-tauri", "gen", "apple");
+  const pbx = readFileSync(join(ios, "plethora-tauri.xcodeproj", "project.pbxproj"), "utf8");
+  const swift = readFileSync(join(ios, "Sources", "PlethoraBatteryBridge.swift"), "utf8");
+  assert.match(swift, /@_cdecl\("plethora_get_ios_battery_info"\)/);
+  assert.match(pbx, /\t{3}children = \(\n(?:\t{4}[^\n]*\n)*\t{4}[^\n]*PlethoraBatteryBridge\.swift[^\n]*\n(?:\t{4}[^\n]*\n)*\t{3}\);\n\t{3}path = Sources;/);
+  assert.match(pbx, /\t{3}files = \(\n\t{4}[^\n]*PlethoraBatteryBridge\.swift in Sources[^\n]*\n\t{4}[^\n]*main\.mm in Sources/);
+  assert.equal(updateBatteryBridgePbx(pbx), pbx, "reapplying must not duplicate a source entry");
+  const missingBridge = pbx.split("\n").filter((line) => !line.includes("PlethoraBatteryBridge.swift")).join("\n");
+  const generated = updateBatteryBridgePbx(missingBridge);
+  assert.equal(generated, pbx, "the post-init override must restore checked-in target membership");
 });

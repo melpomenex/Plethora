@@ -30,7 +30,7 @@ describe('Privacy & Disclosure Registry Completeness', () => {
   });
 
   it('getDisclosure finds entries by ID', () => {
-    const sync = getDisclosure('cloud_sync');
+    const sync = getDisclosure('cloud_backup');
     expect(sync).toBeDefined();
     expect(sync?.encryptionState).toBe('e2e_encrypted');
   });
@@ -96,7 +96,7 @@ describe('Privacy & Disclosure Registry Completeness', () => {
       expect(typeof lm.linkedToIdentity).toBe('boolean');
       expect(lm.usedForTracking).toBe(false); // Plethora never tracks
       expect(Array.isArray(lm.purposes)).toBe(true);
-      if (d.id === 'health_oauth_broker') {
+      if (d.id === 'health_oauth') {
         // App Store Connect excludes real-time exchanges that do not retain the
         // data. The disclosure still records that OAuth credentials leave the device.
         expect(d.dataLeavesDevice).toBe(true);
@@ -113,27 +113,6 @@ describe('Privacy & Disclosure Registry Completeness', () => {
     }
   });
 
-  it('store_transactions matches Proposal B documented flows (non-deletable minimal records)', () => {
-    const tx = getDisclosure('store_transactions');
-    expect(tx).toBeDefined();
-    expect(tx!.dataLeavesDevice).toBe(true);
-    expect(tx!.destination).toContain('StoreKit');
-    expect(tx!.encryptionState).toBe('in_transit_tls');
-    // Minimal financial records retained for accounting/refunds — documented rationale.
-    expect(tx!.userDeletable).toBe(false);
-    expect(tx!.labelMapping.dataTypes).toContain('purchases');
-    expect(tx!.description.toLowerCase()).toContain('signed transaction');
-  });
-
-  it('web_analytics covers Vercel Analytics and is scoped to web/PWA builds', () => {
-    const web = getDisclosure('web_analytics');
-    expect(web).toBeDefined();
-    expect(web!.destination).toContain('Vercel');
-    expect(web!.description).toMatch(/web\/PWA/i);
-    expect(web!.labelMapping.usedForTracking).toBe(false);
-    expect(web!.labelMapping.linkedToIdentity).toBe(false);
-  });
-
   it('telemetry_crash_reporting matches shipped reality: no crash SDK, zero egress', () => {
     const tel = getDisclosure('telemetry_crash_reporting');
     expect(tel).toBeDefined();
@@ -142,13 +121,9 @@ describe('Privacy & Disclosure Registry Completeness', () => {
     expect(tel!.labelMapping.dataTypes).toHaveLength(0);
   });
 
-  it('code search agrees with registry claims: Vercel Analytics is Tauri-gated; no crash SDK ships', () => {
-    // Vercel Analytics must stay gated behind !isTauri() to match web_analytics.
-    // Additional web-only negated gates (e.g. marketing-capture suppression)
-    // may chain after it, but the Tauri gate must come first.
+  it('does not load analytics or crash reporting', () => {
     const mainTsx = readFileSync(join(__dirname, '..', '..', 'src', 'main.tsx'), 'utf8');
-    expect(mainTsx).toContain('@vercel/analytics');
-    expect(mainTsx).toMatch(/!isTauri\(\)\s*&&\s*(?:![\w$]+\s*&&\s*)*<(?:Startup)?Analytics\s*\/>/);
+    expect(mainTsx).not.toContain('@vercel/analytics');
 
     // No crash-reporting SDK may appear in dependencies while
     // telemetry_crash_reporting claims zero egress.

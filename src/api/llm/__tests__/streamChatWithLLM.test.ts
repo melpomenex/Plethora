@@ -1,3 +1,9 @@
+import { beforeEach as beforeProviderTest } from "vitest";
+import { setCloudAiDisclosurePresenter } from "../../../lib/privacy/cloudAiDisclosure";
+
+// Exercise the mocked provider after an explicit consent decision.
+beforeProviderTest(() => setCloudAiDisclosurePresenter(async () => true));
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const harness = vi.hoisted(() => ({
@@ -7,7 +13,7 @@ const harness = vi.hoisted(() => ({
 
 vi.mock("../../../lib/tauri", () => ({
   isTauri: () => true,
-  invokeCommand: (...args: unknown[]) => harness.invoke(...args),
+  invokeCommand: (...args: unknown[]) => args[0] === "llm_authorize_dispatch" ? Promise.resolve("test-ticket") : harness.invoke(...args),
   listen: async (event: string, handler: (event: { payload: any }) => void) => {
     const handlers = harness.listeners.get(event) ?? new Set();
     handlers.add(handler);
@@ -15,6 +21,8 @@ vi.mock("../../../lib/tauri", () => ({
     return () => handlers.delete(handler);
   },
 }));
+
+vi.mock("../../documents", () => ({ getDocument: async (id: string) => ({ id, isAiExcluded: false, isLocalOnly: false }) }));
 
 import { streamChatWithContext, streamChatWithLLM } from "../index";
 

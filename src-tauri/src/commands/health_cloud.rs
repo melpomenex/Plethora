@@ -5,13 +5,12 @@ use tauri_plugin_opener::OpenerExt;
 use crate::health::models::{
     HealthProviderError, HealthProviderId, HealthSyncReport, ProviderReadinessState,
 };
-use crate::health::oauth::{broker_request, decode_token, mobile_callback, HealthOAuthManager};
+use crate::health::oauth::{mobile_callback, HealthOAuthManager, OAuthClient};
 use crate::health::provider::{CloudHealthConnector, ProviderConfigContext};
 use crate::health::providers::{
-    catalog::build_provider_catalog, garmin::GarminConnector, google_health::GoogleHealthConnector,
-    oura::OuraConnector, whoop::WhoopConnector,
+    garmin::GarminConnector, google_health::GoogleHealthConnector, oura::OuraConnector,
+    whoop::WhoopConnector,
 };
-use crate::health::token_store::HealthOAuthToken;
 
 use super::health::vault;
 use super::health_sources::{
@@ -19,38 +18,6 @@ use super::health_sources::{
 };
 
 const DAY_MS: i64 = 86_400_000;
-
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct BrokerProvider {
-    provider_id: HealthProviderId,
-    client_id: Option<String>,
-    configured: bool,
-    approved: bool,
-}
-
-#[derive(serde::Deserialize)]
-struct BrokerDirectory {
-    providers: Vec<BrokerProvider>,
-}
-
-fn broker_url() -> Result<String, HealthProviderError> {
-    std::env::var("PLETHORA_HEALTH_OAUTH_BROKER_URL")
-        .ok()
-        .filter(|url| !url.trim().is_empty())
-        .ok_or_else(|| {
-            HealthProviderError::new(
-                "provider_not_configured",
-                "The wearable broker is not configured.",
-                false,
-            )
-        })
-}
-
-async fn directory(url: &str) -> Result<BrokerDirectory, HealthProviderError> {
-    serde_json::from_value(broker_request(url, None, "providers", None).await?)
-        .map_err(|_| operation_error("The wearable broker directory is invalid."))
-}
 
 fn connector(provider: HealthProviderId) -> Option<Box<dyn CloudHealthConnector>> {
     match provider {
@@ -60,32 +27,6 @@ fn connector(provider: HealthProviderId) -> Option<Box<dyn CloudHealthConnector>
         HealthProviderId::Garmin => Some(Box::new(GarminConnector::default())),
         _ => None,
     }
-}
-
-pub(super) async fn provider_config() -> (ProviderConfigContext, bool) {
-    let mut config = ProviderConfigContext::from_env();
-    config.broker_configured_providers.clear();
-    config.broker_approved_providers.clear();
-    if let Some(base_url) = &config.oauth_broker_url {
-        match directory(base_url).await {
-            Ok(directory) => {
-                for provider in directory.providers {
-                    if provider.configured {
-                        config
-                            .broker_configured_providers
-                            .push(provider.provider_id.as_str().into());
-                    }
-                    if provider.configured && provider.approved && provider.client_id.is_some() {
-                        config
-                            .broker_approved_providers
-                            .push(provider.provider_id.as_str().into());
-                    }
-                }
-            }
-            Err(_) => return (config, true),
-        }
-    }
-    (config, false)
 }
 
 pub(crate) fn listen_for_mobile_callback(app: &AppHandle) {
@@ -124,26 +65,16 @@ pub async fn health_connect_cloud(
     let _ = vault(&app).await.map_err(operation_error)?;
     let connector =
         connector(provider_id).ok_or_else(|| operation_error("Not a direct cloud provider."))?;
-    let broker = broker_url()?;
-    let provider = directory(&broker)
-        .await?
-        .providers
-        .into_iter()
-        .find(|entry| entry.provider_id == provider_id && entry.configured && entry.approved)
-        .and_then(|entry| entry.client_id)
-        .ok_or_else(|| {
-            HealthProviderError::new(
-                "provider_not_approved",
-                "The provider is not configured and approved by this broker.",
-                false,
-            )
-        })?;
-    let config = ProviderConfigContext::from_env();
-    let categories = build_provider_catalog(&config, &[])
-        .into_iter()
-        .find(|entry| entry.id == provider_id)
-        .ok_or_else(|| operation_error("Provider is unavailable."))?
-        .supported_categories;
+    let client = OAuthClient::from_env(provider_id)?;
+    let info = connector.provider_info(&ProviderConfigContext::from_env());
+    if info.readiness_state != ProviderReadinessState::RequiresUserAuthorization {
+        return Err(HealthProviderError::new(
+            "provider_not_approved",
+            info.readiness_reason,
+            false,
+        ));
+    }
+    let categories = info.supported_categories;
     let manager = app.state::<HealthOAuthManager>();
     #[cfg(desktop)]
     let (listener, port, redirect_uri) = HealthOAuthManager::bind_loopback_listener()?;
@@ -152,7 +83,7 @@ pub async fn health_connect_cloud(
     let pending = manager.create_pending_session(
         provider_id,
         connector.authorize_endpoint(),
-        &provider,
+        &client.client_id,
         connector.default_scopes(),
         categories,
         redirect_uri,
@@ -217,14 +148,9 @@ async fn complete_authorization(
         state,
         chrono::Utc::now().timestamp_millis(),
     )?;
-    let token = HealthOAuthManager::exchange_via_broker(
-        &broker_url()?,
-        provider,
-        code,
-        &pending.redirect_uri,
-        &pending.code_verifier,
-    )
-    .await?;
+    let token = OAuthClient::from_env(provider)?
+        .exchange(code, &pending.redirect_uri, &pending.code_verifier)
+        .await?;
     vault
         .token_store()
         .store_token(provider, &token)
@@ -245,44 +171,11 @@ async fn complete_authorization(
     Ok(())
 }
 
-async fn refresh(
-    broker: &str,
-    provider: HealthProviderId,
-    token: &HealthOAuthToken,
-) -> Result<HealthOAuthToken, HealthProviderError> {
-    let refresh_token = token.refresh_token.as_ref().ok_or_else(|| {
-        HealthProviderError::new(
-            "permission_revoked",
-            "Reconnect the provider to renew access.",
-            false,
-        )
-    })?;
-    let body = broker_request(
-        broker,
-        Some(provider),
-        "refresh",
-        Some(serde_json::json!({"refreshToken": refresh_token})),
-    )
-    .await?;
-    let mut updated = decode_token(body)?;
-    if updated.refresh_token.is_none() {
-        updated.refresh_token = Some(refresh_token.clone());
-    }
-    Ok(updated)
-}
-
 pub(super) async fn revoke(
     token: &str,
     provider: HealthProviderId,
 ) -> Result<(), HealthProviderError> {
-    broker_request(
-        &broker_url()?,
-        Some(provider),
-        "revoke",
-        Some(serde_json::json!({"token": token})),
-    )
-    .await
-    .map(|_| ())
+    OAuthClient::from_env(provider)?.revoke(token).await
 }
 
 #[tauri::command]
@@ -295,7 +188,7 @@ pub async fn health_sync_cloud(
     let vault = vault(&app).await.map_err(operation_error)?;
     let connector =
         connector(provider_id).ok_or_else(|| operation_error("Not a direct cloud provider."))?;
-    let broker = broker_url()?;
+    let client = OAuthClient::from_env(provider_id)?;
     let mut connection = vault
         .get_connection(provider_id)
         .await
@@ -321,7 +214,7 @@ pub async fn health_sync_cloud(
         .unwrap_or(now - 30 * DAY_MS);
     let result = async {
         if token.is_expired_or_expiring(now, 60_000) {
-            token = refresh(&broker, provider_id, &token).await?;
+            token = client.refresh(&token).await?;
             vault
                 .token_store()
                 .store_token(provider_id, &token)
@@ -335,7 +228,7 @@ pub async fn health_sync_cloud(
             .as_ref()
             .is_err_and(|error| error.code == "permission_revoked")
         {
-            token = refresh(&broker, provider_id, &token).await?;
+            token = client.refresh(&token).await?;
             vault
                 .token_store()
                 .store_token(provider_id, &token)

@@ -1769,9 +1769,6 @@ export function FlashcardStudioModal({ isOpen, onClose, seed }: FlashcardStudioM
         }
 
         if (selectedDocument.fileType === "video" || selectedDocument.fileType === "audio") {
-          // getVideoTranscript reaches a separate HTTP API (VITE_API_URL) that
-          // usually isn't running in the browser/PWA. Surface a clear message
-          // instead of silently leaving the user with no context.
           try {
             const transcript = await getVideoTranscript(selectedDocument.id);
             if (!cancelled) {

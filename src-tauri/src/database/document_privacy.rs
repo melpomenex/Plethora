@@ -3,48 +3,6 @@
 use super::Repository;
 use crate::error::{PlethoraError, Result};
 use crate::models::Document;
-use crate::sync::types::EntityType;
-use sqlx::SqliteConnection;
-
-/// Read on the same transaction/connection as journaling or dispatch.
-pub async fn sync_entity_allowed(
-    connection: &mut SqliteConnection,
-    entity_type: EntityType,
-    entity_id: &str,
-) -> Result<bool> {
-    if entity_type == EntityType::LearningEvent {
-        let local_only: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM learning_events WHERE id = ?1 AND is_local_only = 1)",
-        )
-        .bind(entity_id)
-        .fetch_one(&mut *connection)
-        .await?;
-        if local_only {
-            return Ok(false);
-        }
-    }
-    if !matches!(
-        entity_type,
-        EntityType::Document
-            | EntityType::Extract
-            | EntityType::LearningItem
-            | EntityType::ReviewResult
-            | EntityType::ImageAsset
-            | EntityType::LearningEvent
-    ) {
-        return Ok(true);
-    }
-    let blocked: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM private_sync_ownership WHERE entity_type = ?1 AND entity_id = ?2)
-         OR EXISTS(SELECT 1 FROM document_sync_ownership o JOIN documents d ON d.id = o.document_id
-         WHERE o.entity_type = ?1 AND o.entity_id = ?2 AND d.is_local_only = 1)",
-    )
-    .bind(entity_type.as_str())
-    .bind(entity_id)
-    .fetch_one(connection)
-    .await?;
-    Ok(!blocked)
-}
 
 #[cfg(test)]
 mod tests {
@@ -101,13 +59,6 @@ mod tests {
             .await
             .unwrap();
         assert!(page[0].is_local_only && page[0].is_ai_excluded);
-        let count: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM sync_outbox WHERE entity_id = ?1")
-                .bind(&document.id)
-                .fetch_one(repo.pool())
-                .await
-                .unwrap();
-        assert_eq!(count, 0);
     }
 
     #[tokio::test]
@@ -122,11 +73,6 @@ mod tests {
         assert_eq!(restricted.privacy_version, 2);
         let updated = repo.update_document(&document.id, &document).await.unwrap();
         assert!(updated.is_local_only && updated.is_ai_excluded);
-        let mut tx = repo.pool().begin().await.unwrap();
-        crate::sync::full_state::upsert_document(&mut tx, &document)
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
         assert!(
             repo.get_document(&document.id)
                 .await
@@ -144,54 +90,6 @@ mod tests {
             .unwrap();
         assert!(!allowed.is_local_only && !allowed.is_ai_excluded);
         assert_eq!(allowed.privacy_version, 3);
-    }
-
-    #[tokio::test]
-    async fn recording_privacy_revokes_pending_derived_payloads_and_new_journaling() {
-        let repo = repository().await;
-        let document = Document::new("Lecture".into(), "capture.wav".into(), FileType::Audio);
-        repo.create_document(&document).await.unwrap();
-        let extract = Extract::new(document.id.clone(), "Source quotation".into());
-        repo.create_extract(&extract).await.unwrap();
-        let mut card = LearningItem::new(ItemType::Flashcard, "Question?".into());
-        card.document_id = Some(document.id.clone());
-        card.extract_id = Some(extract.id.clone());
-        repo.create_learning_item(&card).await.unwrap();
-        let before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sync_outbox")
-            .fetch_one(repo.pool())
-            .await
-            .unwrap();
-        assert!(before >= 3);
-        repo.set_document_privacy(&document.id, true, false, 1)
-            .await
-            .unwrap();
-        let after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sync_outbox")
-            .fetch_one(repo.pool())
-            .await
-            .unwrap();
-        assert_eq!(after, 0);
-        card.review_count = 1;
-        repo.update_learning_item(&card).await.unwrap();
-        assert_eq!(
-            repo.get_learning_item_by_id(&card.id)
-                .await
-                .unwrap()
-                .unwrap()
-                .question,
-            card.question
-        );
-        assert!(crate::sync::outbox::drain_pending_batch(repo.pool(), 100)
-            .await
-            .unwrap()
-            .is_empty());
-        assert!(repo
-            .ensure_document_ai_allowed(&document.id, false)
-            .await
-            .is_ok());
-        assert!(repo
-            .ensure_document_ai_allowed(&document.id, true)
-            .await
-            .is_err());
     }
 
     #[tokio::test]
@@ -255,13 +153,6 @@ mod tests {
         card.document_id = Some(private.id.clone());
         card.extract_id = Some(extract.id.clone());
         repo.create_learning_item(&card).await.unwrap();
-        let count: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM sync_outbox WHERE entity_id = ?1")
-                .bind(&card.id)
-                .fetch_one(repo.pool())
-                .await
-                .unwrap();
-        assert_eq!(count, 0);
         assert!(!repo
             .card_source_index_allowed(&card.id, &public.id)
             .await
@@ -293,15 +184,6 @@ mod tests {
         card.extract_id = None;
         repo.update_learning_item(&card).await.unwrap();
         repo.delete_document(&private.id).await.unwrap();
-        let private_deletes: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM sync_outbox WHERE entity_id IN (?1, ?2, ?3)")
-                .bind(&private.id)
-                .bind(&extract.id)
-                .bind(&card.id)
-                .fetch_one(repo.pool())
-                .await
-                .unwrap();
-        assert_eq!(private_deletes, 0);
     }
 }
 
@@ -368,9 +250,8 @@ impl Repository {
                 "Document privacy changed; reload before changing restrictions".into(),
             ));
         }
-        let document = Self::journal_document_fields(&mut tx, id, &["flags"]).await?;
+        let document = Self::document_in_tx(&mut tx, id).await?;
         tx.commit().await?;
-        crate::sync::journal::notify_after_commit();
         Ok(document)
     }
 

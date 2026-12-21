@@ -110,11 +110,11 @@ fn cancelled() -> PlanError {
     error("cancelled", "ChatGPT request cancelled.")
 }
 
-// This public-client flow is for the local open-source preview. OpenAI approval
-// is required before exposing it in a paid/remotely hosted app. The compile-time
-// opt-in is for a deliberately local artifact, not a normal release default.
+// This public-client flow is enabled on desktop by default. Set either
+// PLETHORA_LOCAL_CHATGPT_PLAN_PREVIEW=0 (build) or
+// PLETHORA_CHATGPT_PLAN_PREVIEW=0 (runtime) to disable it.
 fn preview_available(desktop: bool, local_build: Option<&str>, runtime: Option<&str>) -> bool {
-    desktop && (local_build == Some("1") || runtime == Some("1"))
+    desktop && local_build != Some("0") && runtime != Some("0")
 }
 
 fn available() -> bool {
@@ -421,6 +421,17 @@ async fn bounded_json(response: reqwest::Response) -> Result<Value> {
     serde_json::from_slice(&buffer).map_err(|_| stream_error())
 }
 
+const PLAN_LIMIT_MESSAGE: &str =
+    "ChatGPT reached a usage limit. Check Manage usage in AI settings.";
+
+fn is_plan_limit_code(code: &str) -> bool {
+    matches!(
+        code,
+        "usage_limit_reached" | "insufficient_quota" | "quota_exceeded"
+            | "rate_limit_exceeded" | "rate_limit_error"
+    )
+}
+
 async fn provider_error(response: reqwest::Response) -> PlanError {
     let status = response.status().as_u16();
     let request_id = response
@@ -435,6 +446,7 @@ async fn provider_error(response: reqwest::Response) -> PlanError {
         .and_then(Value::as_str)
         .and_then(provider_identifier);
     let (code, message) = match (status, provider_code.as_deref()) {
+        (_, Some(code)) if is_plan_limit_code(code) => ("plan_limit", PLAN_LIMIT_MESSAGE),
         (_, Some("subscription_sharing_user_not_eligible")) => (
             "account_not_eligible",
             "This ChatGPT account or workspace isn't eligible for plan usage.",
@@ -447,10 +459,7 @@ async fn provider_error(response: reqwest::Response) -> PlanError {
             "provider_permission",
             "ChatGPT didn't authorize this request. Check your account and its permissions.",
         ),
-        (429, _) => (
-            "plan_limit",
-            "ChatGPT reached a usage limit. Check Manage usage in AI settings.",
-        ),
+        (429, _) => ("plan_limit", PLAN_LIMIT_MESSAGE),
         (500..=599, _) => (
             "provider_unreachable",
             "ChatGPT is temporarily unavailable. Try again later.",
@@ -903,7 +912,10 @@ pub async fn chatgpt_plan_disconnect(app: AppHandle) -> Result<DisconnectStatus>
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PlanModel {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image_input: Option<bool>,
     id: String,
     name: String,
 }
@@ -952,6 +964,10 @@ fn parse_model_catalog(body: &[u8]) -> Result<Vec<PlanModel>> {
                 return None;
             }
             Some(PlanModel {
+                image_input: model
+                    .get("input_modalities")
+                    .and_then(Value::as_array)
+                    .map(|inputs| inputs.iter().any(|v| v == "image")),
                 id: provider_identifier(model.get("slug")?.as_str()?)?,
                 name: harmless_label(model.get("display_name")?.as_str()?)?,
             })
@@ -976,10 +992,17 @@ pub struct PlanMessage {
 
 #[derive(Serialize)]
 pub struct PlanCompletion {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    usage: Option<Value>,
     text: String,
 }
 
-fn completion_body(model: String, messages: Vec<PlanMessage>) -> Result<Value> {
+fn completion_body(
+    model: String,
+    messages: Vec<PlanMessage>,
+    review_image: Option<String>,
+    figure_image: Option<String>,
+) -> Result<Value> {
     if provider_identifier(&model).is_none()
         || messages.is_empty()
         || messages.len() > 256
@@ -993,7 +1016,7 @@ fn completion_body(model: String, messages: Vec<PlanMessage>) -> Result<Value> {
             "This message is empty, too large, or unsupported by the ChatGPT plan connection.",
         ));
     }
-    let input: Vec<_> = messages
+    let mut input: Vec<_> = messages
         .into_iter()
         .filter(|m| !m.content.trim().is_empty())
         .map(|m| {
@@ -1005,6 +1028,36 @@ fn completion_body(model: String, messages: Vec<PlanMessage>) -> Result<Value> {
             json!({ "role": role, "content": m.content })
         })
         .collect();
+    if review_image.is_some() && figure_image.is_some() {
+        return Err(error("unsupported_input", "Expected only one image."));
+    }
+    // Keep the rendered-review limit unchanged. An original PDF crop may need
+    // more pixels for legibility and has its own one-PNG input boundary.
+    let image_limit = if figure_image.is_some() { 8_500_000 } else { 350_000 };
+    if let Some(image) = figure_image.or(review_image) {
+        let invalid = || error("unsupported_input", "Expected one bounded PNG image.");
+        if image.len() > image_limit
+            || input.len() != 2
+            || input[0]["role"] != "developer"
+            || input[1]["role"] != "user"
+        {
+            return Err(invalid());
+        }
+        let data = image
+            .strip_prefix("data:image/png;base64,")
+            .ok_or_else(invalid)?;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .map_err(|_| invalid())?;
+        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Err(invalid());
+        }
+        let text = input[1]["content"].take();
+        input[1]["content"] = json!([
+            {"type":"input_text","text":text},
+            {"type":"input_image","image_url":image,"detail":"auto"}
+        ]);
+    }
     Ok(json!({ "model": model, "input": input, "store": false, "stream": true }))
 }
 
@@ -1014,6 +1067,7 @@ struct Sse {
     data: Vec<u8>,
     text: String,
     completed: bool,
+    usage: Option<Value>,
 }
 
 impl Sse {
@@ -1068,8 +1122,36 @@ impl Sse {
                 self.text.push_str(delta);
                 emit(delta);
             }
-            Some("response.completed") => self.completed = true,
-            Some("response.failed" | "response.incomplete" | "error") => return Err(stream_error()),
+            Some("response.completed") => {
+                let response = &event["response"];
+                if response["status"]
+                    .as_str()
+                    .is_some_and(|s| s != "completed")
+                {
+                    return Err(stream_error());
+                }
+                let usage = &response["usage"];
+                if let Some(output) = usage["output_tokens"].as_u64() {
+                    self.usage = Some(json!({
+                        "promptTokens": usage["input_tokens"].as_u64(),
+                        "completionTokens": output,
+                        "totalTokens": usage["total_tokens"].as_u64()
+                    }));
+                }
+                self.completed = true;
+            }
+            Some("response.failed" | "response.incomplete" | "error") => {
+                let code = event.pointer("/response/error/code")
+                    .or_else(|| event.pointer("/error/code"))
+                    .or_else(|| event.get("code"))
+                    .and_then(Value::as_str);
+                if let Some(code) = code.filter(|code| is_plan_limit_code(code)) {
+                    let mut failure = error("plan_limit", PLAN_LIMIT_MESSAGE);
+                    failure.provider_code = Some(code.to_owned());
+                    return Err(failure);
+                }
+                return Err(stream_error());
+            }
             _ => {}
         }
         Ok(())
@@ -1079,7 +1161,10 @@ impl Sse {
         if !self.completed || self.text.trim().is_empty() {
             return Err(stream_error());
         }
-        Ok(PlanCompletion { text: self.text })
+        Ok(PlanCompletion {
+            text: self.text,
+            usage: self.usage,
+        })
     }
 }
 
@@ -1166,9 +1251,11 @@ pub async fn chatgpt_plan_complete(
     operation_id: String,
     events: Channel<String>,
     stream_deltas: bool,
+    review_image: Option<String>,
+    figure_image: Option<String>,
 ) -> Result<PlanCompletion> {
     ensure_available()?;
-    let body = completion_body(model, messages)?;
+    let body = completion_body(model, messages, review_image, figure_image)?;
     let (_guard, mut cancelled_rx) = start_operation(operation_id)?;
     let client = client(120)?;
     // Do not cancel a rotating refresh token exchange halfway through. If a
@@ -1240,12 +1327,14 @@ mod tests {
     }
 
     #[test]
-    fn desktop_preview_accepts_explicit_local_build_or_runtime_opt_in_only() {
-        assert!(!preview_available(true, None, None));
-        assert!(!preview_available(true, Some("0"), Some("true")));
+    fn desktop_preview_is_enabled_by_default_unless_explicitly_disabled() {
+        assert!(preview_available(true, None, None));
+        assert!(!preview_available(true, Some("0"), None));
+        assert!(!preview_available(true, None, Some("0")));
         assert!(preview_available(true, Some("1"), None));
         assert!(preview_available(true, None, Some("1")));
         assert!(!preview_available(false, Some("1"), Some("1")));
+        assert!(!preview_available(false, None, None));
     }
 
     #[test]
@@ -1369,6 +1458,8 @@ mod tests {
                     content: "What is an atom?".into(),
                 },
             ],
+            None,
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -1380,6 +1471,62 @@ mod tests {
                 ]
             })
         );
+    }
+
+    #[test]
+    fn accepts_only_bounded_inline_review_png() {
+        let body = |image: &str, figure: bool| {
+            completion_body(
+                "gpt-example".into(),
+                vec![
+                    PlanMessage {
+                        role: Role::System,
+                        content: "Evaluate".into(),
+                    },
+                    PlanMessage {
+                        role: Role::User,
+                        content: "Evidence".into(),
+                    },
+                ],
+                (!figure).then(|| image.to_owned()),
+                figure.then(|| image.to_owned()),
+            )
+        };
+        let png = "data:image/png;base64,iVBORw0KGgo=";
+        for figure in [true, false] {
+            let input = body(png, figure).unwrap();
+            assert_eq!(input["input"][1]["content"][0]["text"], "Evidence");
+            assert_eq!(input["input"][1]["content"][1]["image_url"], png);
+            assert!(body("https://example.com/pic.png", figure).is_err());
+            assert!(body("data:image/png;base64,AAAA", figure).is_err());
+        }
+        assert!(body(&"a".repeat(350_001), false).is_err());
+        assert!(body(&"a".repeat(8_500_001), true).is_err());
+    }
+
+    #[test]
+    fn plan_review_records_usage_and_rejects_incomplete_status() {
+        let mut sse = Sse::default();
+        sse.handle_event(br#"{"type":"response.completed","response":{"usage":{"input_tokens":6,"output_tokens":7,"total_tokens":13}}}"#, &mut |_| {}).unwrap();
+        assert_eq!(sse.usage.unwrap()["completionTokens"], 7);
+        assert!(Sse::default()
+            .handle_event(
+                br#"{"type":"response.completed","response":{"status":"incomplete"}}"#,
+                &mut |_| {}
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn plan_limit_sse_events_keep_only_safe_quota_metadata() {
+        let failed = json!({"type":"response.failed","response":{"error":{
+            "code":"usage_limit_reached","message":"Do not expose raw request data"
+        }}});
+        let result = Sse::default().handle_event(&serde_json::to_vec(&failed).unwrap(), &mut |_| {});
+        let err = result.unwrap_err();
+        assert_eq!(err.code, "plan_limit");
+        assert_eq!(err.provider_code.as_deref(), Some("usage_limit_reached"));
+        assert!(!err.message.contains("raw request data"));
     }
 
     #[test]

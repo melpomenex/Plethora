@@ -1,4 +1,4 @@
-import { isSubscriptionProvider } from "../../utils/llmProviderUtils";
+import { getActiveConversationCloudConfig } from "../../lib/ai/providers/cloudProvider";
 import { libraryGenerationFailureMessage, libraryGenerationFailureContext } from "../../lib/ai/libraryGenerationFailure";
 import { PinnedCloudProvider } from "../../lib/ai/providers/cloudProvider";
 import { allowsChatCardCreation } from "../../lib/ai/assistant/toolCallParser";
@@ -208,7 +208,7 @@ export function DocumentQATab() {
   const workspaceIsActive = isActiveTab && (!paneId || !navigationPaneId || paneId === navigationPaneId);
   const activeCollectionId = useCollectionStore((state) => state.activeCollectionId);
   const collectionName = useCollectionStore((state) => state.collections.find((collection) => collection.id === state.activeCollectionId)?.name);
-  const aiAvailability = useAiAvailability("prompt");
+  const aiAvailability = useAiAvailability("prompt", "interactive");
 
   const targetDocId = useMemo(() => {
     return mentions.length > 0 ? mentions[0].id : selectedDocumentId;
@@ -298,7 +298,6 @@ export function DocumentQATab() {
   const studyDecks = useStudyDeckStore((state) => state.decks);
   const defaultSubscriptionModel = useLLMProvidersStore(state => state.defaultSubscription);
   const strictLocalOnly = useSettingsStore(state => state.settings.ai.strictLocalOnly);
-  const getEnabledProviders = useLLMProvidersStore((state) => state.getEnabledProviders);
   const toast = useToast();
   const contextWindowTokens = useSettingsStore((state) => state.settings.ai.maxTokens);
   const notebookFeatureEnabled = useSettingsStore((state) => state.settings.features.notebooklmEnabled);
@@ -1565,7 +1564,7 @@ export function DocumentQATab() {
         }
         const result = await runConfiguredAssistantTurn({ scope: assistantScope, userQuestion,
           subscriptionDiagramQuestion: assistantScope === "chat" && !contextPassage && !mentionedDocumentIds.length && !mentions.length ? userQuestion : undefined,
-          documentIds: mentionedDocumentIds, sourceId: mentionedDocumentIds[0], sourceTitle: sourceLabel,
+          documentIds: mentionedDocumentIds, sourceId: mentionedDocumentIds[0], sourceTitle: mentionedDocumentIds.length ? sourceLabel : undefined,
           selectionExcerpt: contextPassage, history: messages.filter((message) => message.role !== "system").map((message) => ({ ...message, scope: message.submittedScope?.conversationScope })),
           signal: controller.signal,
           onProgress: (stage) => { if (isCurrentAttempt()) setPendingReply((current) => current ? { ...current, stage } : current); },
@@ -1582,12 +1581,12 @@ export function DocumentQATab() {
         restoreRetryRef.current = null;
         return;
       }
-      const enabledProviders = getEnabledProviders();
-      if (!enabledProviders || enabledProviders.length === 0) {
+      const provider = getActiveConversationCloudConfig();
+      if (!provider) {
         const errorMsg = {
           id: `error-${Date.now()}`,
           role: "system" as const,
-          content: "No LLM provider configured. Please add an API key in Settings to use Document Q&A.",
+          content: t("qaWorkspace.providerMissing"),
           timestamp: Date.now(),
         };
         addMessage(errorMsg);
@@ -1597,9 +1596,6 @@ export function DocumentQATab() {
         return;
       }
 
-      const { defaultSubscription } = useLLMProvidersStore.getState();
-      const provider = enabledProviders.find(p => p.provider === defaultSubscription) ?? enabledProviders.find(p => !isSubscriptionProvider(p.provider));
-      if (!provider) throw new Error("Select a default chat provider in Settings → AI.");
       const eligible = eligibleQaSources(documents, mentionedDocumentIds, activeCollectionId, provider.provider !== "ollama");
       if (mentionedDocumentIds.some((id) => !eligible.some((doc) => doc.id === id))) throw new Error("qaWorkspace.sourceUnavailable");
 
@@ -1737,20 +1733,23 @@ export function DocumentQATab() {
       const sourceDocument = eligible.find((document) => document.id === mentionedDocumentIds[0]);
       qaTurnSourceRef.current = sourceDocument ? freezeAssistantSource(sourceDocument) : undefined;
       // Call LLM with conversation history
+      // An empty selection makes eligibleQaSources list the collection, even for plain Chat.
+      const plainChat = assistantScope === "chat" && !mentionedDocumentIds.length &&
+        !conversationHistory.length && !contextPassage && !requestContent.contextContent;
       const response = await runAssistantTurn({
         signal: controller.signal,
         onProgress: (stage) => { if (isCurrentAttempt()) setPendingReply((current) => current ? { ...current, stage } : current); },
         onPreview: (text) => { if (isCurrentAttempt()) setPendingReply((current) => current ? { ...current, text } : current); },
         sourceEnvelope: qaTurnSourceRef.current,
         scope: assistantScope, userQuestion: String(userPrompt.content),
-        sourceContent: requestContent.contextContent, sourceId: mentionedDocumentIds[0], sourceTitle: sourceLabel,
+        sourceContent: requestContent.contextContent, sourceId: mentionedDocumentIds[0], sourceTitle: mentionedDocumentIds.length ? sourceLabel : undefined,
         explicitSourceContent: Boolean(focusedSectionContext?.ok || contextPassage), sourceType: isVideoDocumentFileType(targetDocument?.fileType) ? "video" : "document", selectionExcerpt: contextPassage,
         history: conversationHistory.map((message) => ({ role: message.role, content: String(message.content) })),
         provider: provider.provider, model: provider.model, apiKey: provider.apiKey, baseUrl: provider.baseUrl,
         temperature: provider.temperature, maxOutputTokens: provider.maxTokens, configuredContextTokens: provider.contextWindowTokens,
         memoryEnabled: useSettingsStore.getState().settings.ai.memoryEnabled,
         strictLocalOnly: useSettingsStore.getState().settings.ai.strictLocalOnly,
-        documentsForPrivacyCheck: eligible, tools: mcpTools, isTwentyRules, twentyRulesPrompt: buildTwentyRulesSystemPrompt(),
+        documentsForPrivacyCheck: plainChat ? [] : eligible, tools: mcpTools, isTwentyRules, twentyRulesPrompt: buildTwentyRulesSystemPrompt(),
         systemInstruction: provider.systemPrompt,
         libraryExecutor: assistantScope === "library" ? async ({ rewrittenQuery, history, contextPassage, contextBudgetTokens, k, signal, onProgress, onAnswerPreview }) => {
           const [{ askLibrary }, { resolveEmbeddingConfigForRag }] = await Promise.all([import("../../lib/ai/tasks/definitions/libraryTask"), import("../assistant/ragConfig")]);

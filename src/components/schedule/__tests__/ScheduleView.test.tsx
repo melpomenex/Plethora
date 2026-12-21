@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, within } from "@testing-library/react";
 import { ScheduleView } from "../ScheduleView";
+import { submitReadingStopCommand } from "../../../lib/readingContinuation/commands";
 import type { RustQueueItem } from "../../../api/queue";
 
 const tauri = vi.hoisted(() => {
@@ -69,6 +70,23 @@ describe("ScheduleView data loading", () => {
     render(<ScheduleView />);
     expect(await screen.findByText("Doc")).toBeInTheDocument();
   });
+});
+
+it("shows a reading continuation on its calendar date and refreshes without restarting", async () => {
+  const item = makeRustItem({
+    id: "reading", document_title: "A paused book", item_type: "document",
+    due_date: localDateKey(1), algorithm_type: "reading-continuation",
+  });
+  mockScheduleData([]);
+  render(<ScheduleView />);
+  expect(await screen.findByText("No items scheduled")).toBeInTheDocument();
+
+  mockScheduleData([item]);
+  await act(async () => {
+    await submitReadingStopCommand({} as Parameters<typeof submitReadingStopCommand>[0]);
+  });
+  expect(await screen.findByText("A paused book")).toBeInTheDocument();
+  expect(tauri.invoke).toHaveBeenCalledWith("get_queue", expect.objectContaining({ forSchedule: true }));
 });
 
 describe("ScheduleView — workspace hierarchy and preferences (7.1)", () => {

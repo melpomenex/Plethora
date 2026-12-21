@@ -72,7 +72,10 @@ impl WearableImportAdapter for GoogleFitbitExportAdapter {
                     format_label: "Google Takeout Fitbit Archive (.zip)".to_string(),
                     confidence: DetectionConfidence::Confident,
                     score: 98,
-                    reasons: vec!["Archive contains Takeout Fitbit sleep-*.json / sleep_score.csv".to_string()],
+                    reasons: vec![
+                        "Archive contains Takeout Fitbit sleep-*.json / sleep_score.csv"
+                            .to_string(),
+                    ],
                 });
             }
             return None;
@@ -90,7 +93,10 @@ impl WearableImportAdapter for GoogleFitbitExportAdapter {
                 format_label: "Fitbit sleep-*.json".to_string(),
                 confidence: DetectionConfidence::Confident,
                 score: 96,
-                reasons: vec!["JSON contains Fitbit sleep keys (dateOfSleep / logId / isMainSleep)".to_string()],
+                reasons: vec![
+                    "JSON contains Fitbit sleep keys (dateOfSleep / logId / isMainSleep)"
+                        .to_string(),
+                ],
             });
         }
         None
@@ -135,7 +141,12 @@ impl WearableImportAdapter for GoogleFitbitExportAdapter {
             let score_idx = archive
                 .entries()
                 .iter()
-                .find(|e| !e.is_dir && e.normalized_path.to_ascii_lowercase().ends_with("sleep_score.csv"))
+                .find(|e| {
+                    !e.is_dir
+                        && e.normalized_path
+                            .to_ascii_lowercase()
+                            .ends_with("sleep_score.csv")
+                })
                 .map(|e| e.index);
 
             let hrv_indices: Vec<usize> = archive
@@ -294,7 +305,10 @@ fn parse_fitbit_sleep_json(
             .and_then(|v| v.as_f64())
             .filter(|m| *m > 0.0)
             .unwrap_or(span_mins);
-        let time_in_bed = item.get("timeInBed").and_then(|v| v.as_f64()).or(Some(span_mins));
+        let time_in_bed = item
+            .get("timeInBed")
+            .and_then(|v| v.as_f64())
+            .or(Some(span_mins));
         let eff = item.get("efficiency").and_then(|v| v.as_f64());
         let is_main = item
             .get("isMainSleep")
@@ -371,7 +385,8 @@ fn parse_fitbit_sleep_json(
 
         let mut flags = Vec::new();
         if stages.is_empty()
-            && (light_mins.unwrap_or(0.0) + deep_mins.unwrap_or(0.0) + rem_mins.unwrap_or(0.0)) > 0.0
+            && (light_mins.unwrap_or(0.0) + deep_mins.unwrap_or(0.0) + rem_mins.unwrap_or(0.0))
+                > 0.0
         {
             flags.push(SleepQualityFlag::AggregateStageDurationsOnly);
         }
@@ -446,7 +461,10 @@ fn parse_fitbit_score_csv<R: Read>(
         let Ok((ms, off)) = parse_timestamp_with_offset(ts_str) else {
             continue;
         };
-        if let Some(score) = row.get(score_idx).and_then(|s| s.trim().parse::<f64>().ok()) {
+        if let Some(score) = row
+            .get(score_idx)
+            .and_then(|s| s.trim().parse::<f64>().ok())
+        {
             let day = crate::health::time::local_date_string(ms, off);
             let ext = format!("fitbit_sleep_score_{day}");
             batch.recovery_observations.push(RecoveryObservation {

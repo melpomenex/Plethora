@@ -1,3 +1,5 @@
+import "./mockAssistantConsent";
+
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AssistantPanel, type AssistantContext } from '../AssistantPanel';

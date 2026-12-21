@@ -1,3 +1,4 @@
+import { ReadingLibraryUpgrade } from "../review/ReadingLibraryUpgrade";
 import { useDestinationAction, useDestinationActionStore } from "../../commandPalette/destinationActions";
 import { useSavedQueueActions, savedQueueIsApplied } from "../queue/useSavedQueueActions";
 import { SavedQueueDropdown } from "../queue/SavedQueueDropdown";
@@ -713,7 +714,7 @@ export function MobileQueueView({
   }, [bulkDelete, toast, t, exitSelection, loadQueue]);
 
   return (
-    <div className="flex flex-col w-full min-w-0 h-full bg-background" data-responsive-surface="queue">
+    <div className="mobile-queue-surface flex flex-col w-full min-w-0 h-full bg-background" data-responsive-surface="queue">
       <div className="flex flex-wrap items-center gap-2 px-4 py-2">
         <SavedQueueDropdown onOpenNewQueue={() => setNewQueueOpen(true)} onOpenManageQueues={() => setManageOpen(true)} onQueueSelect={applyQueue} />
       </div>
@@ -797,14 +798,16 @@ export function MobileQueueView({
         />
       ) : (
       <>
+      {activeTab === "reading" && <ReadingLibraryUpgrade />}
+
       {/* Quick Filters (Reading only) */}
       {activeTab === "reading" && (
         <div className="px-4 py-2 border-b border-border bg-card/50">
-          <div className="flex gap-2 overflow-x-auto scrollbar-none" data-horizontal-scroll>
+          <div className="mobile-queue-filters flex flex-wrap gap-2">
             <button
               onClick={() => setQuickFilter("today")}
               className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm whitespace-nowrap transition-colors",
+                "flex items-center gap-1.5 min-w-0 max-w-full px-3 py-1.5 rounded-full text-sm text-left [overflow-wrap:anywhere] transition-colors",
                 quickFilter === "today"
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted text-foreground"
@@ -817,7 +820,7 @@ export function MobileQueueView({
             <button
               onClick={() => setQuickFilter("new")}
               className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm whitespace-nowrap transition-colors",
+                "flex items-center gap-1.5 min-w-0 max-w-full px-3 py-1.5 rounded-full text-sm text-left [overflow-wrap:anywhere] transition-colors",
                 quickFilter === "new"
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted text-foreground"
@@ -829,7 +832,7 @@ export function MobileQueueView({
             <button
               onClick={() => setQuickFilter("all")}
               className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm whitespace-nowrap transition-colors",
+                "flex items-center gap-1.5 min-w-0 max-w-full px-3 py-1.5 rounded-full text-sm text-left [overflow-wrap:anywhere] transition-colors",
                 quickFilter === "all"
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted text-foreground"
@@ -872,10 +875,10 @@ export function MobileQueueView({
           <button
             onClick={handleStartSession}
             disabled={filteredItems.length === 0}
-            className="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-primary text-primary-foreground rounded-xl font-medium disabled:opacity-50 disabled:cursor-not-allowed active:scale-95 transition-all"
+            className="flex-1 min-w-0 flex items-center justify-center gap-2 px-4 py-3 [overflow-wrap:anywhere] bg-primary text-primary-foreground rounded-xl font-medium disabled:opacity-50 disabled:cursor-not-allowed active:scale-95 transition-all"
           >
             <Play className="w-5 h-5" />
-            {activeTab === "reading" ? t("mobileQueue.startReading") : t("mobileQueue.startReview")}
+            <span className="min-w-0">{activeTab === "reading" ? t("mobileQueue.startReading") : t("mobileQueue.startReview")}</span>
           </button>
           {activeTab === "reading" && onOpenScrollMode && (
             <button
@@ -908,7 +911,7 @@ export function MobileQueueView({
             items={filteredItems}
             scrollRef={listScrollRef}
             containerProps={{ "data-scroll-container": "true" }}
-            className="h-full min-h-0 overflow-y-auto overscroll-contain"
+            className="mobile-queue-list h-full min-h-0 overflow-y-auto overscroll-contain"
             estimateSize={88}
             overscan={6}
             onScroll={handleListScroll}
@@ -929,7 +932,7 @@ export function MobileQueueView({
             )}
           />
         ) : (
-        <div ref={listScrollRef} onScroll={handleListScroll} className="h-full min-h-0 overflow-y-auto overscroll-contain" data-scroll-container="true">
+        <div ref={listScrollRef} onScroll={handleListScroll} className="mobile-queue-list h-full min-h-0 overflow-y-auto overscroll-contain" data-scroll-container="true">
           {error && hasCompletedFirstLoad && (
             <div className="flex items-center justify-center gap-3 px-4 py-3 text-sm text-muted-foreground" role="status">
               <span>{t("common.error")}</span>

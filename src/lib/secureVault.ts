@@ -11,7 +11,8 @@ export async function vaultSetSecret(account: string, value: string): Promise<bo
       value,
     });
     return true;
-  } catch {
+  } catch (err) {
+    console.warn(`[secureVault] Failed to set secret "${account}":`, err);
     return false;
   }
 }
@@ -24,7 +25,8 @@ export async function vaultGetSecret(account: string): Promise<string | null> {
       account,
     });
     return val ?? null;
-  } catch {
+  } catch (err) {
+    console.warn(`[secureVault] Failed to read secret "${account}":`, err);
     return null;
   }
 }
@@ -37,7 +39,8 @@ export async function vaultClearSecret(account: string): Promise<boolean> {
       account,
     });
     return true;
-  } catch {
+  } catch (err) {
+    console.warn(`[secureVault] Failed to clear secret "${account}":`, err);
     return false;
   }
 }

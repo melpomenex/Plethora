@@ -740,21 +740,20 @@ export function YouTubeViewer({
           return;
         }
 
-        // Fallback: localStorage (useful in browser dev if IndexedDB/backend state is missing).
+        // Fallback: compare localStorage vs document fields by timestamp so stale
+        // local entries never shadow newer synced positions.
+        let localCandidate: { seconds: number; updatedAt: number } | null = null;
         if (localResumeKey) {
           const raw = localStorage.getItem(localResumeKey);
           if (raw) {
             try {
               const parsed = JSON.parse(raw) as { seconds?: number; updatedAt?: number };
               const seconds = typeof parsed.seconds === "number" ? parsed.seconds : 0;
-              if (seconds >= 3) {
-                setStartTime(seconds);
-                desiredStartTimeRef.current = seconds;
-                initialSeekAppliedRef.current = false;
-                if (playerReadyRef.current && playerRef.current) {
-                  playerRef.current.seekTo(seconds, true);
-                }
-                return;
+              if (seconds >= 1) {
+                localCandidate = {
+                  seconds,
+                  updatedAt: typeof parsed.updatedAt === "number" ? parsed.updatedAt : 0,
+                };
               }
             } catch (e) {
               console.warn("[YouTubeViewer] Failed to parse local resume position:", e);
@@ -762,15 +761,21 @@ export function YouTubeViewer({
           }
         }
 
-        // Fallback: legacy fields on Document.
         const doc = await getDocumentAuto(documentId);
-        const savedTime = doc?.current_page ?? doc?.currentPage;
-        if (savedTime !== null && savedTime !== undefined && savedTime >= 3) {
-          setStartTime(savedTime);
-          desiredStartTimeRef.current = savedTime;
+        const docTime = doc?.current_page ?? doc?.currentPage;
+        const docUpdatedAt = doc?.dateModified ? new Date(doc.dateModified).getTime() : 0;
+        const chosenTime =
+          docTime !== null && docTime !== undefined && docTime >= 1 &&
+          (!localCandidate || docUpdatedAt >= localCandidate.updatedAt)
+            ? docTime
+            : localCandidate?.seconds;
+
+        if (chosenTime !== undefined && chosenTime >= 1) {
+          setStartTime(chosenTime);
+          desiredStartTimeRef.current = chosenTime;
           initialSeekAppliedRef.current = false;
           if (playerReadyRef.current && playerRef.current) {
-            playerRef.current.seekTo(savedTime, true);
+            playerRef.current.seekTo(chosenTime, true);
           }
         }
       } catch (error) {

@@ -62,6 +62,7 @@ export interface SourceProvenanceRef {
 }
 
 export interface StructuredTurnDiagnostics {
+  visual?: import("../../visuals/science/audit").VisualAudit;
   configuredContextTokens: number;
   effectiveContextTokens: number;
   promptBudgetTokens: number;

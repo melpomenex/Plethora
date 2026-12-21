@@ -52,7 +52,10 @@ impl LearningGoalKind {
     pub fn default_dimensions(&self) -> Vec<CompetencyDimension> {
         match self {
             Self::Exploration | Self::Continuous => {
-                vec![CompetencyDimension::Exposure, CompetencyDimension::Comprehension]
+                vec![
+                    CompetencyDimension::Exposure,
+                    CompetencyDimension::Comprehension,
+                ]
             }
             Self::Retention => vec![CompetencyDimension::Retention],
             Self::Mastery | Self::Deadline | Self::Language => vec![
@@ -364,7 +367,9 @@ pub struct CreateLearningGoalInput {
     pub initial_sources: Option<Vec<CreateLearningGoalSourceInput>>,
 }
 
-fn deserialize_double_option<'de, T, D>(deserializer: D) -> std::result::Result<Option<Option<T>>, D::Error>
+fn deserialize_double_option<'de, T, D>(
+    deserializer: D,
+) -> std::result::Result<Option<Option<T>>, D::Error>
 where
     T: Deserialize<'de>,
     D: serde::Deserializer<'de>,

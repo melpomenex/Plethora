@@ -59,7 +59,6 @@ describe("registry platform restrictions", () => {
 
     // No active selection in the test environment → Translate Selection hidden.
     expect(commands.find((cmd) => cmd.id === "translate-selection")).toBeUndefined();
-    // Plethora Cloud is not publicly available in tests → Account section hidden.
     expect(commands.find((cmd) => cmd.id === "settings-section-account")).toBeUndefined();
   });
 });

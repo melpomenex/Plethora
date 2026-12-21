@@ -1,3 +1,4 @@
+import { AssistantResponseContent } from "../../common/AssistantResponseContent";
 /**
  * Durable Study Plan Lesson view.
  *
@@ -423,7 +424,7 @@ export const LessonView: React.FC<LessonViewProps> = ({
             {explanation && (
               <div>
                 <h3 className="font-semibold">{translateRecentFeature('studyPlans.lesson.explanation')}</h3>
-                <p className="whitespace-pre-wrap break-words">{explanation}</p>
+                <AssistantResponseContent content={explanation} markdown={false} className="break-words" />
               </div>
             )}
           </div>

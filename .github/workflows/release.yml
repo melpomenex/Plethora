@@ -880,7 +880,7 @@ jobs:
           pkgdesc="Plethora - Spaced repetition and incremental reading for effective learning"
           arch=('x86_64')
           url="https://github.com/melpomenex/Plethora"
-          license=('MIT')
+          license=('Apache-2.0')
           depends=('webkit2gtk-4.1' 'gtk3' 'libappindicator-gtk3' 'librsvg' 'gcc-libs' 'glibc' 'zstd')
           optdepends=('notebooklm-py: NotebookLM integration for AI-powered flashcard generation'
                       'python-notebooklm: Alternative NotebookLM package')

@@ -167,35 +167,19 @@ describe("recordingSessions API", () => {
       });
     });
 
-    it("browserInvoke commandHandlers reject session commands with SourceUnavailable", async () => {
-      await expect(browserInvoke("create_recording_session", {})).rejects.toMatchObject({
-        code: "SourceUnavailable",
-        stage: "ingestion",
-      });
-      await expect(browserInvoke("get_session_segments", {})).rejects.toMatchObject({
-        code: "SourceUnavailable",
-        stage: "transcription",
-      });
-      await expect(browserInvoke("append_recording_part", {})).rejects.toMatchObject({
-        code: "SourceUnavailable",
-        stage: "capture",
-      });
-      await expect(browserInvoke("finalize_recording_session", {})).rejects.toMatchObject({
-        code: "SourceUnavailable",
-        stage: "ingestion",
-      });
-      await expect(browserInvoke("recover_recording_session", {})).rejects.toMatchObject({
-        code: "SourceUnavailable",
-        stage: "ingestion",
-      });
-      await expect(browserInvoke("stage_session_media", {})).rejects.toMatchObject({
-        code: "SourceUnavailable",
-        stage: "ingestion",
-      });
-      await expect(browserInvoke("export_partial_recording", {})).rejects.toMatchObject({
-        code: "SourceUnavailable",
-        stage: "ingestion",
-      });
+    it.each(["create_recording_session", "finalize_recording_session"])(
+      "reports the PWA admission failure for %s", async (command) => {
+        await expect(browserInvoke(command, {})).rejects.toMatchObject({ command, code: "unsupported" });
+      },
+    );
+    it.each([
+      ["get_session_segments", "transcription"],
+      ["append_recording_part", "capture"],
+      ["recover_recording_session", "ingestion"],
+      ["stage_session_media", "ingestion"],
+      ["export_partial_recording", "ingestion"],
+    ])("reports missing native source for %s", async (command, stage) => {
+      await expect(browserInvoke(command, {})).rejects.toMatchObject({ code: "SourceUnavailable", stage });
     });
   });
 

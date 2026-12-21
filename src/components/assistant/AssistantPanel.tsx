@@ -2,7 +2,7 @@ import { AntigravityChatDialog } from "./AntigravityChatDialog";
 import { supportsAntigravityChat, useAntigravityChatEnabled } from "../../lib/ai/antigravityChat";
 import { SUBSCRIPTION_NAMES } from "../../lib/ai/subscriptionProviders";
 import { libraryGenerationFailureMessage, libraryGenerationFailureContext } from "../../lib/ai/libraryGenerationFailure";
-import { PinnedCloudProvider } from "../../lib/ai/providers/cloudProvider";
+import { getActiveConversationCloudConfig, PinnedCloudProvider } from "../../lib/ai/providers/cloudProvider";
 import { allowsChatCardCreation } from "../../lib/ai/assistant/toolCallParser";
 import { scopedBodyTokenBudget } from "../../utils/scopedContextBudget";
 import {
@@ -31,6 +31,7 @@ import { MobileComposerMenu } from "./mobile/MobileComposerMenu";
 import { MobileChatHistory } from "./mobile/MobileChatHistory";
 import {
   deleteMobileChatFromHistory,
+  loadSyncedMobileChatHistory,
   readMobileChatHistory,
   saveMobileChatToHistory,
   type MobileChatHistoryEntry,
@@ -90,7 +91,6 @@ import { callAppMCPTool, getAppMCPTools, type MCPTool } from "../../api/mcp";
 import { AssistantResponseContent } from "../common/AssistantResponseContent";
 import { getAssistantAnswer, parseAssistantThinking } from "../../utils/assistantThinking";
 import { useDocumentStore, useSettingsStore, useLLMProvidersStore, useReviewStore, useTabsStore } from "../../stores";
-import { useAccountStore } from "../../stores/accountStore";
 import { useStudyDeckStore } from "../../stores/studyDeckStore";
 import { ReviewTab, SettingsTab } from "../tabs/TabRegistry";
 import { ShareMessageDialog } from "./ShareMessageDialog";
@@ -694,7 +694,7 @@ export function AssistantPanel({
   mobilePresentation,
 }: AssistantPanelProps) {
   const { t, locale } = useI18n();
-  const ownerProfileId = useAccountStore((state) => state.user?.id ?? "local");
+  const ownerProfileId = "local";
   const labelActionTarget = useTargetLabel();
   const paneId = usePaneId();
   const tabId = useTabId();
@@ -806,8 +806,17 @@ export function AssistantPanel({
 
   // Use external provider if provided
   const defaultSubscription = useLLMProvidersStore(s => s.defaultSubscription);
-  const [providerOverride, setProviderOverride] = useState<{ provider: AssistantProviderId; defaultAtSelection: typeof defaultSubscription }>();
-  const effectiveProvider = (providerOverride && providerOverride.defaultAtSelection === defaultSubscription ? providerOverride.provider : defaultSubscription) ?? externalSelectedProvider ?? selectedProvider;
+  const defaultProviderId = useLLMProvidersStore(s => s.defaultProviderId);
+  const defaultRow = useLLMProvidersStore(s => s.providers.find(p => p.id === s.defaultProviderId));
+  const inferredPlan = useLLMProvidersStore(s => {
+    const config = getActiveConversationCloudConfig(s);
+    return config && isSubscriptionProvider(config.provider) ? config : undefined;
+  });
+  const defaultSelection = defaultProviderId ?? defaultSubscription ?? inferredPlan?.id;
+  const [providerOverride, setProviderOverride] = useState<{ provider: AssistantProviderId; defaultAtSelection: typeof defaultSelection }>();
+  const overrideActive = providerOverride?.defaultAtSelection === defaultSelection && !!providerOverride;
+  const effectiveProvider = (overrideActive ? providerOverride.provider : defaultRow?.provider ?? defaultSubscription ?? inferredPlan?.provider) ?? externalSelectedProvider ?? selectedProvider;
+  const effectiveProviderId = overrideActive ? undefined : defaultProviderId ?? inferredPlan?.id;
   const [isInputHovered, setIsInputHovered] = useState(false);
   const contextWindowTokens = useSettingsStore((state) => state.settings.ai.maxTokens);
 
@@ -1848,7 +1857,8 @@ export function AssistantPanel({
     revision: useDocumentStore.getState().documents.find(d => d.id === context?.documentId)?.contentHash,
   }), [context, pinnedSelection, selectedSectionNodes, messages, manualActionTarget]);
   const actionOwner = actionSourceIdentity(context);
-  const actionProvider = configuredProvidersList.find(provider => provider.provider === effectiveProvider);
+  const actionProvider = effectiveProviderId ? configuredProvidersList.find(p => p.id === effectiveProviderId)
+    : configuredProvidersList.find(provider => provider.provider === effectiveProvider && provider.enabled);
   const actionProviderReady = isAppleFmAssistantProvider(effectiveProvider)
     ? assistantUseAppleFoundation && appleFmAvailable
     : Boolean(actionProvider?.enabled && (!providerRequiresApiKey(actionProvider.provider, actionProvider.baseUrl) || actionProvider.apiKey?.trim()));
@@ -1887,7 +1897,7 @@ export function AssistantPanel({
     if (attemptId) return isCurrentPodcastEpisodeAttempt(
       sessionKey,
       attemptId,
-      useAccountStore.getState().user?.id ?? "local",
+      "local",
     );
     return !getPodcastEpisodeAttempt(sessionKey);
   };
@@ -1935,7 +1945,7 @@ export function AssistantPanel({
       ? beginPodcastEpisodeAttempt({
           conversationId: sessionKey,
           userMessageId: messageId,
-          ownerProfileId: useAccountStore.getState().user?.id ?? "local",
+          ownerProfileId: "local",
           originViewId: podcastViewIdRef.current,
         })
       : null;
@@ -2870,7 +2880,8 @@ When you ask me to create flashcards or extracts, I'll use tool calls like:
       const contextWindow = contextWindowTokens && contextWindowTokens > 0 ? contextWindowTokens : 2000;
       const isOllama = effectiveProvider === "ollama";
       const providerSnapshot = (contextData.providerSnapshot as ReturnType<typeof useLLMProvidersStore.getState>["providers"] | undefined) ?? useLLMProvidersStore.getState().providers;
-      const providerConfig = providerSnapshot.find(p => p.provider === effectiveProvider && p.enabled) ?? providerSnapshot.find(p => p.provider === effectiveProvider);
+      const providerConfig = effectiveProviderId ? providerSnapshot.find(p => p.id === effectiveProviderId)
+        : providerSnapshot.find(p => p.provider === effectiveProvider && p.enabled) ?? providerSnapshot.find(p => p.provider === effectiveProvider);
       const policy = resolveRequestPolicy({
         provider: effectiveProvider,
         providerMaxOutput: providerConfig?.maxTokens,
@@ -3120,6 +3131,7 @@ When you ask me to create flashcards or extracts, I'll use tool calls like:
           explicitSourceContent: Boolean(resolvedContext.pageScoped || sourceContentOverride || pinnedApplies || promptSectionNodes.length || toolExecutionContextRef.current.sourceEnvelope?.kind === "extract"),
           playbackTimeSeconds: llmContext?.position?.currentTime,
           history: (contextData.conversationHistory as Message[]).map((m) => ({ ...m, images: m.images?.map((image) => image.dataUrl) })), tools: turnTools,
+          hasAttachments: !!currentUserImages?.length,
           provider: "apple-foundation", isTwentyRules, twentyRulesPrompt: buildTwentyRulesSystemPrompt(),
           documentsForPrivacyCheck: privacyDocuments ?? (llmContext?.documentId ? [await getDocument(llmContext.documentId)] : []),
           strictLocalOnly: useSettingsStore.getState().settings.ai.strictLocalOnly,
@@ -3148,7 +3160,8 @@ When you ask me to create flashcards or extracts, I'll use tool calls like:
       const allProviders = providerSnapshot;
       const enabledProviders = providerSnapshot.filter(p => p.enabled);
 
-      const selectedTypeProvider = allProviders.find((p) => p.provider === effectiveProvider);
+      const selectedTypeProvider = effectiveProviderId ? allProviders.find(p => p.id === effectiveProviderId)
+        : allProviders.find(p => p.provider === effectiveProvider && p.enabled) ?? allProviders.find(p => p.provider === effectiveProvider);
 
       if (!selectedTypeProvider) {
         const availableTypes = enabledProviders.map((p) => p.provider).join(", ");
@@ -3208,6 +3221,7 @@ When you ask me to create flashcards or extracts, I'll use tool calls like:
         memoryEnabled: useSettingsStore.getState().settings.ai.memoryEnabled,
         tools: turnTools, isTwentyRules, twentyRulesPrompt: buildTwentyRulesSystemPrompt(),
         systemInstruction: [provider.systemPrompt, toolInstruction].filter(Boolean).join("\n\n"),
+        hasAttachments: !!currentUserImages?.length,
         userImages: imagesStripped ? undefined : currentUserImages?.map((image) => image.dataUrl),
         libraryExecutor: async ({ query, rewrittenQuery, history, contextPassage, replyQuote, contextBudgetTokens, k, signal, onProgress, onAnswerPreview }) => {
           const [{ askLibrary }, { resolveEmbeddingConfigForRag }, guards] = await Promise.all([
@@ -4074,6 +4088,9 @@ Do NOT output flashcards as plain JSON arrays, markdown, or anything other than 
     );
     if (savedId) {
       setMobileHistoryEntries(readMobileChatHistory());
+    void loadSyncedMobileChatHistory().then((merged) => {
+      setMobileHistoryEntries(merged);
+    });
     }
   }, [isMobileSession, activeMobileChatId, messages, scope, input, agentDraft, t]);
 
@@ -4154,6 +4171,9 @@ Do NOT output flashcards as plain JSON arrays, markdown, or anything other than 
       );
     }
     setMobileHistoryEntries(readMobileChatHistory());
+    void loadSyncedMobileChatHistory().then((merged) => {
+      setMobileHistoryEntries(merged);
+    });
     setIsSourceMenuOpen(false);
     setActionsMenuOpen(false);
     setIsComposerMenuOpen(false);
@@ -4426,7 +4446,7 @@ Do NOT output flashcards as plain JSON arrays, markdown, or anything other than 
   const currentProvider = providers.find((p) => p.id === effectiveProvider);
 
   const handleProviderChange = (providerId: AssistantProviderId) => {
-    setProviderOverride({ provider: providerId, defaultAtSelection: defaultSubscription });
+    setProviderOverride({ provider: providerId, defaultAtSelection: defaultSelection });
     setSelectedProvider(providerId);
     onProviderChange?.(providerId);
   };
@@ -4535,7 +4555,7 @@ Do NOT output flashcards as plain JSON arrays, markdown, or anything other than 
                 aria-haspopup={mobilePresentation ? undefined : "menu"}
                 aria-expanded={isModelDropdownOpen}
                 aria-label={mobilePresentation ? `${t("assistant.composer.model")}: ${(() => {
-                  const activeConfig = configuredProvidersList.find(p => p.provider === effectiveProvider && p.enabled);
+                  const activeConfig = actionProvider;
                   return getFriendlyModelName(effectiveProvider, activeConfig?.model);
                 })()}` : undefined}
                 className={`
@@ -4573,7 +4593,7 @@ Do NOT output flashcards as plain JSON arrays, markdown, or anything other than 
                 {/* Active Model Name (desktop; the mobile pill stays icon-sized) */}
                 {!mobilePresentation && <span className="truncate text-foreground/90 font-medium tracking-tight max-w-[110px]">
                   {(() => {
-                    const activeConfig = configuredProvidersList.find(p => p.provider === effectiveProvider && p.enabled);
+                    const activeConfig = actionProvider;
                     return getFriendlyModelName(effectiveProvider, activeConfig?.model);
                   })()}
                 </span>}

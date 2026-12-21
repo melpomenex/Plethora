@@ -75,12 +75,11 @@ impl LearningEventRepository {
         });
 
         if let Some(doc_id) = effective_doc_id {
-            if let Some(doc_row) = sqlx::query(
-                "SELECT is_local_only, is_ai_excluded FROM documents WHERE id = ?1",
-            )
-            .bind(doc_id)
-            .fetch_optional(&mut **tx)
-            .await?
+            if let Some(doc_row) =
+                sqlx::query("SELECT is_local_only, is_ai_excluded FROM documents WHERE id = ?1")
+                    .bind(doc_id)
+                    .fetch_optional(&mut **tx)
+                    .await?
             {
                 let doc_local: i64 = doc_row.try_get("is_local_only").unwrap_or(0);
                 let doc_ai_excl: i64 = doc_row.try_get("is_ai_excluded").unwrap_or(0);
@@ -96,10 +95,7 @@ impl LearningEventRepository {
             .clone()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| now.clone());
-        let actor = input
-            .actor
-            .clone()
-            .unwrap_or_else(|| "user".to_string());
+        let actor = input.actor.clone().unwrap_or_else(|| "user".to_string());
         let payload_json = serde_json::to_string(&input.payload)?;
         let document_id = effective_doc_id.map(|s| s.to_string());
 
@@ -162,20 +158,6 @@ impl LearningEventRepository {
         .await?;
 
         let event = Self::row_to_event(&row)?;
-        if inserted && !event.is_local_only && event.actor != "sync" {
-            let sync_payload = serde_json::to_vec(&event).map_err(|e| {
-                PlethoraError::Internal(format!("LearningEvent sync payload encode failed: {e}"))
-            })?;
-            crate::sync::journal::journal_entity(
-                tx,
-                crate::sync::types::EntityType::LearningEvent,
-                &event.id,
-                crate::sync::types::SyncOperation::AppendEvent,
-                None,
-                sync_payload,
-            )
-            .await?;
-        }
         Ok(AppendLearningEventResult { event, inserted })
     }
 
@@ -371,7 +353,11 @@ mod tests {
                 .fetch_all(&pool)
                 .await
                 .unwrap();
-        assert!(fk_violations.is_empty(), "FK violations: {:?}", fk_violations);
+        assert!(
+            fk_violations.is_empty(),
+            "FK violations: {:?}",
+            fk_violations
+        );
     }
 
     #[tokio::test]
@@ -458,7 +444,11 @@ mod tests {
         let main_repo = Repository::new(pool.clone());
         let event_repo = LearningEventRepository::new(pool);
 
-        let mut doc = Document::new("Private Notes".into(), "notes.md".into(), FileType::Markdown);
+        let mut doc = Document::new(
+            "Private Notes".into(),
+            "notes.md".into(),
+            FileType::Markdown,
+        );
         doc.is_local_only = true;
         doc.is_ai_excluded = true;
         main_repo.create_document(&doc).await.unwrap();
@@ -481,8 +471,14 @@ mod tests {
         };
 
         let res = event_repo.append_learning_event(&input).await.unwrap();
-        assert!(res.event.is_local_only, "Must inherit is_local_only from document");
-        assert!(res.event.is_ai_excluded, "Must inherit is_ai_excluded from document");
+        assert!(
+            res.event.is_local_only,
+            "Must inherit is_local_only from document"
+        );
+        assert!(
+            res.event.is_ai_excluded,
+            "Must inherit is_ai_excluded from document"
+        );
 
         // exclude_ai_excluded filter hides it
         let ai_visible = event_repo
@@ -530,7 +526,10 @@ mod tests {
             occurred_at: None,
             retracts_event_id: None,
         };
-        assert!(event_repo.append_learning_event(&bad_payload).await.is_err());
+        assert!(event_repo
+            .append_learning_event(&bad_payload)
+            .await
+            .is_err());
     }
 
     #[tokio::test]
@@ -538,7 +537,11 @@ mod tests {
         let pool = setup_pool().await;
         let repo = LearningEventRepository::new(pool);
 
-        assert!(repo.get_checkpoint("learner_model_v1").await.unwrap().is_none());
+        assert!(repo
+            .get_checkpoint("learner_model_v1")
+            .await
+            .unwrap()
+            .is_none());
 
         let cp1 = repo
             .advance_checkpoint("learner_model_v1", 10, "v1")

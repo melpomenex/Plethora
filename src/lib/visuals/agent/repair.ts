@@ -399,6 +399,7 @@ export async function runBoundedVisualRevision(
   };
 
   let bestSvg = options.svg;
+  const seen = new Set([bestSvg.trim()]);
   let bestReport = options.report;
   let revisionsUsed = 0;
   let improved = false;
@@ -468,6 +469,8 @@ export async function runBoundedVisualRevision(
       const extracted = extractSvgFromResponse(response);
       if (!extracted) continue;
 
+      if (seen.has(extracted.trim())) break;
+      seen.add(extracted.trim());
       const localFixed = applyLocalVisualRepairs(extracted, bestReport);
       const sanitized = sanitizeSvg(localFixed.svg);
       if (!sanitized.valid) continue;

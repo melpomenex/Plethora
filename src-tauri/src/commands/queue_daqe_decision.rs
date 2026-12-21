@@ -21,7 +21,9 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::algorithms::daqe::decision_model::http_provider::HttpDecisionProvider;
+use crate::algorithms::daqe::decision_model::http_provider::{
+    is_loopback_endpoint, HttpDecisionProvider, RankingEvidence,
+};
 use crate::algorithms::daqe::decision_model::{
     DecisionModelProvider, DecisionRequest, GoalContext, ProviderFailure, ProviderRegistry,
 };
@@ -58,6 +60,7 @@ pub async fn rank_queue_with_decision(
     decision: Option<DecisionConfig>,
     candidates: Option<usize>,
     ordering_mode: Option<crate::algorithms::daqe::QueueOrderingMode>,
+    allow_document_context: Option<bool>,
     repo: State<'_, Repository>,
     key_store: State<'_, AIKeyStore>,
 ) -> Result<Option<QueueSnapshot>> {
@@ -85,15 +88,38 @@ pub async fn rank_queue_with_decision(
         .as_ref()
         .ok_or_else(|| PlethoraError::InvalidInput("No decision provider is configured".into()))?;
     let url = resolve_provider_url(&decision)?;
+    let managed_qwen = crate::laya_runtime::qwen::is_managed_route(&url);
+    if managed_qwen
+        && (*provider_id != DecisionProvider::SystemOne
+            || decision.model.as_deref() != Some("qwen")
+            || allow_document_context != Some(true)
+            || goal.as_deref().is_none_or(|g| g.trim().is_empty())
+            || crate::laya_runtime::qwen::candidate_limit().is_none())
+    {
+        return Ok(None);
+    }
+    let endpoint = reqwest::Url::parse(&url).ok();
+    let on_device = endpoint.as_ref().is_some_and(is_loopback_endpoint);
+    let evidence_allowed = allow_document_context == Some(true)
+        && endpoint.as_ref().is_some_and(|url| {
+            url.username().is_empty()
+                && url.password().is_none()
+                && (on_device && matches!(url.scheme(), "http" | "https")
+                    || decision.allow_remote && url.scheme() == "https")
+        });
     let timeout_ms = decision
         .timeout_ms
         .unwrap_or(ProviderRegistry::DEFAULT_TIMEOUT_MS);
 
     // The credential comes from the OS keychain here, at the start of the pass, and
     // is never read from settings — which hold only `decisionApiKeySet`.
-    let api_key = match key_slot(*provider_id) {
-        Some(slot) => key_store.get_key(slot).await.ok().flatten(),
-        None => None,
+    let api_key = if let Some(key) = crate::laya_runtime::vega::managed_key(&url)? {
+        Some(key)
+    } else {
+        match key_slot(*provider_id) {
+            Some(slot) => key_store.get_key(slot).await.ok().flatten(),
+            None => None,
+        }
     };
     let provider = HttpDecisionProvider::new(
         *provider_id,
@@ -150,6 +176,81 @@ pub async fn rank_queue_with_decision(
     let by_id: HashMap<&str, &crate::models::queue::QueueItem> =
         pool.iter().map(|item| (item.id.as_str(), item)).collect();
 
+    if managed_qwen {
+        let goal = goal_statement.unwrap_or("").trim();
+        let goal: String = goal.chars().take(1024).collect();
+        let cap = crate::laya_runtime::qwen::candidate_limit().unwrap_or(0);
+        let mut ready = Vec::new();
+        for id in target_ids.iter().take(20) {
+            let Some(item) = by_id
+                .get(id.as_str())
+                .filter(|item| item.item_type == "document")
+            else {
+                continue;
+            };
+            // Only the same allowed title + selected excerpts as the other
+            // context-aware Queue models. No IDs, notes, or user data beyond the
+            // opted-in goal and bounded evidence enter the worker.
+            if let Some(evidence) =
+                document_evidence(repo.inner(), &item.document_id, &goal, true).await
+            {
+                let excerpt_text = evidence.excerpts.join("\n\n");
+                let lexical = crate::algorithms::daqe::local_goal_alignment(
+                    &goal,
+                    Some(&evidence.title),
+                    &[],
+                    Some(&excerpt_text),
+                )
+                .unwrap_or(0.0);
+                let input = format!("{}\n\n{excerpt_text}", evidence.title);
+                ready.push((
+                    id.as_str(),
+                    input.chars().take(4096).collect::<String>(),
+                    lexical,
+                ));
+            }
+        }
+        if ready.len() > cap {
+            // CPU has a smaller inference budget. Use the local, content-aware
+            // score to shortlist, keeping existing Queue order for tied scores.
+            ready.sort_by(|a, b| b.2.total_cmp(&a.2));
+        }
+        let (item_ids, inputs): (Vec<_>, Vec<_>) = ready
+            .into_iter()
+            .take(cap)
+            .map(|(id, text, _)| (id, text))
+            .unzip();
+        let Some(scores) = crate::laya_runtime::qwen::rerank(&goal, &inputs).await else {
+            return Ok(None);
+        };
+        let by_id: HashMap<_, _> = item_ids.into_iter().zip(scores).collect();
+        for signal in &mut signals {
+            if let Some(score) = by_id.get(signal.item_id.as_str()) {
+                signal.goal_alignment = Some(*score);
+            }
+        }
+        let ctx = RankContext {
+            now: chrono::Utc::now(),
+            recent: &recent,
+            goal: goal_statement,
+            focus_tags: &focus,
+            signals: &signals,
+            energy_downshift: None,
+            recent_window: crate::algorithms::daqe::DEFAULT_RECENT_WINDOW,
+        };
+        let (ranked, top10) = rank_with_top_n(&pool, &knobs, &ctx);
+        return Ok(Some(QueueSnapshot {
+            id: uuid::Uuid::new_v4().to_string(),
+            collection_id,
+            profile: "decision:qwen".into(),
+            knobs,
+            ranked,
+            top10,
+            computed_at: chrono::Utc::now(),
+            rubric_version: crate::models::daqe::RANKER_RUBRIC_VERSION,
+        }));
+    }
+
     // Content-derived judgements are cached across sessions; goal alignment is not,
     // because it depends on the session rather than on the item. That asymmetry is
     // the whole reason the cache is keyed on content alone.
@@ -160,6 +261,7 @@ pub async fn rank_queue_with_decision(
     // timeout per candidate.
     let mut asked = 0usize;
     let mut evaluated = 0usize;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
     for signal in signals.iter_mut() {
         if !target_ids.iter().any(|id| id == &signal.item_id) {
             continue;
@@ -167,6 +269,37 @@ pub async fn rank_queue_with_decision(
         let Some(item) = by_id.get(signal.item_id.as_str()) else {
             continue;
         };
+        if deadline <= tokio::time::Instant::now() {
+            break;
+        }
+        let mut evidence = if evidence_allowed && item.item_type == "document" {
+            if let Some(goal) = goal_statement.filter(|goal| !goal.trim().is_empty()) {
+                document_evidence(repo.inner(), &item.document_id, goal, on_device).await
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        // The classic typed-decisions checkpoint has a much smaller input
+        // budget. Give it the strongest goal match rather than truncating
+        // away all of the relevant text behind an oversized introduction.
+        if *provider_id == DecisionProvider::SystemOne && decision.model.as_deref() != Some("vega")
+        {
+            if let Some(evidence) = evidence.as_mut() {
+                let passage = evidence.excerpts.get(1).unwrap_or(&evidence.excerpts[0]);
+                evidence.excerpts = vec![passage.chars().take(500).collect()];
+            }
+        }
+        // When rich evaluation was requested for a document, don't ask the model
+        // to guess its topical relevance or reading difficulty without evidence.
+        if evidence_allowed
+            && goal_context.is_some()
+            && item.item_type == "document"
+            && evidence.is_none()
+        {
+            continue;
+        }
         asked += 1;
         let request = DecisionRequest {
             item_id: item.id.clone(),
@@ -175,6 +308,25 @@ pub async fn rank_queue_with_decision(
             outline: None,
             rubric_version: RANKER_RUBRIC_VERSION,
         };
+
+        if let Some(evidence) = evidence.as_ref() {
+            match tokio::time::timeout_at(
+                deadline,
+                provider.evaluate_with_evidence(&request, goal_context.as_ref(), evidence),
+            )
+            .await
+            {
+                Ok(Ok(judgement)) => {
+                    signal.goal_alignment = judgement.goal_alignment;
+                    signal.complexity = judgement.tier.map(|tier| tier.complexity());
+                    if signal.goal_alignment.is_some() || signal.complexity.is_some() {
+                        evaluated += 1;
+                    }
+                }
+                _ => break,
+            }
+            continue;
+        }
 
         // Content-derived first: a hit costs no inference at all when there is
         // no session goal. When a goal is active, `goal_alignment` still needs
@@ -192,24 +344,19 @@ pub async fn rank_queue_with_decision(
                 .map(|tier| tier.complexity())
                 .or(signal.complexity);
         }
-        if goal_context.is_none()
-            && cached
-                .as_ref()
-                .is_some_and(|hit| hit.tier.is_some() && hit.gate.is_some())
+        if cached
+            .as_ref()
+            .is_some_and(|hit| hit.tier.is_some() && hit.gate.is_some())
         {
             evaluated += 1;
             continue;
         }
 
-        match provider
-            .evaluate_item(&request, goal_context.as_ref())
-            .await
-        {
-            Ok(decision_for_item) => {
+        // No source evidence means no model-based relevance and no reason to
+        // send the goal. Keep the lexical score from the first pass.
+        match tokio::time::timeout_at(deadline, provider.evaluate_item(&request, None)).await {
+            Ok(Ok(decision_for_item)) => {
                 evaluated += 1;
-                // Goal alignment is read every time and never written to the cache:
-                // the same item under a different goal deserves a different answer.
-                signal.goal_alignment = decision_for_item.goal_alignment;
                 signal.complexity = decision_for_item
                     .tier
                     .map(|tier| tier.complexity())
@@ -226,13 +373,10 @@ pub async fn rank_queue_with_decision(
                     )
                     .await;
             }
-            Err(failure) => {
-                tracing::debug!(?failure, "daqe decision pass ended early");
-                break;
-            }
+            _ => break,
         }
     }
-    if asked == 0 || (evaluated == 0 && provider.has_failed()) {
+    if asked == 0 || evaluated == 0 {
         return Ok(None);
     }
 
@@ -257,6 +401,128 @@ pub async fn rank_queue_with_decision(
         computed_at: chrono::Utc::now(),
         rubric_version: crate::models::daqe::RANKER_RUBRIC_VERSION,
     }))
+}
+
+const MAX_PASSAGES: usize = 4;
+const PASSAGE_CHARS: usize = 900;
+const SOURCE_LIMIT: usize = 192_000;
+
+async fn document_evidence(
+    repo: &Repository,
+    id: &str,
+    goal: &str,
+    on_device: bool,
+) -> Option<RankingEvidence> {
+    let doc = repo.get_document(id).await.ok().flatten()?;
+    if !allows_evidence(&doc, on_device) {
+        return None;
+    }
+    let raw = bounded_source(doc.content.as_deref().unwrap_or_default());
+    // Keep raw markup out of model requests; document imports can include
+    // hidden markup, attribute values, or script/style blocks.
+    let plain = crate::rss_smart_feeds::normalize::strip_html_preserving_structure(raw);
+    let mut excerpts = select_passages(&plain, goal);
+    if excerpts.is_empty() {
+        // Only index entries for the original document. Exclude extracts, card
+        // text, recordings, notes, and any other user's annotations.
+        let rows: Vec<String> = sqlx::query_scalar(
+            "SELECT substr(text, 1, 3000) FROM semantic_chunks
+             WHERE document_id = ?1 AND source_type = 'document'
+             ORDER BY ordinal LIMIT 64",
+        )
+        .bind(id)
+        .fetch_all(repo.pool())
+        .await
+        .ok()?;
+        excerpts = select_passages(&rows.join("\n\n"), goal);
+        if !allows_evidence(&repo.get_document(id).await.ok().flatten()?, on_device) {
+            return None;
+        }
+    }
+    if excerpts.is_empty() {
+        return None;
+    }
+    Some(RankingEvidence {
+        title: doc.title.chars().take(200).collect(),
+        excerpts,
+    })
+}
+
+fn allows_evidence(doc: &crate::models::Document, on_device: bool) -> bool {
+    !doc.effective_ai_excluded() && (on_device || !doc.effective_local_only())
+}
+
+fn bounded_source(source: &str) -> &str {
+    let mut end = source.len().min(SOURCE_LIMIT);
+    while !source.is_char_boundary(end) {
+        end -= 1;
+    }
+    &source[..end]
+}
+
+fn select_passages(source: &str, goal: &str) -> Vec<String> {
+    let mut terms: std::collections::HashSet<String> = goal
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| word.chars().count() > 2)
+        .map(str::to_lowercase)
+        .collect();
+    for generic in [
+        "the",
+        "and",
+        "how",
+        "what",
+        "learn",
+        "about",
+        "understand",
+        "with",
+        "for",
+    ] {
+        terms.remove(generic);
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut passages: Vec<(usize, String)> = Vec::new();
+    for paragraph in bounded_source(source).split('\n') {
+        let mut paragraph = paragraph.trim();
+        while !paragraph.is_empty() {
+            let end = paragraph
+                .char_indices()
+                .nth(PASSAGE_CHARS)
+                .map_or(paragraph.len(), |(i, _)| i);
+            let split = if end == paragraph.len() {
+                end
+            } else {
+                paragraph[..end]
+                    .rfind(char::is_whitespace)
+                    .filter(|&i| i > 0)
+                    .unwrap_or(end)
+            };
+            let piece = paragraph[..split]
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            paragraph = paragraph[split..].trim_start();
+            if piece.chars().count() < 32 || !seen.insert(piece.clone()) {
+                continue;
+            }
+            let hits = piece
+                .split(|c: char| !c.is_alphanumeric())
+                .map(str::to_lowercase)
+                .filter(|word| terms.contains(word))
+                .collect::<std::collections::HashSet<_>>()
+                .len();
+            passages.push((hits, piece));
+        }
+    }
+    if passages.is_empty() {
+        return Vec::new();
+    }
+    // Keep one opening excerpt for orientation, then favor goal-matched material.
+    let intro = passages.remove(0).1;
+    passages.sort_by_key(|(hits, _)| std::cmp::Reverse(*hits));
+    std::iter::once(intro)
+        .chain(passages.into_iter().map(|(_, text)| text))
+        .take(MAX_PASSAGES)
+        .collect()
 }
 
 /// Bumped when the questions or their reading change, so cached content-derived
@@ -318,7 +584,19 @@ pub async fn decision_model_availability(
             reason: Some("remote decision model is not opted in".into()),
         });
     }
-    match resolve_provider_url(&config) {
+    match resolve_provider_url(&config).and_then(|url| {
+        if crate::laya_runtime::qwen::is_managed_route(&url)
+            && (provider != DecisionProvider::SystemOne
+                || config.model.as_deref() != Some("qwen")
+                || crate::laya_runtime::qwen::candidate_limit().is_none())
+        {
+            return Err(PlethoraError::Validation(
+                "Start managed Qwen in Smart Queues first.".into(),
+            ));
+        }
+        crate::laya_runtime::vega::managed_key(&url)?;
+        Ok(url)
+    }) {
         Ok(_) => Ok(DecisionAvailability {
             available: true,
             reason: None,
@@ -434,5 +712,40 @@ mod tests {
         assert!(ends_pass(&ProviderFailure::RemoteNotOptedIn));
         // A single item's bad output is that item's problem, not the pass's.
         assert!(!ends_pass(&ProviderFailure::InvalidOutput("x".into())));
+    }
+}
+
+#[cfg(test)]
+mod queue_goal_context_tests {
+    use super::*;
+
+    #[test]
+    fn bounded_evidence_prioritizes_a_late_goal_match_and_keeps_an_intro() {
+        let intro = "This document surveys the tradeoffs between different data structures.";
+        let body =
+            "Dynamic arrays use amortized analysis: resizing costs are spread across insertions.";
+        let source = format!("{intro}\n{}\n{body}", "あ".repeat(2_700));
+        let excerpts = select_passages(&source, "Learn dynamic arrays and amortized analysis");
+        assert_eq!(excerpts.first().map(String::as_str), Some(intro));
+        assert_eq!(excerpts.get(1).map(String::as_str), Some(body));
+        assert!(excerpts.len() <= MAX_PASSAGES);
+        assert!(excerpts
+            .iter()
+            .all(|text| text.chars().count() <= PASSAGE_CHARS));
+        assert!(select_passages(" ", "amortized").is_empty());
+        assert!(bounded_source(&"🦀".repeat(SOURCE_LIMIT)).len() <= SOURCE_LIMIT);
+    }
+
+    #[test]
+    fn excluded_documents_have_no_evidence_and_local_only_stays_on_device() {
+        use crate::models::{Document, FileType};
+        let mut doc = Document::new("Test".into(), "fixture.pdf".into(), FileType::Pdf);
+        assert!(allows_evidence(&doc, false));
+        doc.is_local_only = true;
+        assert!(!allows_evidence(&doc, false));
+        assert!(allows_evidence(&doc, true));
+        doc.is_ai_excluded = true;
+        assert!(!allows_evidence(&doc, true));
+        assert!(!allows_evidence(&doc, false));
     }
 }

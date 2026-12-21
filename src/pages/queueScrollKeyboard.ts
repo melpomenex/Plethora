@@ -45,6 +45,8 @@ export interface ScrollRatingKeyContext {
   flashcardRevealed: boolean;
   /** True while a rating is in flight (the rating buttons are disabled then too). */
   isRating: boolean;
+  /** False when the owning reader has fenced numeric ratings. */
+  ratingAllowed?: boolean;
   /** True when the active scheduler grades natively on the six-grade 0-5
    *  scale (Adaptive/Precision) — keys 0-5 then submit grades; otherwise 1-4
    *  submit ratings as before. */
@@ -85,7 +87,7 @@ export function resolveScrollRatingKey(
     ? key >= "0" && key <= "5"
     : key >= "1" && key <= "4";
   if (isRatingKey) {
-    if (!ctx.itemType || ctx.isRating) return null;
+    if (!ctx.itemType || ctx.isRating || ctx.ratingAllowed === false) return null;
     const flashcardRevealed = ctx.itemType !== "flashcard" || ctx.flashcardRevealed;
     if (!flashcardRevealed) return null;
     if (ctx.nativeGrades) {

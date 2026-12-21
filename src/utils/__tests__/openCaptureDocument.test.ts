@@ -12,7 +12,7 @@ describe("saved capture navigation", () => {
     mocks.getDocument.mockResolvedValue({ id: "outside", title: "Saved page", fileType: "html" });
     expect(await openDocumentAtLocation("outside", {}, mocks.addTab)).toBe(true);
     expect(mocks.getDocument).toHaveBeenCalledWith("outside");
-    expect(mocks.addTab).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ documentId: "outside" }) }));
+    expect(mocks.addTab.mock.calls[0]?.[0]).toMatchObject({ data: { documentId: "outside" } });
     expect(mocks.documents).toEqual([]);
   });
   it("reuses an existing reader even when its source was not in the collection cache", async () => {

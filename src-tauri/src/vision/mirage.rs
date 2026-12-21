@@ -42,10 +42,7 @@ pub fn decode_image_to_rgb(bytes: &[u8]) -> Result<RgbImageBuffer> {
 
 /// Crop a `0–1000` normalized bounding box `[x1, y1, x2, y2]` from an `RgbImageBuffer`
 /// and encode it as PNG bytes.
-pub fn crop_rgb_bbox_to_png(
-    rgb: &RgbImageBuffer,
-    bbox: [f64; 4],
-) -> Result<Vec<u8>> {
+pub fn crop_rgb_bbox_to_png(rgb: &RgbImageBuffer, bbox: [f64; 4]) -> Result<Vec<u8>> {
     let w = rgb.width as f64;
     let h = rgb.height as f64;
     let x1 = ((bbox[0].clamp(0.0, 1000.0) / 1000.0) * w).floor() as u32;
@@ -53,8 +50,14 @@ pub fn crop_rgb_bbox_to_png(
     let x2 = ((bbox[2].clamp(0.0, 1000.0) / 1000.0) * w).ceil() as u32;
     let y2 = ((bbox[3].clamp(0.0, 1000.0) / 1000.0) * h).ceil() as u32;
 
-    let crop_w = x2.saturating_sub(x1).max(1).min(rgb.width.saturating_sub(x1));
-    let crop_h = y2.saturating_sub(y1).max(1).min(rgb.height.saturating_sub(y1));
+    let crop_w = x2
+        .saturating_sub(x1)
+        .max(1)
+        .min(rgb.width.saturating_sub(x1));
+    let crop_h = y2
+        .saturating_sub(y1)
+        .max(1)
+        .min(rgb.height.saturating_sub(y1));
 
     let img_buf = image::RgbImage::from_raw(rgb.width, rgb.height, rgb.data.clone())
         .ok_or_else(|| PlethoraError::Internal("Invalid RGB buffer dimensions".to_string()))?;
@@ -239,9 +242,9 @@ impl MirageBackend for CactusMirageBackend {
             )));
         }
 
-        let bytes = resp
-            .bytes()
-            .map_err(|e| PlethoraError::Internal(format!("Failed reading mirage.cact body: {e}")))?;
+        let bytes = resp.bytes().map_err(|e| {
+            PlethoraError::Internal(format!("Failed reading mirage.cact body: {e}"))
+        })?;
         let tmp_path = model_path.with_extension("cact.tmp");
         std::fs::write(&tmp_path, &bytes).map_err(|e| {
             PlethoraError::Internal(format!("Failed writing {}: {e}", tmp_path.display()))
@@ -313,11 +316,11 @@ impl MirageEngine {
 
     pub async fn ensure_model_cached(&self, download_url: Option<String>) -> Result<PathBuf> {
         let backend = Arc::clone(&self.backend);
-        tokio::task::spawn_blocking(move || {
-            backend.ensure_model_cached(download_url.as_deref())
-        })
-        .await
-        .map_err(|e| PlethoraError::Internal(format!("Mirage model cache task panicked: {e}")))?
+        tokio::task::spawn_blocking(move || backend.ensure_model_cached(download_url.as_deref()))
+            .await
+            .map_err(|e| {
+                PlethoraError::Internal(format!("Mirage model cache task panicked: {e}"))
+            })?
     }
 
     pub async fn describe_rgb(

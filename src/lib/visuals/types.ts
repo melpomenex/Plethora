@@ -85,6 +85,7 @@ export interface GeometrySummary {
 }
 
 export interface ValidationReport {
+  science?: import("./science/svg").Measurement;
   status: "valid" | "revision_required" | "invalid";
   structuralValid: boolean;
   visualQualityScore: number;

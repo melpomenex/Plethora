@@ -50,7 +50,11 @@ impl AdmissionStore {
         }
     }
 
-    pub fn admit(&mut self, input: AdmissionInput, calendar: &Calendar) -> Result<AdmittedRow, &'static str> {
+    pub fn admit(
+        &mut self,
+        input: AdmissionInput,
+        calendar: &Calendar,
+    ) -> Result<AdmittedRow, &'static str> {
         if input.document_id.is_empty() || input.generation.is_empty() {
             return Err("Invalid document identity");
         }

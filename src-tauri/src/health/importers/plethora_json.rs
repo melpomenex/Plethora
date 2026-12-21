@@ -55,7 +55,9 @@ impl WearableImportAdapter for PlethoraJsonAdapter {
         }
         if inspection.text_sample.contains("\"schemaVersion\"")
             && (inspection.text_sample.contains("\"sleepSessions\"")
-                || inspection.text_sample.contains("\"physiologicalObservations\""))
+                || inspection
+                    .text_sample
+                    .contains("\"physiologicalObservations\""))
         {
             return Some(DetectionCandidate {
                 provider_id: HealthProviderId::FileImport,

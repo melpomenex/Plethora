@@ -15,6 +15,7 @@ import type { Icon } from "@phosphor-icons/react";
 import {
   ChalkboardTeacher,
   Copy,
+  Cube,
   GraduationCap,
   Graph,
   Highlighter,
@@ -37,6 +38,7 @@ export type SelectionActionId =
   | "explain"
   | "simplify"
   | "keyTerms"
+  | "visualize"
   | "ask"
   | "readFromHere"
   | "extract"
@@ -69,7 +71,7 @@ export type SelectionActionSurface = "bar" | "menu" | "sheet" | "passage";
 /** AI passage actions runnable against a selection. */
 export type SelectionAiAction = Extract<
   SelectionActionId,
-  "explain" | "summarize" | "simplify" | "keyTerms" | "ask"
+  "explain" | "summarize" | "simplify" | "keyTerms" | "visualize" | "ask"
 >;
 
 /** Whether an action can run against a passage in SelectionActionsSheet. */
@@ -79,6 +81,7 @@ export function isSelectionAiActionId(id: SelectionActionId): id is SelectionAiA
     case "summarize":
     case "simplify":
     case "keyTerms":
+    case "visualize":
     case "ask":
       return true;
     default:
@@ -170,7 +173,7 @@ export const SELECTION_ACTIONS: readonly SelectionActionDescriptor[] = [
     id: "learnThis",
     icon: GraduationCap,
     labelKeys: { bar: "aiLearning.learnThis", menu: "aiLearning.learnThis", sheet: "aiLearning.learnThis" },
-    order: { bar: 2, menu: 11, sheet: 7 },
+    order: { bar: 2, menu: 12, sheet: 8 },
     menuGroup: 4,
     // Bar: the host-wired proposal UI must exist. Menu/sheet: feature flag.
     isAvailable: (surface, a) =>
@@ -180,15 +183,23 @@ export const SELECTION_ACTIONS: readonly SelectionActionDescriptor[] = [
     id: "studyPlan",
     icon: GraduationCap,
     labelKeys: { bar: "studyPlans.title", menu: "studyPlans.title", sheet: "studyPlans.title" },
-    order: { menu: 12, sheet: 12 },
+    order: { menu: 13, sheet: 13 },
     menuGroup: 4,
     isAvailable: always,
+  },
+  {
+    id: "visualize",
+    icon: Cube,
+    labelKeys: { menu: "selectionSheet.visualize", sheet: "selectionSheet.visualize" },
+    order: { menu: 10, sheet: 6 },
+    menuGroup: 4,
+    isAvailable: aiActions,
   },
   {
     id: "ask",
     icon: Question,
     labelKeys: { bar: "selectionBar.ask", menu: "selectionSheet.ask", sheet: "selectionSheet.ask" },
-    order: { bar: 3, menu: 10, sheet: 6 },
+    order: { bar: 3, menu: 11, sheet: 7 },
     menuGroup: 4,
     isAvailable: aiActions,
   },
@@ -267,7 +278,7 @@ export const SELECTION_ACTIONS: readonly SelectionActionDescriptor[] = [
     id: "askLibrary",
     icon: Sparkle,
     labelKeys: { sheet: "aiLibrary.askLibrary" },
-    order: { sheet: 8 },
+    order: { sheet: 9 },
     menuGroup: 4,
     isAvailable: (surface, a) => aiActions(surface, a) && Boolean(a.libraryRagEnabled),
   },
@@ -275,7 +286,7 @@ export const SELECTION_ACTIONS: readonly SelectionActionDescriptor[] = [
     id: "socraticTutor",
     icon: ChalkboardTeacher,
     labelKeys: { sheet: "aiTutor.title" },
-    order: { sheet: 9 },
+    order: { sheet: 10 },
     menuGroup: 4,
     isAvailable: (surface, a) => aiActions(surface, a) && Boolean(a.socraticTutorEnabled),
   },
@@ -283,7 +294,7 @@ export const SELECTION_ACTIONS: readonly SelectionActionDescriptor[] = [
     id: "prerequisites",
     icon: TreeStructure,
     labelKeys: { sheet: "aiLearning.prerequisites" },
-    order: { sheet: 10 },
+    order: { sheet: 11 },
     menuGroup: 4,
     isAvailable: (surface, a) => aiActions(surface, a) && Boolean(a.prerequisitesEnabled),
   },
@@ -293,7 +304,7 @@ export const SELECTION_ACTIONS: readonly SelectionActionDescriptor[] = [
     id: "relatedContent",
     icon: Graph,
     labelKeys: { sheet: "aiLearning.relatedContent" },
-    order: { sheet: 11 },
+    order: { sheet: 12 },
     menuGroup: 4,
     isAvailable: (_, a) => Boolean(a.linksEnabled),
   },

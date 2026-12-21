@@ -7,11 +7,10 @@ import { canonicalReadingScope } from "../../lib/readingContinuation/queueScope"
 import { readerContext } from "../../lib/readingContinuation/storage";
 
 const owner = "fixture-local";
-const id = "html";
 const generation = "fixture-generation";
 
-export async function openReadingStopFixture() {
-  if (!await getDocument(id)) await createDocument({ id, title: "Fixture HTML", file_type: "html", content_hash: "fixture-html", is_local_only: true, is_archived: true });
+export async function openReadingStopFixture(id: "html" | "epub") {
+  if (!await getDocument(id)) await createDocument({ id, title: `Fixture ${id.toUpperCase()}`, file_type: id, content_hash: `fixture-${id}`, is_local_only: true, is_archived: true });
   const db = await openDatabase();
   const tx = db.transaction(["documents", "reading_owners", "reading_projection"], "readwrite");
   const accounts = tx.objectStore("reading_owners");

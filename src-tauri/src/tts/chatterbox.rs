@@ -669,8 +669,7 @@ pub async fn chatterbox_create_voice_profile(
     app: AppHandle,
     profile: ChatterboxVoiceProfile,
 ) -> Result<ChatterboxVoiceProfile, String> {
-    let conn = open_chatterbox_db(&app)?
-        .ok_or_else(|| "Database does not exist".to_string())?;
+    let conn = open_chatterbox_db(&app)?.ok_or_else(|| "Database does not exist".to_string())?;
 
     let types_json = serde_json::to_string(&profile.preferred_content_types)
         .unwrap_or_else(|_| "[]".to_string());
@@ -702,8 +701,7 @@ pub async fn chatterbox_create_voice_profile(
 
 #[tauri::command]
 pub async fn chatterbox_delete_voice_profile(app: AppHandle, id: String) -> Result<(), String> {
-    let conn = open_chatterbox_db(&app)?
-        .ok_or_else(|| "Database does not exist".to_string())?;
+    let conn = open_chatterbox_db(&app)?.ok_or_else(|| "Database does not exist".to_string())?;
 
     conn.execute(
         "DELETE FROM chatterbox_voice_profiles WHERE id = ?1",
@@ -791,8 +789,7 @@ pub async fn chatterbox_clone_voice(
         .to_string();
 
     // 3. Persist voice profile to SQLite
-    let conn = open_chatterbox_db(&app)?
-        .ok_or_else(|| "Database does not exist".to_string())?;
+    let conn = open_chatterbox_db(&app)?.ok_or_else(|| "Database does not exist".to_string())?;
 
     let now = chrono::Utc::now().timestamp();
     let profile = ChatterboxVoiceProfile {

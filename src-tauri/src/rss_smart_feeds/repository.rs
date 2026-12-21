@@ -273,9 +273,7 @@ pub async fn update_feed(
     let curation_strictness = input
         .curation_strictness
         .unwrap_or(existing.curation_strictness);
-    let evaluation_depth = input
-        .evaluation_depth
-        .unwrap_or(existing.evaluation_depth);
+    let evaluation_depth = input.evaluation_depth.unwrap_or(existing.evaluation_depth);
     let minimum_relevance = match input.minimum_relevance {
         Some(v) => v,
         None => existing.minimum_relevance,

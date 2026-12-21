@@ -58,16 +58,6 @@ log = "0.4"
 plethora-folder-import = { path = "plugins/plethora-folder-import" }
 plethora-navigation = { path = "plugins/plethora-navigation" }
 plethora-haptics = { path = "plugins/plethora-haptics" }
-# In-repo iOS plugin for native StoreKit 2 billing (products, purchase with
-# appAccountToken, verified entitlements, restore, transaction updates,
-# manage-subscriptions). Non-iOS targets return typed UNSUPPORTED errors.
-# See plugins/plethora-storekit/.
-plethora-storekit = { path = "plugins/plethora-storekit" }
-# In-repo Android plugin for Google Play Billing (subscriptions, purchase flow,
-# query/restore, purchase-update events). Non-Android targets return
-# platform_unsupported. Server-side acknowledgement is authoritative.
-# See plugins/plethora-playbilling/.
-plethora-playbilling = { path = "plugins/plethora-playbilling" }
 plethora-healthkit = { optional = true, path = "plugins/plethora-healthkit" }
 plethora-healthconnect = { path = "plugins/plethora-healthconnect" }
 # In-repo mobile plugin for on-device TTS on Android via sherpa-onnx
@@ -169,8 +159,6 @@ sha2 = "0.10"
 sha1 = "0.10"
 hex = "0.4"
 aes-gcm = "0.10"
-hkdf = "0.12"
-x25519-dalek = { version = "2", features = ["static_secrets"] }
 hostname = "0.4"
 # gzip for article-import raw-source snapshots (source-snapshots/*.html.gz)
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
@@ -240,6 +228,7 @@ resvg = "0.51.0"
 # and src/screenshot.rs), and the `screenshot` cargo feature is a no-op there
 # because `xcap` is absent from the dependency graph on those targets.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+libc = "0.2"
 tauri-plugin-process = "2"
 tauri-plugin-updater = "2"
 # Must register before other plugins. Forwards argv from second instances to the
@@ -267,6 +256,7 @@ tauri-plugin-window-state = "2"
 # Cactus uses RTLD_NODELETE to preserve native process-exit callbacks.
 libc = "0.2"
 webkit2gtk = "2"
+gtk = "0.18"
 # Already in Cargo.lock (5.19.0); used by audio_lifecycle.rs to observe login1
 # PrepareForSleep and BlueZ audio sink disconnects over the system D-Bus.
 zbus = "5"
@@ -280,6 +270,7 @@ objc2-foundation = { version = "0.3", features = ["NSData"] }
 windows = { version = "0.61.3", features = ["Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_System_Com"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
+libc = "0.2"
 plethora-backup-exclusion = { path = "plugins/plethora-backup-exclusion" }
 
 [target.'cfg(target_os = "android")'.dependencies]

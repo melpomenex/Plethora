@@ -152,9 +152,13 @@ pub async fn get_next_queue_item(
                     .collect();
                 let scope = serde_json::to_string(&(
                     "reading-scope-v1",
-                    collection_id
-                        .as_deref()
-                        .map(|id| vec![if id.is_empty() || id == "default" { "default" } else { id }]),
+                    collection_id.as_deref().map(|id| {
+                        vec![if id.is_empty() || id == "default" {
+                            "default"
+                        } else {
+                            id
+                        }]
+                    }),
                     Option::<&str>::None,
                     "",
                     Vec::<&str>::new(),
@@ -188,10 +192,9 @@ pub async fn get_next_queue_item(
                     .await?
                 {
                     if let Some(winner_id) = preview.ids.first() {
-                        if let Some(winner_item) = queue
-                            .into_iter()
-                            .find(|item| item.item_type == "document" && &item.document_id == winner_id)
-                        {
+                        if let Some(winner_item) = queue.into_iter().find(|item| {
+                            item.item_type == "document" && &item.document_id == winner_id
+                        }) {
                             return Ok(Some(winner_item));
                         }
                     }
@@ -665,12 +668,23 @@ fn apply_slim(items: &mut [QueueItem], slim: Option<bool>) {
 pub async fn get_queue(
     collection_id: Option<String>,
     slim: Option<bool>,
+    for_schedule: Option<bool>,
     ordering_mode: Option<QueueOrderingMode>,
     repo: State<'_, Repository>,
 ) -> Result<Vec<QueueItem>> {
     let mut items = get_queue_items_from_repo(repo.inner(), collection_id.as_deref()).await?;
     if ordering_mode == Some(QueueOrderingMode::StrictManual) {
         sort_strict_manual(&mut items);
+    }
+    if for_schedule.unwrap_or(false) {
+        if let Some(dates) = repo.projected_document_schedule().await? {
+            for item in items.iter_mut().filter(|item| item.item_type == "document") {
+                item.due_date = dates.get(&item.document_id).cloned();
+                // Identifies rows that must be rescheduled through the reader,
+                // not by mutating the old next_reading_date field.
+                item.algorithm_type = Some("reading-continuation".into());
+            }
+        }
     }
     apply_slim(&mut items, slim);
     Ok(items)

@@ -4,7 +4,7 @@ import type {
   Fsrs7NextStates,
   Fsrs7Parameters,
   Fsrs7ScheduleOptions,
-} from "./types";
+} from "./types.js";
 
 export const S_MIN = 0.0001;
 export const S_MAX = 36500.0;

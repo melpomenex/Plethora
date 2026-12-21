@@ -6,7 +6,7 @@ import type { ScheduleDayItem, ForecastPoint, QueueItem } from "../../types/queu
 import { getWorkloadForecast } from "../../api/analytics";
 import { getQueue, postponeItem, bulkSuspendItems, bulkUnsuspendItems, bulkDeleteItems } from "../../api/queue";
 import { buildScheduleViewModel, localDateKey, dateKey, spreadTargetDay, type ScheduleViewModel } from "../../lib/scheduleViewModel";
-import type { ScheduleActionCallbacks } from "../../lib/scheduleActions";
+import { actionAppliesToItem, type ScheduleActionCallbacks } from "../../lib/scheduleActions";
 import { ScheduleWorkspaceHeader, type ScheduleViewMode } from "./ScheduleWorkspaceHeader";
 import { ScheduleWorkloadBand } from "./ScheduleWorkloadBand";
 import { ScheduleAgenda } from "./ScheduleAgenda";
@@ -20,6 +20,7 @@ import {
 } from "./ScheduleStates";
 import { useToast } from "../common/Toast";
 import { cn } from "../../utils";
+import { READING_LIBRARY_CHANGED } from "../../lib/readingContinuation/events";
 import { subscribeItemTagsUpdated } from "../../lib/tagEditing/itemTagEvents";
 
 interface ScheduleViewProps {
@@ -38,6 +39,7 @@ function queueItemToScheduleDay(item: {
   clozeText?: string;
   documentFileType?: string;
   itemType: string;
+  algorithmType?: string;
   dueDate?: string;
   estimatedTime: number;
   stability?: number;
@@ -61,6 +63,7 @@ function queueItemToScheduleDay(item: {
     documentFileType: item.documentFileType as ScheduleDayItem["documentFileType"],
     itemType: item.itemType as ScheduleDayItem["itemType"],
     dueDate: item.dueDate,
+    ...(item.algorithmType === "reading-continuation" ? { readingContinuation: true } : {}),
     estimatedTime: item.estimatedTime,
     stability: item.stability,
     difficulty: item.difficulty,
@@ -162,7 +165,7 @@ export function ScheduleView({
     try {
       const [forecastData, queueItems] = await Promise.all([
         getWorkloadForecast(90),
-        getQueue(),
+        getQueue(undefined, true),
       ]);
       setForecast(forecastData.points);
       const scheduled = mapQueueItems(queueItems);
@@ -184,7 +187,7 @@ export function ScheduleView({
     try {
       const [forecastData, queueItems] = await Promise.all([
         getWorkloadForecast(90),
-        getQueue(),
+        getQueue(undefined, true),
       ]);
       setForecast(forecastData.points);
       const scheduled = mapQueueItems(queueItems);
@@ -208,6 +211,17 @@ export function ScheduleView({
     return subscribeItemTagsUpdated(() => {
       void reconcileAfterMutation();
     });
+  }, [reconcileAfterMutation]);
+
+  useEffect(() => {
+    const refresh = () => void reconcileAfterMutation();
+    window.addEventListener(READING_LIBRARY_CHANGED, refresh);
+    const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("plethora-reading-local") : null;
+    channel?.addEventListener("message", refresh);
+    return () => {
+      window.removeEventListener(READING_LIBRARY_CHANGED, refresh);
+      channel?.close();
+    };
   }, [reconcileAfterMutation]);
 
   const handlePostpone = useCallback(
@@ -299,7 +313,7 @@ export function ScheduleView({
   const getItemsForDate = useCallback(
     (date: string) => {
       const key = dateKey(date);
-      return scheduleItems.filter((i) => dateKey(i.dueDate) === key);
+      return scheduleItems.filter((i) => dateKey(i.dueDate) === key && actionAppliesToItem("postpone", i));
     },
     [scheduleItems],
   );

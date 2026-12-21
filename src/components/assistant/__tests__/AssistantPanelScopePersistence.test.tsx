@@ -8,7 +8,6 @@ import { render, screen, waitFor, fireEvent, act } from "@testing-library/react"
 import { AssistantPanel } from "../AssistantPanel";
 import { ThemeProvider } from "../../../contexts/ThemeContext";
 import { useLLMProvidersStore } from "../../../stores/llmProvidersStore";
-import { useAccountStore } from "../../../stores/accountStore";
 import { podcastEpisodeConversationId } from "../../../lib/ai/assistant/podcastConversation";
 
 const tauriMocks = vi.hoisted(() => ({
@@ -80,7 +79,6 @@ describe("AssistantPanel per-session scope persistence", () => {
     mcpMocks.callAppMCPTool.mockResolvedValue({ isError: false, content: [] });
     mcpMocks.getAppMCPTools.mockReset();
     mcpMocks.getAppMCPTools.mockResolvedValue([]);
-    useAccountStore.setState({ isAuthenticated: false, user: null });
     Element.prototype.scrollTo = vi.fn();
     useLLMProvidersStore.setState({
       providers: [
@@ -362,40 +360,6 @@ describe("AssistantPanel per-session scope persistence", () => {
     expect(JSON.parse(localStorage.getItem(CONVERSATIONS_KEY)!)[key].messages).toEqual([]);
   });
 
-  it("keeps profile podcast threads separate and discards a reply after the profile changes", async () => {
-    const profileA = "account-a";
-    const profileB = "account-b";
-    const keyA = podcastEpisodeConversationId("profile-race", profileA);
-    const keyB = podcastEpisodeConversationId("profile-race", profileB);
-    expect(keyA).not.toBe(keyB);
-    useAccountStore.setState({
-      isAuthenticated: true,
-      user: { id: profileA, email: "a@example.test", subscriptionTier: "free" },
-    });
-    let resolveTurn: ((value: { rawContent: string }) => void) | undefined;
-    turnMocks.runAssistantTurn.mockImplementation(() => new Promise((resolve) => { resolveTurn = resolve; }));
-    const context = { type: "document" as const, content: "transcript", metadata: { title: "Episode" } };
-    const view = render(<AssistantPanel conversationKey={keyA} conversationId={keyA} context={context} />);
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "account A question" } });
-    fireEvent.click(view.container.querySelector("[data-agent-send]")!);
-    await waitFor(() => expect(turnMocks.runAssistantTurn).toHaveBeenCalledTimes(1));
-
-    act(() => {
-      useAccountStore.setState({
-        isAuthenticated: true,
-        user: { id: profileB, email: "b@example.test", subscriptionTier: "free" },
-      });
-    });
-    view.rerender(<AssistantPanel conversationKey={keyB} conversationId={keyB} context={context} />);
-    await act(async () => { resolveTurn?.({ rawContent: "must remain with account A" }); });
-
-    expect(screen.queryByText("account A question")).not.toBeInTheDocument();
-    expect(screen.queryByText("must remain with account A")).not.toBeInTheDocument();
-    const stored = JSON.parse(localStorage.getItem(CONVERSATIONS_KEY)!);
-    expect(stored[keyB]?.messages ?? []).toEqual([]);
-    const originalQuestion = stored[keyA].messages.find((message: { content: string }) => message.content === "account A question");
-    expect(originalQuestion?.podcastTurn.status).toBe("interrupted");
-  });
 
   it("does not execute a detached tool reply or write it into the newly active episode", async () => {
     const originalKey = "podcast:episode:detached-tool-origin";

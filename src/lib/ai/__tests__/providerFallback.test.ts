@@ -3,6 +3,12 @@
  * an on-device failure must never silently retry on a paid cloud provider.
  */
 
+import { beforeEach as beforeProviderTest } from "vitest";
+import { setCloudAiDisclosurePresenter } from "../../privacy/cloudAiDisclosure";
+
+// Exercise the mocked provider after an explicit consent decision.
+beforeProviderTest(() => setCloudAiDisclosurePresenter(async () => true));
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runAiAction } from "../provider";
 import { AIError } from "../errors";
