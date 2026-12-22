@@ -1,15 +1,15 @@
 ### Visual Highlights
 
-![A 30° incline with labeled weight and normal-force arrows in Plethora's Obsidian Noir theme.](https://github.com/melpomenex/PLETHORA-tauri/releases/download/v4.0.0/01-inline-svg-forces.png)
+![A 30° incline with labeled weight and normal-force arrows in Plethora's Obsidian Noir theme.](https://github.com/melpomenex/Plethora/releases/download/v4.0.0/01-inline-svg-forces.png)
 - **Inline SVG:** Ask why a block accelerates down a ramp and see the forces right in the answer. *Alt text: A 30° incline with labeled weight and normal-force arrows in Plethora's Obsidian Noir theme.*
 
-![Plethora Ask displays the aspirin structure, formula C₉H₈O₄, and PubChem CID 2244.](https://github.com/melpomenex/PLETHORA-tauri/releases/download/v4.0.0/02-inline-svg-aspirin.png)
+![Plethora Ask displays the aspirin structure, formula C₉H₈O₄, and PubChem CID 2244.](https://github.com/melpomenex/Plethora/releases/download/v4.0.0/02-inline-svg-aspirin.png)
 - **Molecular structure:** View aspirin’s structural formula inline, with its PubChem reference. *Alt text: Plethora Ask displays the aspirin structure, formula C₉H₈O₄, and PubChem CID 2244.*
 
-![A looping Plethora 3D viewer recording showing one labeled tetrahedral molecule rotating beside its stationary mirror image.](https://github.com/melpomenex/PLETHORA-tauri/releases/download/v4.0.0/03-rotate-enantiomers.gif)
+![A looping Plethora 3D viewer recording showing one labeled tetrahedral molecule rotating beside its stationary mirror image.](https://github.com/melpomenex/Plethora/releases/download/v4.0.0/03-rotate-enantiomers.gif)
 - **Interactive 3D:** Rotate one mirror-image molecule while the other stays put. Can you line up all four groups? *Alt text: A looping Plethora 3D viewer recording showing one labeled tetrahedral molecule rotating beside its stationary mirror image.*
 
-![Plethora's Explain figure dialog annotates a brain schematic and displays a numbered interpretation beside it.](https://github.com/melpomenex/PLETHORA-tauri/releases/download/v4.0.0/04-explain-figure.png)
+![Plethora's Explain figure dialog annotates a brain schematic and displays a numbered interpretation beside it.](https://github.com/melpomenex/Plethora/releases/download/v4.0.0/04-explain-figure.png)
 - **Explain a figure:** Select a diagram in an EPUB and get a guided explanation with numbered arrows pointing directly to the relevant visual elements. Save the annotated explanation as a visual artifact. *Alt text: Plethora's Explain figure dialog annotates a brain schematic and displays a numbered interpretation beside it.*
 
 ### Added
