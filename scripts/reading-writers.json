@@ -377,7 +377,7 @@
   },
   "src-tauri/src/database/repository.rs": {
     "sql": 22,
-    "row": 39
+    "row": 40
   },
   "src-tauri/src/database/session_analysis_repository.rs": {
     "sql": 1

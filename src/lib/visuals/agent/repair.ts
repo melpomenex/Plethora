@@ -471,11 +471,21 @@ export async function runBoundedVisualRevision(
 
       if (seen.has(extracted.trim())) break;
       seen.add(extracted.trim());
-      const localFixed = applyLocalVisualRepairs(extracted, bestReport);
-      const sanitized = sanitizeSvg(localFixed.svg);
+      const localFixed = applyLocalVisualRepairs(extracted);
+      let sanitized = sanitizeSvg(localFixed.svg);
       if (!sanitized.valid) continue;
 
-      const candidateReport = validateSvgGeometry(sanitized.sanitizedSvg);
+      let candidateReport = validateSvgGeometry(sanitized.sanitizedSvg);
+      if (candidateReport.geometrySummary) {
+        const postRepair = applyLocalVisualRepairs(sanitized.sanitizedSvg, candidateReport);
+        if (postRepair.repaired) {
+          const reSanitized = sanitizeSvg(postRepair.svg);
+          if (reSanitized.valid) {
+            sanitized = reSanitized;
+            candidateReport = validateSvgGeometry(sanitized.sanitizedSvg);
+          }
+        }
+      }
       if (isBetterReport(candidateReport, bestReport)) {
         bestSvg = sanitized.sanitizedSvg;
         bestReport = candidateReport;

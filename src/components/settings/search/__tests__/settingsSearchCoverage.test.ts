@@ -36,7 +36,7 @@ function registeredTargetIds(): Set<string> {
   for (const file of files) {
     const source = readFileSync(file, "utf8");
     for (const match of source.matchAll(/\bsearchId="([^"]+)"/g)) ids.add(match[1]);
-    for (const match of source.matchAll(/<SettingsSearchTarget\s+id="([^"]+)"/g)) ids.add(match[1]);
+    for (const match of source.matchAll(/<SettingsSearchTarget\b[^>]*\bid="([^"]+)"/g)) ids.add(match[1]);
     for (const match of source.matchAll(/data-settings-search-target="([^"]+)"/g)) ids.add(match[1]);
   }
   // The active section registers a dynamic id (`section.<activeTab>`); every

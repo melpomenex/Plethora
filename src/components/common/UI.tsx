@@ -203,8 +203,10 @@ export function NumericInput({
   const [tempValue, setTempValue] = useState<string>(
     value !== undefined && value !== null && !isNaN(value) ? String(value) : ""
   );
+  const isFocusedRef = useRef(false);
 
   useEffect(() => {
+    if (isFocusedRef.current) return;
     if (value !== undefined && value !== null && !isNaN(value)) {
       if (Number(tempValue) !== value) {
         setTempValue(String(value));
@@ -213,6 +215,13 @@ export function NumericInput({
       setTempValue("");
     }
   }, [value]);
+
+  const clampValue = (num: number) => {
+    let clamped = num;
+    if (min !== undefined && clamped < min) clamped = min;
+    if (max !== undefined && clamped > max) clamped = max;
+    return clamped;
+  };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const rawVal = e.target.value;
@@ -224,22 +233,18 @@ export function NumericInput({
 
     const num = step && step % 1 !== 0 ? parseFloat(rawVal) : parseInt(rawVal, 10);
     if (!isNaN(num)) {
-      onChange(num);
+      onChange(clampValue(num));
     }
   };
 
   const handleBlur = () => {
+    isFocusedRef.current = false;
     let num = step && step % 1 !== 0 ? parseFloat(tempValue) : parseInt(tempValue, 10);
     if (isNaN(num)) {
       num = value !== undefined && value !== null && !isNaN(value) ? value : (min ?? 0);
     }
 
-    if (min !== undefined && num < min) {
-      num = min;
-    }
-    if (max !== undefined && num > max) {
-      num = max;
-    }
+    num = clampValue(num);
 
     setTempValue(String(num));
     onChange(num);
@@ -248,6 +253,9 @@ export function NumericInput({
   return (
     <input
       type="number"
+      onFocus={() => {
+        isFocusedRef.current = true;
+      }}
       id={id}
       min={min}
       max={max}

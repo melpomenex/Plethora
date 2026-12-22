@@ -285,6 +285,7 @@ export const allNavItems: NavItem[] = [
     tabIcon: "🎓",
     tabContent: StudyPlansTab,
     closable: true,
+    capabilityId: "core_read",
   },
   {
     id: "language-learning",
@@ -295,6 +296,7 @@ export const allNavItems: NavItem[] = [
     tabIcon: "🗣️",
     tabContent: LanguageLearningTab,
     closable: true,
+    capabilityId: "core_read",
   },
 ];
 

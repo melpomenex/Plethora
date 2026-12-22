@@ -1,4 +1,12 @@
-import { NATIVE_EPUB_READING_KEY_EVENT, NATIVE_EPUB_MENU_EVENT, readNativeEpubMenuPoint, useLinuxEpubMenuRegion } from "./linuxEpubMenu";
+import {
+  NATIVE_EPUB_READING_KEY_EVENT,
+  NATIVE_EPUB_MENU_EVENT,
+  NATIVE_READER_POINTER_MOVE_EVENT,
+  readNativeEpubMenuPoint,
+  readNativeReaderPointerPoint,
+  resolveHoveredImageElement,
+  useLinuxEpubMenuRegion,
+} from "./linuxEpubMenu";
 import { buildEpubSpeechSection, type EpubSpeechSection } from "../../utils/ttsTextExtraction";
 import { useSessionCheckpoint } from "../../lib/learning-runtime/useSessionSurface";
 import { useResolvedThemeAppearance } from '../../themes/appearanceContext';
@@ -999,7 +1007,7 @@ export function EPUBViewer({
     });
   }, [settings.documents, updateSettings]);
 
-  useLinuxEpubMenuRegion(viewerRef, isReaderActive && Boolean(rendition && onContextMenu));
+  useLinuxEpubMenuRegion(viewerRef, isReaderActive && Boolean(rendition));
   const isReaderActiveRef = useRef(isReaderActive);
   isReaderActiveRef.current = isReaderActive;
   const isMobileRef = useRef(isMobile);
@@ -1992,7 +2000,7 @@ export function EPUBViewer({
               link.remove(); // Completely remove the stylesheet element
             });
 
-            const styleTags = contents.document.querySelectorAll('style:not(#epub-override-styles):not([id^="epubjs-inserted-css-"]):not([data-study-decoration])');
+            const styleTags = contents.document.querySelectorAll('style:not(#epub-override-styles):not(#plethora-embedded-image-viewer-styles):not([id^="epubjs-inserted-css-"]):not([data-study-decoration])');
             styleTags.forEach((tag: any) => {
               tag.remove();
             });
@@ -2230,41 +2238,85 @@ export function EPUBViewer({
               }
             }, { passive: true });
 
-            const handleEpubMouseOver = (e: MouseEvent) => {
-              const target = e.target as HTMLElement;
-              if (target && target.tagName === "IMG") {
-                const img = target as HTMLImageElement;
-                const rect = img.getBoundingClientRect();
-                const iframe = (contents.window?.frameElement || viewerRef.current?.querySelector("iframe")) as HTMLIFrameElement | null;
-                const iframeRect = iframe?.getBoundingClientRect();
-                if (iframeRect) {
-                  window.dispatchEvent(
-                    new CustomEvent("image-hover", {
-                      detail: {
-                        src: img.src,
-                        documentId,
-                        rect: {
-                          left: rect.left + iframeRect.left,
-                          top: rect.top + iframeRect.top,
-                          width: rect.width,
-                          height: rect.height,
-                        },
-                      },
-                    })
-                  );
-                }
+            let hoveredEpubImg: HTMLImageElement | null = null;
+            const dispatchEpubImageHover = (img: HTMLImageElement) => {
+              const src = img.currentSrc || img.src || img.getAttribute("src") || "";
+              if (!src) return;
+              const rect = img.getBoundingClientRect();
+              if (!rect.width || !rect.height) return;
+              const iframe = (contents.window?.frameElement || viewerRef.current?.querySelector("iframe")) as HTMLIFrameElement | null;
+              const iframeRect = iframe?.getBoundingClientRect();
+              if (!iframeRect) return;
+              hoveredEpubImg = img;
+              window.dispatchEvent(
+                new CustomEvent("image-hover", {
+                  detail: {
+                    src,
+                    documentId,
+                    sourceLabel: "EPUB figure",
+                    rect: {
+                      left: rect.left + iframeRect.left,
+                      top: rect.top + iframeRect.top,
+                      width: rect.width,
+                      height: rect.height,
+                    },
+                  },
+                })
+              );
+            };
+            const clearEpubImageHover = () => {
+              if (!hoveredEpubImg) return;
+              hoveredEpubImg = null;
+              window.dispatchEvent(new CustomEvent("image-leave"));
+            };
+
+            const handleEpubMouseOver = (e: globalThis.MouseEvent) => {
+              const img = resolveHoveredImageElement(e.target, contents.document);
+              if (img) dispatchEpubImageHover(img);
+            };
+
+            const handleEpubMouseOut = (e: globalThis.MouseEvent) => {
+              const img = resolveHoveredImageElement(e.target, contents.document);
+              if (img) {
+                hoveredEpubImg = null;
+                window.dispatchEvent(new CustomEvent("image-leave"));
               }
             };
 
-            const handleEpubMouseOut = (e: MouseEvent) => {
-              const target = e.target as HTMLElement;
-              if (target && target.tagName === "IMG") {
-                window.dispatchEvent(new CustomEvent("image-leave"));
+            const handleNativePointerMove = (event: Event) => {
+              const iframe = (contents.window?.frameElement || viewerRef.current?.querySelector("iframe")) as HTMLIFrameElement | null;
+              if (!iframe || !isReaderActiveRef.current) {
+                clearEpubImageHover();
+                return;
+              }
+              const point = readNativeReaderPointerPoint(event, iframe);
+              if (!point) return;
+              if (!point.inside) {
+                clearEpubImageHover();
+                return;
+              }
+              const iframeRect = iframe.getBoundingClientRect();
+              const target = contents.document.elementFromPoint?.(
+                point.x - iframeRect.left,
+                point.y - iframeRect.top,
+              );
+              const img = resolveHoveredImageElement(target ?? null, contents.document);
+              if (img) {
+                dispatchEpubImageHover(img);
+              } else {
+                clearEpubImageHover();
               }
             };
 
             contents.document.addEventListener("mouseover", handleEpubMouseOver);
             contents.document.addEventListener("mouseout", handleEpubMouseOut);
+            window.addEventListener(NATIVE_READER_POINTER_MOVE_EVENT, handleNativePointerMove);
+            annotationMenuDetachers.push(() => {
+              contents.document.removeEventListener("mouseover", handleEpubMouseOver);
+              contents.document.removeEventListener("mouseout", handleEpubMouseOut);
+              window.removeEventListener(NATIVE_READER_POINTER_MOVE_EVENT, handleNativePointerMove);
+              clearEpubImageHover();
+            });
 
             // epub.js's debounced "selected" notification can lag behind
             // right-click. Read text and CFI from the same live range instead.
@@ -2453,7 +2505,7 @@ export function EPUBViewer({
             // guided jump or steal focus from controls outside the book.
             try {
               setTimeout(() => {
-                if (!autoFocusContentRef.current) return;
+                if (!autoFocusContentRef.current || typeof document === "undefined") return;
                 const active = document.activeElement as HTMLElement | null;
                 if (
                   active &&

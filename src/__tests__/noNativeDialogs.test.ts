@@ -68,7 +68,6 @@ const PENDING_MIGRATION = [
   "src/components/settings/MCPServersSettings.tsx",
   "src/components/settings/SyncSettings.tsx",
   "src/components/settings/ThemePicker.tsx",
-  "src/components/settings/UserProfilePanel.tsx",
   "src/components/settings/VoiceBrowser.tsx",
   "src/components/settings/ChatterboxModelManager.tsx",
   "src/components/sync/OfflineSyncIndicator.tsx",

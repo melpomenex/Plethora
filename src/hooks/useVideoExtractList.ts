@@ -1,6 +1,7 @@
 import { useVideoExtractList as useVideoExtractListQuery, useDeleteVideoExtract, useSetVideoExtractQueueMembership } from './useVideoExtracts';
 import { useVideoExtractReview } from './useVideoExtractReview';
 import { useToast } from '../components/common/Toast';
+import { useModal } from '../components/common/Modal';
 import { useI18n } from '../lib/i18n';
 
 /**
@@ -14,6 +15,7 @@ export function useVideoExtractList(documentId: string) {
   const removeMutation = useDeleteVideoExtract();
   const membership = useSetVideoExtractQueueMembership();
   const toast = useToast();
+  const modal = useModal();
   const { t } = useI18n();
 
   const rate = async (id: string, rating: number) => {
@@ -26,7 +28,9 @@ export function useVideoExtractList(documentId: string) {
   };
 
   const remove = async (id: string) => {
-    if (review.isRating(id) || !confirm(t('delete.deleteExtractConfirm'))) return;
+    if (review.isRating(id)) return;
+    const confirmed = await modal.confirm(t('delete.deleteExtractConfirm'), undefined, { variant: 'danger' });
+    if (!confirmed) return;
     try {
       await removeMutation.mutateAsync(id);
       toast.success(t('videoExtract.deleted'));

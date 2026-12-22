@@ -32,14 +32,32 @@ vi.mock("../../../utils/screenshotCapture", () => ({
   base64ToBlob: vi.fn(() => new Blob(["captured"], { type: "image/png" })),
 }));
 
-function hoverImage(src = "data:image/png;base64,AA==") {
+vi.mock("../PdfFigureDialog", () => ({
+  PdfFigureDialog: ({ sourceLabel, pageNumber, onClose }: {
+    sourceLabel?: string;
+    pageNumber?: number;
+    onClose: () => void;
+  }) => (
+    <div data-testid="figure-dialog">
+      <span>{sourceLabel ?? (pageNumber !== undefined ? `Page ${pageNumber}` : "Figure")}</span>
+      <button type="button" onClick={onClose}>Close figure dialog</button>
+    </div>
+  ),
+}));
+
+function hoverImage(
+  src = "data:image/png;base64,AA==",
+  overrides: Record<string, unknown> = {},
+) {
   act(() => {
     window.dispatchEvent(new CustomEvent("image-hover", {
       detail: {
         src,
         documentId: "document-1",
         referrerUrl: "https://www.kew.org/read-and-watch/honey-fungus",
+        sourceLabel: "EPUB figure",
         rect: { left: 100, top: 80, width: 320, height: 180 },
+        ...overrides,
       },
     }));
   });
@@ -130,13 +148,92 @@ describe("ImageSaveOverlay", () => {
     });
   });
 
-  it("shows registry and image-occlusion actions for a hovered image", () => {
+  it("shows registry, image-occlusion, and explain-figure actions for a hovered image", () => {
     render(<ImageSaveOverlay />);
 
     hoverImage();
 
     expect(screen.getByTitle("Save to Image Registry")).toBeInTheDocument();
     expect(screen.getByTitle("Create image occlusion card")).toBeInTheDocument();
+    expect(screen.getByTitle("Explain figure")).toBeInTheDocument();
+  });
+
+  it("clamps overlay buttons inside the viewport when the image top is scrolled above the edge", () => {
+    render(<ImageSaveOverlay />);
+
+    hoverImage("data:image/png;base64,AA==", {
+      rect: { left: 100, top: -60, width: 320, height: 400 },
+    });
+
+    const overlay = document.querySelector('[data-image-save-overlay="true"]') as HTMLElement;
+    expect(overlay).toBeTruthy();
+    expect(Number.parseFloat(overlay.style.top)).toBeGreaterThanOrEqual(12);
+  });
+
+  it("hides overlay when the hovered image is completely off-screen", () => {
+    render(<ImageSaveOverlay />);
+
+    hoverImage("data:image/png;base64,AA==", {
+      rect: { left: 100, top: -400, width: 320, height: 180 },
+    });
+
+    expect(screen.queryByTitle("Save to Image Registry")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Explain figure")).not.toBeInTheDocument();
+  });
+
+  it("opens Explain figure dialog from an image without saving to the registry", async () => {
+    const pdfBlob = new Blob(["pdf-png"], { type: "image/png" });
+    const acquireBlob = vi.fn().mockResolvedValue({
+      blob: pdfBlob,
+      fileName: "epub-diagram.png",
+    });
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => "blob:mock-figure");
+    URL.revokeObjectURL = vi.fn();
+    const origImage = globalThis.Image;
+    class MockImage {
+      naturalWidth = 400;
+      naturalHeight = 300;
+      width = 400;
+      height = 300;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    globalThis.Image = MockImage as unknown as typeof Image;
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
+      fillStyle: "#ffffff",
+      fillRect: vi.fn(),
+      drawImage: vi.fn(),
+    })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.toDataURL = vi.fn(() => "data:image/png;base64,MOCK");
+
+    try {
+      render(<ImageSaveOverlay />);
+      hoverImage("pdf-image://doc-epub/fig-1", {
+        sourceLabel: "EPUB figure",
+        acquireBlob,
+      });
+
+      fireEvent.click(screen.getByTitle("Explain figure"));
+
+      await waitFor(() => {
+        expect(acquireBlob).toHaveBeenCalledTimes(1);
+        expect(mockApi.ingestImageBlob).not.toHaveBeenCalled();
+        expect(screen.getByTestId("figure-dialog")).toHaveTextContent("EPUB figure");
+      });
+    } finally {
+      URL.createObjectURL = origCreateObjectURL;
+      URL.revokeObjectURL = origRevokeObjectURL;
+      globalThis.Image = origImage;
+      HTMLCanvasElement.prototype.getContext = origGetContext;
+      HTMLCanvasElement.prototype.toDataURL = origToDataURL;
+    }
   });
 
   it("saves the image and launches the occlusion editor with its registry asset", async () => {
@@ -197,5 +294,30 @@ describe("ImageSaveOverlay", () => {
       );
       expect(mockToast.success).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("refuses Explain Figure when documentId is missing so privacy checks cannot be bypassed", async () => {
+    render(<ImageSaveOverlay />);
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("image-hover", {
+          detail: {
+            src: "https://example.com/figure.png",
+            sourceLabel: "Article figure",
+            rect: { left: 120, top: 90, width: 280, height: 200 },
+          },
+        }),
+      );
+    });
+
+    fireEvent.click(screen.getByTitle("Explain figure"));
+
+    await waitFor(() => {
+      expect(mockToast.error).toHaveBeenCalledWith(
+        "Explain Figure Unavailable",
+        expect.stringMatching(/privacy settings cannot be verified/i),
+      );
+    });
+    expect(screen.queryByTestId("pdf-figure-dialog")).not.toBeInTheDocument();
   });
 });

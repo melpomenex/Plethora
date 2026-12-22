@@ -27,17 +27,9 @@ jobs:
       - name: Generate triage report
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO_INPUT: ${{ github.event.inputs.repo || github.repository }}
+          LIMIT_INPUT: ${{ github.event.inputs.limit || '12' }}
         run: |
-          REPO_INPUT="${{ github.event.inputs.repo }}"
-          LIMIT_INPUT="${{ github.event.inputs.limit }}"
-
-          if [ -z "$REPO_INPUT" ]; then
-            REPO_INPUT="${{ github.repository }}"
-          fi
-          if [ -z "$LIMIT_INPUT" ]; then
-            LIMIT_INPUT="12"
-          fi
-
           scripts/gh-actions-triage.sh "$REPO_INPUT" "$LIMIT_INPUT" | tee gha-triage.md
           cat gha-triage.md >> "$GITHUB_STEP_SUMMARY"
 

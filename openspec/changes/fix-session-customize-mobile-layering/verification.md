@@ -41,7 +41,7 @@ npx tsc --noEmit && npm run build && npm run bench:check
 
 ## Physical-device verification
 
-Device: Pixel 9 Pro XL (`adb-47241FDAS006KM-7WgEBV._adb-tls-connect._tcp`), 1008×2244 at 360 dpi, wireless ADB.
+Device: Android test phone (`<DEVICE_SERIAL>`), 1008×2244 at 360 dpi, wireless ADB.
 
 ### Before (installed build 3.3.0, prior to this change)
 

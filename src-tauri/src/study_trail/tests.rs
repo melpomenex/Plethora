@@ -572,11 +572,13 @@ mod tests {
 
     #[tokio::test]
     async fn real_pdf_produces_verified_page_segments() {
-        let pdf_path = "/home/ubuntu/books/pdf/20 rules of formulating knowledge in learning.pdf";
-        if !std::path::Path::new(pdf_path).exists() {
+        let Ok(pdf_path) = std::env::var("PLETHORA_TEST_PDF_PATH") else {
+            return;
+        };
+        if !std::path::Path::new(&pdf_path).exists() {
             return;
         }
-        let pages = crate::processor::pdf::extract_pdf_pages_text(pdf_path)
+        let pages = crate::processor::pdf::extract_pdf_pages_text(&pdf_path)
             .await
             .expect("extract real PDF pages");
         assert!(!pages.is_empty(), "expected extracted PDF pages");

@@ -1379,7 +1379,7 @@ All learning analytics run locally and offline. From **Analytics** → **Overvie
 
 Connect your sleep history, circadian rhythms, and physiological telemetry directly with your learning performance in the **Learning Insights** tab (accessible via the HeartPulse icon in the desktop toolbar or mobile navigation).
 
-Inspired by Dr. Piotr Woźniak's classic SleepChart in SuperMemo, Plethora modernizes sleep and circadian tracking by pairing objective sleep observations with spaced-repetition memory retention (FSRS-7), reading sessions, and study plan mastery.
+Inspired by Dr. Piotr Woźniak's classic SleepChart, Plethora modernizes sleep and circadian tracking by pairing objective sleep observations with spaced-repetition memory retention (FSRS-7), reading sessions, and study plan mastery.
 
 ### Dashboard & Interactive Sleep Chart
 

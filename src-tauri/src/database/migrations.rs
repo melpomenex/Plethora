@@ -7234,11 +7234,18 @@ pub const MIGRATIONS: &[Migration] = &[
     ),
     Migration::new(
         "180_reading_activation",
-        "CREATE TABLE reading_consumed_invites (
+        "CREATE TABLE IF NOT EXISTS reading_consumed_invites (
             owner TEXT NOT NULL REFERENCES reading_owners(owner),
             token TEXT NOT NULL,
             PRIMARY KEY(owner,token)
         );",
+    ),
+    Migration::new(
+        "185_backfill_learning_session_lifecycle_state",
+        "UPDATE learning_sessions
+         SET lifecycle_state = status
+         WHERE status IN ('paused', 'completed', 'abandoned')
+           AND lifecycle_state != status;",
     ),
 ];
 

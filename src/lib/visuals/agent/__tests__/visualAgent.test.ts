@@ -457,3 +457,33 @@ it("stops at a repeated SVG without spending another revision", async () => {
   expect(result.svg).toBe(svg);
   expect(reviseWithModel).toHaveBeenCalledTimes(1);
 });
+
+it("repairs a revised candidate SVG using its own geometry rather than the previous report", async () => {
+  const oldSvg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="0" y="0" width="200" height="200" fill="#000"/></svg>';
+  const newSvg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="10" y="10" width="40" height="40" fill="#2563eb"/></svg>';
+  const oldReport = {
+    status: "revision_required" as const,
+    structuralValid: true,
+    visualQualityScore: 50,
+    scientificallyChecked: false,
+    issues: [],
+    geometrySummary: {
+      viewBox: { x: 0, y: 0, width: 100, height: 100 },
+      elementCount: 1,
+      textCount: 0,
+      objects: [{ id: "old", tag: "rect", bbox: { x: 0, y: 0, width: 200, height: 200 } }],
+      connectors: [],
+      labels: [],
+    },
+  };
+  const result = await runBoundedVisualRevision({
+    svg: oldSvg,
+    report: oldReport,
+    capabilities: resolveModelVisualCapabilities({ provider: "openai", modelId: "gpt-4o" }),
+    reviseWithModel: async () => ({ svg: newSvg }),
+  });
+  expect(result.improved).toBe(true);
+  expect(result.svg).toContain('viewBox="0 0 100 100"');
+});

@@ -471,6 +471,8 @@ export const PdfPageViewWrapper = memo(function PdfPageViewWrapper({
           detail: {
             src: `pdf-image://${documentId ?? "pdf"}/p${pageNumber}/${hitRegion.id}`,
             documentId,
+            pageNumber,
+            sourceLabel: `Original PDF · Page ${pageNumber}`,
             rect: clientRect,
             acquireBlob: () =>
               extractPdfImageRegionBlob({

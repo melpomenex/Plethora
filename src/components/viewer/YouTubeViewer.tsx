@@ -27,6 +27,7 @@ import {
   YoutubeLogo,
 } from "@phosphor-icons/react";
 import { useToast } from "../common/Toast";
+import { useModal } from "../common/Modal";
 import { useDocumentStore } from "../../stores";
 import { VideoFeatures } from '../video/VideoFeatures';
 import {
@@ -145,6 +146,7 @@ export function YouTubeViewer({
   compactOnMobile = false,
 }: YouTubeViewerProps) {
   const toast = useToast();
+  const modal = useModal();
   const { t } = useI18n();
   const updateDocumentInStore = useDocumentStore((state) => state.updateDocument);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -1791,7 +1793,9 @@ export function YouTubeViewer({
                   onChange={async (event) => {
                     const file = event.target.files?.[0];
                     event.target.value = "";
-                    if (!file || !normalizedVideoId || !window.confirm(t("viewer.confirmCaptionRights"))) return;
+                    if (!file || !normalizedVideoId) return;
+                    const confirmed = await modal.confirm(t("viewer.confirmCaptionRights"));
+                    if (!confirmed) return;
                     const generation = transcriptGenerationRef.current;
                     setCaptionImportError(null);
                     try {

@@ -197,6 +197,21 @@ describe("requestPaidConsent", () => {
     }));
   });
 
+  it("deduplicates concurrent consent prompts for the same kind and provider", async () => {
+    let resolvePrompt!: (value: boolean) => void;
+    const handler = vi.fn(
+      () => new Promise<boolean>((resolve) => { resolvePrompt = resolve; })
+    );
+    setPaidConsentHandler(handler);
+
+    const first = requestPaidConsent({ kind: "tts", provider: "fal", label: "Fal" });
+    const second = requestPaidConsent({ kind: "tts", provider: "fal", label: "Fal" });
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    resolvePrompt(true);
+    expect(await Promise.all([first, second])).toEqual([true, true]);
+  });
+
   it("enabling the flag via the handler clears the session denial for that kind", async () => {
     const handler = vi.fn(async () => false);
     setPaidConsentHandler(handler);

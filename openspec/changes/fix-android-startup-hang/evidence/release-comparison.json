@@ -2,7 +2,7 @@
   "recordedAt": "2026-10-12T13:07:54.623511+00:00",
   "releaseUrl": "https://github.com/melpomenex/Plethora/releases/tag/v3.2.0",
   "tagCommit": "4f363f8ff59dc8fb55be9faaab3c3fcd48434f48",
-  "certificateSha256": "7e5df003dd45df3adf373296616bdb15eec4ad577736d805b3e9c3429a711266",
+  "certificateSha256": "<REDACTED_CERT_SHA256>",
   "apks": {
     "installed": {
       "sha256": "3bd0ea67d4ed40dae0d7b68eed343257f490548fd697b278cc9ff006be20c0e1",

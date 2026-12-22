@@ -15,16 +15,18 @@ function InlineDiagram({
   conversationId,
   messageId,
   streaming,
+  partIndex,
 }: {
   part: Exclude<InlineVisualPartV2, { type: "text" }>;
   conversationId?: string;
   messageId?: string;
   streaming: boolean;
+  partIndex: number;
 }) {
   if (part.type === "spatial-demo") {
     return "demoId" in part
-      ? <InlineSpatialDisclosure key={part.demoId} demoId={part.demoId} />
-      : <InlineSpatialDisclosure key={messageId??part.rawScene} rawScene={part.rawScene} />;
+      ? <InlineSpatialDisclosure key={`${part.demoId}-${partIndex}`} demoId={part.demoId} />
+      : <InlineSpatialDisclosure key={`${messageId ?? "inline"}-${partIndex}`} rawScene={part.rawScene} />;
   }
   if (part.type === "visual") {
     return (
@@ -176,7 +178,7 @@ export const AssistantResponseContent = memo(function AssistantResponseContent({
       )}
       {visualParts.map((part,index)=><Fragment key={index}>{part.type==='text'
         ? <ResponseBody isAnswer onTimestampClick={onTimestampClick} content={part.content} markdown={markdown} className={bodyClassName}/>
-        : status === 'running' ? <span aria-busy="true">Drawing diagram…</span> : status === 'complete' && (allowSpatial || part.type !== 'spatial-demo') && <InlineDiagram part={part} conversationId={conversationId} messageId={messageId} streaming={false} />
+        : status === 'running' ? <span aria-busy="true">Drawing diagram…</span> : status === 'complete' && (allowSpatial || part.type !== 'spatial-demo') && <InlineDiagram part={part} partIndex={index} conversationId={conversationId} messageId={messageId} streaming={false} />
       }</Fragment>)}
     </>
   );

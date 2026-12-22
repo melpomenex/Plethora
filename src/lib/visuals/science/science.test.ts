@@ -256,3 +256,40 @@ it("does not serialize model labels in measurements", () => {
   );
   expect(JSON.stringify(m)).not.toMatch(/private|secret/);
 });
+it("accepts fenced JSON from model repair and re-reviews it", async () => {
+  const review = vi.fn().mockResolvedValueOnce(repair).mockResolvedValueOnce(pass);
+  const fixedSvg = raw.replace("red", "blue");
+  const out = await publishVisual(svg, {
+    question: "SVG only",
+    signal,
+    review,
+    attempts: 1,
+    revise: async () => "```json\n" + JSON.stringify({ answer: "Fixed", svg: fixedSvg }) + "\n```",
+  });
+  expect(out).toBe("Fixed\n\n```plethora-svg\n" + fixedSvg + "\n```");
+  expect(review).toHaveBeenCalledTimes(2);
+});
+it("downscales oversized SVG review PNGs before failing capture", async () => {
+  const runtime = await import("../svg/runtime");
+  const spy = vi
+    .spyOn(runtime, "renderSvgToPng")
+    .mockResolvedValueOnce({
+      dataUrl: "data:image/png;base64,iVBORw0KGgo=" + "A".repeat(360000),
+      width: 1024,
+      height: 768,
+    })
+    .mockResolvedValueOnce({
+      dataUrl: "data:image/png;base64,iVBORw0KGgo=",
+      width: 768,
+      height: 576,
+    });
+  const review = vi.fn(async () => pass);
+  const out = await publishVisual(svg, { question: "SVG only", signal, review });
+  expect(out).toBe(svg);
+  expect(spy).toHaveBeenCalledTimes(2);
+  expect(spy).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.objectContaining({ width: 768, height: 576 })
+  );
+  spy.mockRestore();
+});

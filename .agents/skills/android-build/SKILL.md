@@ -68,13 +68,13 @@ find src-tauri/gen/android -name "*.apk" -type f -exec ls -lh {} \;
 
 ## Install to a connected phone
 
-1. **Find the device.** The user's phone is a **Pixel 9 Pro XL**, serial `47241FDAS006KM`, connected over USB:
+1. **Find the device.** List connected Android devices over USB or wireless ADB:
 
    ```bash
    adb devices -l
    ```
 
-   The serial can change across reconnects, so always read it from `adb devices` rather than hardcoding it. If no device shows up:
+   Always read the target serial from `adb devices` rather than hardcoding it. If no device shows up:
    - Ask the user to plug in / authorize USB debugging on the phone.
    - The `adb` on PATH is the Homebrew one at `/opt/homebrew/bin/adb`; the SDK also ships its own at `$ANDROID_HOME/platform-tools/adb`. Either works.
 

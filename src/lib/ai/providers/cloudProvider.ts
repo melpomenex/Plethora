@@ -95,7 +95,7 @@ export function isUsableConversationConfig(row: LLMProviderConfig): boolean {
 
 /** Plans are available only for explicitly initiated chat, not background AI tasks. */
 export function getActiveConversationCloudConfig(
-  state = useLLMProvidersStore.getState()
+  state: Pick<ReturnType<typeof useLLMProvidersStore.getState>, "providers" | "defaultProviderId" | "defaultSubscription"> = useLLMProvidersStore.getState()
 ): LLMProviderConfig | null {
   const { providers, defaultProviderId, defaultSubscription } = state;
   const explicit = defaultProviderId
@@ -132,6 +132,7 @@ export function capabilitiesFromCloudConfig(
     };
   }
   const vision = VISION_CAPABLE_PROVIDERS.has(config.provider);
+  const isLocal = providerAllowsKeylessAccess(config.provider, config.baseUrl);
   return {
     textGeneration: true,
     // Design D5: cloud providers use the strict-JSON prompt fallback, not a
@@ -147,10 +148,12 @@ export function capabilitiesFromCloudConfig(
     contextTokens:
       config.provider === "ollama"
         ? (config.contextWindowTokens ?? 8192)
-        : 128000,
+        : isLocal
+          ? (config.contextWindowTokens ?? 128000)
+          : 128000,
     streaming: !isSubscriptionProvider(config.provider) || config.provider === "chatgpt-plan",
     prefixCaching: config.provider === "anthropic" || config.provider === "deepseek",
-    offlineAvailable: config.provider === "ollama",
+    offlineAvailable: isLocal,
     downloadState: "not-applicable",
   };
 }

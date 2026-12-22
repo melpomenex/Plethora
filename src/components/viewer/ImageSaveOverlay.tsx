@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { Check, CircleNotch, FrameCorners, Images } from "@phosphor-icons/react";
+import { Check, CircleNotch, FrameCorners, Images, Sparkle } from "@phosphor-icons/react";
 import { ingestImageBlob, ingestImageFromPath, ingestRemoteImage } from "../../api/image-registry";
 import { useToast } from "../common/Toast";
 import { useI18n } from "../../lib/i18n";
@@ -10,11 +10,15 @@ import {
   captureAppWindowRegion,
 } from "../../utils/screenshotCapture";
 import { acquireImageAsset } from "../../utils/imageAcquisition";
+import type { PdfFigureCrop } from "../../lib/pdf/figureTutoring";
+import { PdfFigureDialog } from "./PdfFigureDialog";
 
 export interface ImageHoverData {
   src: string;
   documentId?: string;
   referrerUrl?: string;
+  pageNumber?: number;
+  sourceLabel?: string;
   rect: {
     left: number;
     top: number;
@@ -26,6 +30,40 @@ export interface ImageHoverData {
    * fetchable DOM <img> src (e.g. an embedded image inside a PDF page canvas).
    */
   acquireBlob?: () => Promise<{ blob: Blob; fileName?: string }>;
+}
+
+const MAX_EXPLAIN_IMAGE_SIDE = 1536;
+
+async function blobToFigureCrop(blob: Blob): Promise<PdfFigureCrop> {
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Could not decode the selected image."));
+      el.src = objectUrl;
+    });
+    const naturalWidth = img.naturalWidth || img.width;
+    const naturalHeight = img.naturalHeight || img.height;
+    if (!naturalWidth || !naturalHeight) {
+      throw new Error("The selected image has no rendered pixels.");
+    }
+    const factor = Math.min(1, MAX_EXPLAIN_IMAGE_SIDE / Math.max(naturalWidth, naturalHeight));
+    const width = Math.max(1, Math.round(naturalWidth * factor));
+    const height = Math.max(1, Math.round(naturalHeight * factor));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d", { alpha: false });
+    if (!ctx) throw new Error("Canvas rendering is unavailable.");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+    const imageUrl = canvas.toDataURL("image/png");
+    return { imageUrl, width, height };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 /**
@@ -90,10 +128,19 @@ export function ImageSaveOverlay() {
   const [hoverData, setHoverData] = useState<ImageHoverData | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isCreatingOcclusion, setIsCreatingOcclusion] = useState(false);
+  const [isPreparingExplain, setIsPreparingExplain] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
+  const [explainTarget, setExplainTarget] = useState<{
+    crop: PdfFigureCrop;
+    documentId: string;
+    pageNumber?: number;
+    sourceLabel?: string;
+  } | null>(null);
   const hideTimeoutRef = useRef<number | null>(null);
   const isMouseOverButtonRef = useRef(false);
   const overlayRef = useRef<HTMLDivElement | null>(null);
+  const hoverDataRef = useRef<ImageHoverData | null>(null);
+  hoverDataRef.current = hoverData;
 
   useEffect(() => {
     const handleImageHover = (e: CustomEvent<ImageHoverData>) => {
@@ -101,9 +148,9 @@ export function ImageSaveOverlay() {
         window.clearTimeout(hideTimeoutRef.current);
         hideTimeoutRef.current = null;
       }
+      const prevSrc = hoverDataRef.current?.src;
       setHoverData(e.detail);
-      // Reset saved state if we switch to a new image hover
-      if (hoverData?.src !== e.detail.src) {
+      if (prevSrc !== e.detail.src) {
         setIsSaved(false);
       }
     };
@@ -134,7 +181,7 @@ export function ImageSaveOverlay() {
       window.removeEventListener("scroll", handleScroll, true);
       if (hideTimeoutRef.current) window.clearTimeout(hideTimeoutRef.current);
     };
-  }, [hoverData?.src]);
+  }, []);
 
   /**
    * Single acquisition path shared by Save to Registry and Create Occlusion,
@@ -243,18 +290,121 @@ export function ImageSaveOverlay() {
     }
   };
 
-  if (!hoverData) return null;
+  const acquireHoveredFigureCrop = async (target: ImageHoverData): Promise<PdfFigureCrop> => {
+    if (target.acquireBlob) {
+      const { blob } = await target.acquireBlob();
+      return blobToFigureCrop(blob);
+    }
+    const attempts: Array<() => Promise<Blob>> = [
+      () => captureElementPixels(target.src),
+      async () => {
+        const response = await fetch(target.src);
+        if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
+        return response.blob();
+      },
+    ];
+    if (isTauri()) {
+      attempts.push(async () => {
+        if (overlayRef.current) overlayRef.current.style.visibility = "hidden";
+        try {
+          await waitForNextPaint();
+          return base64ToBlob(await captureAppWindowRegion(target.rect));
+        } finally {
+          if (overlayRef.current) overlayRef.current.style.visibility = "";
+        }
+      });
+    }
+    let lastError: unknown;
+    for (const attempt of attempts) {
+      try {
+        const blob = await attempt();
+        return await blobToFigureCrop(blob);
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    throw lastError instanceof Error
+      ? lastError
+      : new Error("Could not capture the selected image.");
+  };
 
-  // Position the button near the top right of the hovered image
+  const handleExplainFigure = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (!hoverData || isSaving || isCreatingOcclusion || isPreparingExplain) return;
+    if (!hoverData.documentId) {
+      toast.error(
+        "Explain Figure Unavailable",
+        "This image is not linked to a saved document, so privacy settings cannot be verified."
+      );
+      return;
+    }
+    const target = hoverData;
+    setIsPreparingExplain(true);
+    try {
+      const crop = await acquireHoveredFigureCrop(target);
+      setExplainTarget({
+        crop,
+        documentId: target.documentId ?? "",
+        pageNumber: target.pageNumber,
+        sourceLabel: target.sourceLabel,
+      });
+      setHoverData(null);
+      setIsSaved(false);
+    } catch (error) {
+      console.error("Failed to prepare figure for explanation", error);
+      toast.error(
+        "Explain Figure Failed",
+        error instanceof Error ? error.message : "Could not capture the selected image."
+      );
+    } finally {
+      setIsPreparingExplain(false);
+    }
+  };
+
+  const explainDialog = explainTarget ? (
+    <PdfFigureDialog
+      crop={explainTarget.crop}
+      doc={{ id: explainTarget.documentId }}
+      pageNumber={explainTarget.pageNumber}
+      sourceLabel={explainTarget.sourceLabel}
+      onClose={() => setExplainTarget(null)}
+    />
+  ) : null;
+
+  if (!hoverData) return explainDialog;
+
+  const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1920;
+  const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 1080;
+  if (
+    hoverData.rect.width <= 0 ||
+    hoverData.rect.height <= 0 ||
+    hoverData.rect.top + hoverData.rect.height <= 0 ||
+    hoverData.rect.top >= viewportHeight ||
+    hoverData.rect.left + hoverData.rect.width <= 0 ||
+    hoverData.rect.left >= viewportWidth
+  ) {
+    return explainDialog;
+  }
+
+  // Position the buttons near the top right of the hovered image, clamped to the viewport.
   const buttonSize = 40;
+  const gap = 8;
   const padding = 12;
-  const top = hoverData.rect.top + padding;
-  const controlsWidth = buttonSize * 2 + 8;
-  const left = hoverData.rect.left + hoverData.rect.width - controlsWidth - padding;
+  const controlsWidth = buttonSize * 3 + gap * 2;
+  const rawTop = hoverData.rect.top + padding;
+  const minVisibleTop = padding;
+  const maxVisibleTop = Math.max(padding, Math.min(viewportHeight - buttonSize - padding, hoverData.rect.top + hoverData.rect.height - buttonSize - padding));
+  const top = Math.min(Math.max(rawTop, minVisibleTop), maxVisibleTop);
+  const rawLeft = hoverData.rect.left + hoverData.rect.width - controlsWidth - padding;
+  const left = Math.min(Math.max(rawLeft, padding), Math.max(padding, viewportWidth - controlsWidth - padding));
+  const busy = isSaving || isCreatingOcclusion || isPreparingExplain;
 
   return (
+    <>
     <div
       ref={overlayRef}
+      data-image-save-overlay="true"
       className="fixed z-[9999] pointer-events-auto"
       style={{
         top: `${top}px`,
@@ -279,8 +429,9 @@ export function ImageSaveOverlay() {
         <button
           type="button"
           onClick={handleSave}
-          disabled={isSaving || isCreatingOcclusion}
+          disabled={busy}
           title={isSaved ? "Saved to Image Registry" : "Save to Image Registry"}
+          aria-label={isSaved ? "Saved to Image Registry" : "Save to Image Registry"}
           className={cn(
             "w-10 h-full flex items-center justify-center rounded-xl transition-all duration-300 shadow-lg cursor-pointer",
             "backdrop-blur-md border",
@@ -301,8 +452,9 @@ export function ImageSaveOverlay() {
         <button
           type="button"
           onClick={handleCreateOcclusion}
-          disabled={isSaving || isCreatingOcclusion}
+          disabled={busy}
           title="Create image occlusion card"
+          aria-label="Create image occlusion card"
           className={cn(
             "h-full w-10 flex items-center justify-center rounded-xl transition-all duration-300 shadow-lg cursor-pointer",
             "backdrop-blur-md border bg-background/85 border-border/60 text-foreground",
@@ -314,8 +466,27 @@ export function ImageSaveOverlay() {
             ? <CircleNotch className="w-5 h-5 animate-spin" />
             : <FrameCorners className="w-5 h-5" />}
         </button>
+        <button
+          type="button"
+          onClick={handleExplainFigure}
+          disabled={busy}
+          title="Explain figure"
+          aria-label="Explain figure"
+          className={cn(
+            "h-full w-10 flex items-center justify-center rounded-xl transition-all duration-300 shadow-lg cursor-pointer",
+            "backdrop-blur-md border bg-background/85 border-border/60 text-foreground",
+            "hover:bg-primary hover:text-primary-foreground hover:scale-105 active:scale-95",
+            "disabled:opacity-60 animate-in fade-in zoom-in-90 duration-200"
+          )}
+        >
+          {isPreparingExplain
+            ? <CircleNotch className="w-5 h-5 animate-spin" />
+            : <Sparkle className="w-5 h-5" />}
+        </button>
       </div>
     </div>
+    {explainDialog}
+    </>
   );
 }
 

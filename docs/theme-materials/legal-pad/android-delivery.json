@@ -8,13 +8,13 @@
     "common_generated_files_equal": 9
   },
   "apk": {
-    "apk": "/Volumes/external/mac-mini/Code/legal-pad-build-20261017/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk",
+    "apk": "<BUILD_HOST>/legal-pad-build-20261017/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk",
     "bytes": 71472159,
     "abis": [
       "arm64-v8a"
     ],
     "sha256": "9ac53264312e07152bb1e08a011df40b4032c2d5b1e5fef32b079d9dca915cad",
-    "certificate_sha256": "7e5df003dd45df3adf373296616bdb15eec4ad577736d805b3e9c3429a711266",
+    "certificate_sha256": "<REDACTED_CERT_SHA256>",
     "certificate_matches_installed": true,
     "jni_method_preserved": "com.plethora.app.TauriActivity.getPluginManager()",
     "jni_method_verified_in_dex": true,
@@ -34,7 +34,7 @@
     "ui_testing": "User chose install only; fixed replacement not launched"
   },
   "device": {
-    "model": "Pixel 9 Pro XL",
+    "model": "Android test phone",
     "os": "Android 17",
     "webview": "app.vanadium.webview 155.0.8059.84.0",
     "physical_size": "1008x2244",

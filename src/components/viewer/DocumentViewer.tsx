@@ -98,6 +98,12 @@ import {
   flatOffsetOfWord,
 } from "../../utils/visibleText";
 import { ImageViewer } from "./ImageViewer";
+import {
+  NATIVE_READER_POINTER_MOVE_EVENT,
+  readNativeReaderPointerPoint,
+  resolveHoveredImageElement,
+  useLinuxEpubMenuRegion,
+} from "./linuxEpubMenu";
 import { EmbeddedImageViewer, type EmbeddedImageRequest } from "./EmbeddedImageViewer";
 import { attachEmbeddedImageViewer, embeddedImageViewerCss, type EmbeddedImageOpenDetails } from "./embeddedImageDom";
 import { XThreadViewer, isXThreadDocument } from "./XThreadViewer";
@@ -4075,24 +4081,34 @@ export function DocumentViewer({
     setPagesRendered(false);
   }, [docType, scale, zoomMode, currentDocument?.id]);
 
+  useLinuxEpubMenuRegion(
+    containerRef,
+    isTabActive && docType === "html" && Boolean(iframeElement),
+  );
+
   // Image Save hover listener
   useEffect(() => {
+    const figureSourceLabel =
+      docType === "html"
+        ? "HTML figure"
+        : docType === "markdown"
+          ? "Markdown figure"
+          : "Document figure";
+
     const handleMouseOver = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      if (
-        isTabActive &&
-        target &&
-        target.tagName === "IMG" &&
-        containerRef.current?.contains(target)
-      ) {
-        const img = target as HTMLImageElement;
+      const img = isTabActive ? resolveHoveredImageElement(e.target, window.document) : null;
+      if (img && containerRef.current?.contains(img)) {
+        const src = img.currentSrc || img.src || img.getAttribute("src") || "";
+        if (!src) return;
         const rect = img.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
         window.dispatchEvent(
           new CustomEvent("image-hover", {
             detail: {
-              src: img.src,
+              src,
               documentId,
               referrerUrl: imageReferrerUrl,
+              sourceLabel: figureSourceLabel,
               rect: {
                 left: rect.left,
                 top: rect.top,
@@ -4106,13 +4122,8 @@ export function DocumentViewer({
     };
 
     const handleMouseOut = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      if (
-        isTabActive &&
-        target &&
-        target.tagName === "IMG" &&
-        containerRef.current?.contains(target)
-      ) {
+      const img = isTabActive ? resolveHoveredImageElement(e.target, window.document) : null;
+      if (img && containerRef.current?.contains(img)) {
         window.dispatchEvent(new CustomEvent("image-leave"));
       }
     };
@@ -4123,36 +4134,72 @@ export function DocumentViewer({
 
     const iframe = iframeElement;
     let iframeDoc: Document | null = null;
+    let hoveredIframeImg: HTMLImageElement | null = null;
+    const dispatchIframeImageHover = (img: HTMLImageElement) => {
+      const src = img.currentSrc || img.src || img.getAttribute("src") || "";
+      if (!src) return;
+      const rect = img.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const iframeRect = iframe?.getBoundingClientRect();
+      if (!iframeRect) return;
+      hoveredIframeImg = img;
+      window.dispatchEvent(
+        new CustomEvent("image-hover", {
+          detail: {
+            src,
+            documentId,
+            referrerUrl: imageReferrerUrl,
+            sourceLabel: figureSourceLabel,
+            rect: {
+              left: rect.left + iframeRect.left,
+              top: rect.top + iframeRect.top,
+              width: rect.width,
+              height: rect.height,
+            },
+          },
+        })
+      );
+    };
+    const clearIframeImageHover = () => {
+      if (!hoveredIframeImg) return;
+      hoveredIframeImg = null;
+      window.dispatchEvent(new CustomEvent("image-leave"));
+    };
+
     const handleIframeMouseOver = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      if (target && target.tagName === "IMG") {
-        const img = target as HTMLImageElement;
-        const rect = img.getBoundingClientRect();
-        const iframeRect = iframe?.getBoundingClientRect();
-        if (iframeRect) {
-          window.dispatchEvent(
-            new CustomEvent("image-hover", {
-              detail: {
-                src: img.src,
-                documentId,
-                referrerUrl: imageReferrerUrl,
-                rect: {
-                  left: rect.left + iframeRect.left,
-                  top: rect.top + iframeRect.top,
-                  width: rect.width,
-                  height: rect.height,
-                },
-              },
-            })
-          );
-        }
-      }
+      const img = resolveHoveredImageElement(e.target, iframeDoc);
+      if (img) dispatchIframeImageHover(img);
     };
 
     const handleIframeMouseOut = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      if (target && target.tagName === "IMG") {
+      const img = resolveHoveredImageElement(e.target, iframeDoc);
+      if (img) {
+        hoveredIframeImg = null;
         window.dispatchEvent(new CustomEvent("image-leave"));
+      }
+    };
+
+    const handleNativePointerMove = (event: Event) => {
+      if (!isTabActive || !iframe || !iframeDoc) {
+        clearIframeImageHover();
+        return;
+      }
+      const point = readNativeReaderPointerPoint(event, iframe);
+      if (!point) return;
+      if (!point.inside) {
+        clearIframeImageHover();
+        return;
+      }
+      const iframeRect = iframe.getBoundingClientRect();
+      const target = iframeDoc.elementFromPoint?.(
+        point.x - iframeRect.left,
+        point.y - iframeRect.top,
+      );
+      const img = resolveHoveredImageElement(target ?? null, iframeDoc);
+      if (img) {
+        dispatchIframeImageHover(img);
+      } else {
+        clearIframeImageHover();
       }
     };
 
@@ -4176,6 +4223,7 @@ export function DocumentViewer({
 
     if (iframe) {
       iframe.addEventListener("load", attachToIframe);
+      window.addEventListener(NATIVE_READER_POINTER_MOVE_EVENT, handleNativePointerMove);
       attachToIframe();
     }
 
@@ -4184,6 +4232,7 @@ export function DocumentViewer({
       mainDoc.removeEventListener("mouseout", handleMouseOut);
       if (iframe) {
         iframe.removeEventListener("load", attachToIframe);
+        window.removeEventListener(NATIVE_READER_POINTER_MOVE_EVENT, handleNativePointerMove);
       }
       if (iframeDoc) {
         try {
@@ -4192,8 +4241,9 @@ export function DocumentViewer({
           iframeDoc.removeEventListener("mouseout", handleIframeMouseOut);
         } catch { /* ignore */ }
       }
+      clearIframeImageHover();
     };
-  }, [documentId, iframeElement, imageReferrerUrl, isTabActive]);
+  }, [docType, documentId, iframeElement, imageReferrerUrl, isTabActive]);
 
   // Save scroll progress when switching away from document view (e.g., to extracts or cards)
   const prevViewModeRef = useRef<ViewMode | null>(null);

@@ -3,7 +3,61 @@ import { invoke, nativePlatform } from "../../lib/tauri";
 
 export const NATIVE_EPUB_MENU_EVENT = "plethora:native-epub-menu";
 export const NATIVE_EPUB_READING_KEY_EVENT = "plethora:native-epub-reading-key";
+export const NATIVE_READER_POINTER_MOVE_EVENT = "plethora:native-reader-pointer-move";
 let nextOwner = 0;
+
+/**
+ * Resolve an <img> element from a DOM event target, handling both HTML
+ * uppercase `IMG` and XHTML lowercase `img` (common in EPUB sections), as well
+ * as the `.document-image-viewer-wrap` span created around embedded images.
+ */
+export function resolveHoveredImageElement(
+  target: EventTarget | null,
+  doc?: Document | null,
+): HTMLImageElement | null {
+  if (!target || typeof target !== "object") return null;
+  const el = target as Element;
+  if (typeof el.tagName === "string" && el.tagName.toUpperCase() === "IMG") {
+    return el as HTMLImageElement;
+  }
+  const view = doc?.defaultView;
+  const isElement = typeof el.closest === "function" && (!view || target instanceof view.Element);
+  if (isElement) {
+    const wrapped = el.closest("[data-embedded-image-viewer-wrap]")?.querySelector("img");
+    if (wrapped) return wrapped as HTMLImageElement;
+  }
+  return null;
+}
+
+/**
+ * Read a native pointer-move event emitted by Linux WebKitGTK for
+ * script-disabled iframes (EPUB / HTML), checking that the given iframe is
+ * actually under the pointer in the top-level document.
+ */
+export function readNativeReaderPointerPoint(
+  event: Event,
+  frame: HTMLIFrameElement,
+): { x: number; y: number; inside: boolean } | null {
+  const detail = (event as CustomEvent<{ x?: number; y?: number; inside?: boolean }>).detail;
+  if (
+    typeof detail?.x !== "number" ||
+    typeof detail?.y !== "number" ||
+    !Number.isFinite(detail.x) ||
+    !Number.isFinite(detail.y)
+  ) {
+    return null;
+  }
+  if (!detail.inside) {
+    return { x: detail.x, y: detail.y, inside: false };
+  }
+  const topDoc = frame.ownerDocument;
+  const hit = topDoc.elementFromPoint?.(detail.x, detail.y);
+  // If the pointer is over the floating ImageSaveOverlay itself, keep it visible.
+  if (hit && hit.closest?.("[data-image-save-overlay='true']")) {
+    return null;
+  }
+  return { x: detail.x, y: detail.y, inside: hit === frame };
+}
 
 export function useLinuxEpubMenuRegion(root: RefObject<HTMLDivElement | null>, enabled: boolean) {
   useEffect(() => {

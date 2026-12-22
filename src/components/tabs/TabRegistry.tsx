@@ -234,6 +234,8 @@ export const TAB_TYPE_TO_CAPABILITY: Partial<Record<TabType, PlatformCapabilityI
   documents: "tab_documents",
   analytics: "tab_analytics",
   "learning-insights": "tab_learning_insights",
+  "study-plans": "core_read",
+  "language-learning": "core_read",
   settings: "tab_settings",
   extracts: "tab_extracts",
   "image-registry": "tab_image_registry",

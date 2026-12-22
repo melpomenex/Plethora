@@ -198,16 +198,16 @@ if (fs.existsSync(changelogPath)) {
 console.log('Files updated successfully.');
 
 // --- 5. Commit, tag, push, release ----------------------------------------
+const commitMsgFile = path.join(rootDir, '.commit-msg.tmp');
+const notesFile = path.join(rootDir, '.release-notes.tmp.md');
 try {
-  console.log('Staging files...');
-  execSync('git add -A', { stdio: 'inherit', cwd: rootDir });
+  console.log('Staging tracked release files...');
+  execSync('git add -u', { stdio: 'inherit', cwd: rootDir });
 
   console.log('Creating commit...');
   const commitMsg = `chore: release v${newVersion}\n\n${releaseNotes}`;
-  const commitMsgFile = path.join(rootDir, '.commit-msg.tmp');
   fs.writeFileSync(commitMsgFile, commitMsg, 'utf8');
   execSync(`git commit -F .commit-msg.tmp`, { stdio: 'inherit', cwd: rootDir });
-  fs.unlinkSync(commitMsgFile);
 
   console.log('Creating tag...');
   execSync(`git tag -a v${newVersion} -m "v${newVersion}"`, { stdio: 'inherit', cwd: rootDir });
@@ -216,13 +216,11 @@ try {
   execSync(`git push origin main && git push origin v${newVersion}`, { stdio: 'inherit', cwd: rootDir });
 
   console.log('Creating GitHub Release...');
-  const notesFile = path.join(rootDir, '.release-notes.tmp.md');
   fs.writeFileSync(notesFile, releaseNotes + '\n', 'utf8');
   execSync(`gh release create v${newVersion} -t "v${newVersion}" -F .release-notes.tmp.md`, {
     stdio: 'inherit',
     cwd: rootDir,
   });
-  fs.unlinkSync(notesFile);
 
   // Re-attach browser extension XPI if present
   try {
@@ -260,6 +258,12 @@ try {
 } catch (err) {
   console.error('Git/GitHub release step failed:', err.message);
   console.error('Version files were bumped and committed locally; finish the release manually if needed.');
+} finally {
+  for (const tmp of [commitMsgFile, notesFile]) {
+    if (fs.existsSync(tmp)) {
+      try { fs.unlinkSync(tmp); } catch (_) {}
+    }
+  }
 }
 }
 

@@ -1357,7 +1357,7 @@ Todos los análisis de aprendizaje se ejecutan localmente y sin conexión. Desde
 
 Conecte su historial de sueño, ritmos circadianos y telemetría fisiológica directamente con su rendimiento de aprendizaje en la pestaña **Learning Insights** (accesible a través del ícono HeartPulse en la barra de herramientas del escritorio o en la navegación móvil).
 
-Inspirándose en el clásico SleepChart del Dr. Piotr Woźniak en SuperMemo, Plethora moderniza el sueño y el seguimiento circadiano al combinar observaciones objetivas del sueño con retención de memoria de repeticiones espaciadas (FSRS-7), sesiones de lectura y dominio del plan de estudio.
+Inspirándose en el clásico SleepChart del Dr. Piotr Woźniak, Plethora moderniza el sueño y el seguimiento circadiano al combinar observaciones objetivas del sueño con retención de memoria de repeticiones espaciadas (FSRS-7), sesiones de lectura y dominio del plan de estudio.
 
 ### Panel de control y gráfico interactivo del sueño
 

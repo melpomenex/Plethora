@@ -16,6 +16,7 @@ import {
   pruneMediaCompatibilityCache,
 } from "../../api/mediaCompatibility";
 import { SettingsSearchTarget } from "./search/SettingsSearchNavigation";
+import { useModal } from "../common/Modal";
 import { cn } from "../../utils";
 
 function formatBytes(bytes: number): string {
@@ -25,6 +26,7 @@ function formatBytes(bytes: number): string {
 
 export function MediaPlaybackSettings() {
   const { t } = useI18n();
+  const modal = useModal();
   const { settings, updateSettingsCategory } = useSettingsStore();
   const media: MediaPlaybackSettings = settings.mediaPlayback ?? defaultSettings.mediaPlayback;
   const [usage, setUsage] = useState<MediaCacheUsage | null>(null);
@@ -87,7 +89,12 @@ export function MediaPlaybackSettings() {
 
   const clearCache = async () => {
     if (!isTauri()) return;
-    if (!window.confirm(t("settings.mediaCache.clearConfirm", "Clear all prepared video copies? Original videos are not affected."))) {
+    const confirmed = await modal.confirm(
+      t("settings.mediaCache.clearConfirm", "Clear all prepared video copies? Original videos are not affected."),
+      t("settings.mediaCache.clearTitle", "Clear Media Cache"),
+      { variant: "danger" }
+    );
+    if (!confirmed) {
       return;
     }
     setBusy(true);

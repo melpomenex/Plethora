@@ -16,10 +16,12 @@ import {
   type FigureExplanation, type PdfFigureCrop,
 } from "../../lib/pdf/figureTutoring";
 
-export function PdfFigureDialog({ crop, doc, pageNumber, onClose }: {
+export function PdfFigureDialog({ crop, doc, pageNumber, title, sourceLabel, onClose }: {
   crop: PdfFigureCrop;
   doc: Pick<Document, "id" | "isAiExcluded" | "isLocalOnly" | "metadata">;
-  pageNumber: number;
+  pageNumber?: number;
+  title?: string;
+  sourceLabel?: string;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -122,22 +124,30 @@ export function PdfFigureDialog({ crop, doc, pageNumber, onClose }: {
       }
       // Never authorize a stale document or a different model/endpoint than was
       // disclosed. Default to no request if the document can't be reloaded.
+      let sourcePolicy = {
+        isAiExcluded: currentDoc.current.isAiExcluded || currentDoc.current.metadata?.isAiExcluded,
+        isLocalOnly: currentDoc.current.isLocalOnly || currentDoc.current.metadata?.isLocalOnly,
+      };
+      if (!doc.id) {
+        setError("The source document is unavailable, so privacy settings cannot be verified.");
+        return;
+      }
       const fresh = await getDocumentAuto(doc.id);
       if (controller.signal.aborted) return;
       if (!fresh || currentDoc.current.id !== doc.id) {
         setError("The source document is no longer available.");
         return;
       }
+      const flags = normalizeDocumentPrivacy(fresh);
+      sourcePolicy = {
+        isAiExcluded: flags.isAiExcluded || sourcePolicy.isAiExcluded,
+        isLocalOnly: flags.isLocalOnly || sourcePolicy.isLocalOnly,
+      };
       const latest = useLLMProvidersStore.getState().getProvider(selected.id);
       if (!latest || latest !== selected) {
         setError("The model settings changed. Review the new settings before trying again.");
         return;
       }
-      const flags = normalizeDocumentPrivacy(fresh);
-      const sourcePolicy = {
-        isAiExcluded: flags.isAiExcluded || currentDoc.current.isAiExcluded || currentDoc.current.metadata?.isAiExcluded,
-        isLocalOnly: flags.isLocalOnly || currentDoc.current.isLocalOnly || currentDoc.current.metadata?.isLocalOnly,
-      };
       const localOnly = useSettingsStore.getState().settings.ai.strictLocalOnly === true;
       const blocked = figureModelBlock(sourcePolicy, localOnly, latest);
       if (blocked) {
@@ -221,8 +231,12 @@ export function PdfFigureDialog({ crop, doc, pageNumber, onClose }: {
     >
       <header className="mb-4 flex items-start justify-between gap-3">
         <div>
-          <h2 id={heading} className="text-lg font-semibold">Explain PDF figure</h2>
-          <p className="text-sm text-muted-foreground">Original PDF · Page {pageNumber} · Selected region</p>
+          <h2 id={heading} className="text-lg font-semibold">
+            {title ?? (pageNumber !== undefined ? "Explain PDF figure" : "Explain figure")}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {sourceLabel ?? (pageNumber !== undefined ? `Original PDF · Page ${pageNumber} · Selected region` : "Selected figure")}
+          </p>
         </div>
         <button autoFocus type="button" className="rounded-md border border-border px-3 py-2 text-sm hover:bg-muted" onClick={() => dialog.current?.close()}>Close</button>
       </header>
@@ -233,7 +247,7 @@ export function PdfFigureDialog({ crop, doc, pageNumber, onClose }: {
               src={crop.imageUrl}
               width={crop.width}
               height={crop.height}
-              alt={'Selected region of the original PDF, page ' + pageNumber}
+              alt={pageNumber !== undefined ? 'Selected region of the original PDF, page ' + pageNumber : (sourceLabel ?? "Selected figure")}
               className="block h-auto w-full"
             />
             {showCallouts && callouts.length > 0 && (
@@ -362,11 +376,11 @@ export function PdfFigureDialog({ crop, doc, pageNumber, onClose }: {
                         },
                       },
                       {
-                        title: `PDF Figure (p.${pageNumber})`,
+                        title: pageNumber !== undefined ? `PDF Figure (p.${pageNumber})` : (sourceLabel ?? "Figure"),
                         description: result.summary,
                         provenance: {
                           kind: "source-annotated",
-                          sourceRefs: [{ page: pageNumber }],
+                          sourceRefs: pageNumber !== undefined ? [{ page: pageNumber }] : [],
                         },
                       }
                     );

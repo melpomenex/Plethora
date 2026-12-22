@@ -148,7 +148,15 @@ export async function publishVisual(answer: string, o: Options): Promise<string>
           if (o.review) {
             failure = "image_capture_failure";
             const { renderSvgToPng } = await import("../svg/runtime");
-            image = (await renderSvgToPng(artifact.sanitizedSvg, { signal })).dataUrl;
+            const rendered = await renderSvgToPng(artifact.sanitizedSvg, { signal });
+            image = rendered.dataUrl;
+            let width = rendered.width;
+            let height = rendered.height;
+            for (let step = 0; image.length > 350000 && step < 4 && Math.max(width, height) > 256; step++) {
+              width = Math.max(1, Math.round(width * 0.75));
+              height = Math.max(1, Math.round(height * 0.75));
+              image = (await renderSvgToPng(artifact.sanitizedSvg, { width, height, signal })).dataUrl;
+            }
           }
         }
         check();
@@ -220,7 +228,10 @@ export async function publishVisual(answer: string, o: Options): Promise<string>
     try {
       const revision = await o.revise(prompt);
       failure = "repair_exhausted";
-      const next = JSON.parse(revision);
+      const trimmedRevision = revision.trim();
+      const next = JSON.parse(
+        trimmedRevision.match(/^```(?:json)?\s*([\s\S]+?)\s*```$/i)?.[1] ?? trimmedRevision
+      );
       check();
       if (
         typeof next.answer !== "string" ||

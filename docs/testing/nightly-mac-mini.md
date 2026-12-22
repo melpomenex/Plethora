@@ -39,7 +39,7 @@ Create `~/Library/LaunchAgents/com.plethora.nightly.plist`:
     <array>
         <string>/bin/bash</string>
         <string>-c</string>
-        <string>cd /Volumes/external/mac-mini/Code/Plethora && npm run test:ios:nightly</string>
+        <string>cd /path/to/Plethora && npm run test:ios:nightly</string>
     </array>
     <key>StartCalendarInterval</key>
     <dict>

@@ -1357,7 +1357,7 @@ Alle Lernanalysen werden lokal und offline ausgeführt. Über **Analytics** → 
 
 Verknüpfen Sie Ihren Schlafverlauf, Ihre zirkadianen Rhythmen und Ihre physiologische Telemetrie direkt mit Ihrer Lernleistung auf der Registerkarte **Learning Insights** (zugänglich über das HeartPulse-Symbol in der Desktop-Symbolleiste oder über die mobile Navigation).
 
-Inspiriert von Dr. Piotr Woźniaks klassischem SleepChart in SuperMemo modernisiert Plethora die Schlaf- und zirkadiane Verfolgung, indem es objektive Schlafbeobachtungen mit räumlicher Wiederholungsspeicherung (FSRS-7), Lesesitzungen und der Beherrschung von Lernplänen kombiniert.
+Inspiriert von Dr. Piotr Woźniaks klassischem SleepChart modernisiert Plethora die Schlaf- und zirkadiane Verfolgung, indem es objektive Schlafbeobachtungen mit räumlicher Wiederholungsspeicherung (FSRS-7), Lesesitzungen und der Beherrschung von Lernplänen kombiniert.
 
 ### Dashboard und interaktives Schlafdiagramm
 

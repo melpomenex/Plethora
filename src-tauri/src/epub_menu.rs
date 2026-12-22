@@ -56,7 +56,7 @@ pub(crate) fn attach(window: &tauri::WebviewWindow) {
         glib::Propagation,
         prelude::WidgetExt,
     };
-    use std::{cell::RefCell, collections::HashSet, rc::Rc};
+    use std::{cell::Cell, cell::RefCell, collections::HashSet, rc::Rc, time::Instant};
     use tauri::Manager;
     use webkit2gtk::{HitTestResultExt, WebViewExt};
 
@@ -103,6 +103,40 @@ pub(crate) fn attach(window: &tauri::WebviewWindow) {
             // The app checks focus in the active EPUB and uses the ordinary
             // shortcut handler. Other fields retain WebKit's own key delivery.
             let script = format!("window.dispatchEvent(new CustomEvent('plethora:native-epub-reading-key',{{detail:{digit}}}))");
+            view.run_javascript(&script, None::<&webkit2gtk::gio::Cancellable>, |_| {});
+            Propagation::Proceed
+        });
+        let app_for_motion = app.clone();
+        let last_motion = Rc::new(Cell::new((0.0_f64, 0.0_f64, Instant::now(), false)));
+        view.connect_motion_notify_event(move |view, event| {
+            let (raw_x, raw_y) = event.position();
+            let zoom = view.zoom_level();
+            if !zoom.is_finite() || zoom <= 0.0 {
+                return Propagation::Proceed;
+            }
+            let (x, y) = (raw_x / zoom, raw_y / zoom);
+            if !x.is_finite() || !y.is_finite() {
+                return Propagation::Proceed;
+            }
+            let (prev_x, prev_y, prev_at, was_inside) = last_motion.get();
+            let inside = app_for_motion
+                .state::<EpubMenuState>()
+                .0
+                .lock()
+                .is_ok_and(|regions| regions.values().any(|r| r.contains(x, y)));
+            // Avoid waking JS when moving outside any registered reader region.
+            if !inside && !was_inside {
+                return Propagation::Proceed;
+            }
+            let moved = (x - prev_x).hypot(y - prev_y) >= 3.0;
+            let elapsed_ms = prev_at.elapsed().as_millis();
+            if inside == was_inside && (!moved || elapsed_ms < 50) {
+                return Propagation::Proceed;
+            }
+            last_motion.set((x, y, Instant::now(), inside));
+            let script = format!(
+                "window.dispatchEvent(new CustomEvent('plethora:native-reader-pointer-move',{{detail:{{x:{x},y:{y},inside:{inside}}}}}))"
+            );
             view.run_javascript(&script, None::<&webkit2gtk::gio::Cancellable>, |_| {});
             Propagation::Proceed
         });

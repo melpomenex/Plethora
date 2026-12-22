@@ -1,4 +1,7 @@
-import { getActiveConversationCloudConfig } from "../../lib/ai/providers/cloudProvider";
+import { getActiveConversationCloudConfig, isUsableConversationConfig } from "../../lib/ai/providers/cloudProvider";
+import { isSubscriptionProvider, providerAllowsKeylessAccess, providerRequiresApiKey, type ConfiguredLLMProvider } from "../../utils/llmProviderUtils";
+import { AssistantModelPicker, type AssistantProviderOption, type AssistantProviderStatus } from "../assistant/AssistantModelPicker";
+import type { AssistantProviderId } from "../../utils/assistantProvider";
 import { libraryGenerationFailureMessage, libraryGenerationFailureContext } from "../../lib/ai/libraryGenerationFailure";
 import { PinnedCloudProvider } from "../../lib/ai/providers/cloudProvider";
 import { allowsChatCardCreation } from "../../lib/ai/assistant/toolCallParser";
@@ -42,6 +45,7 @@ import {
   FloppyDisk,
   Gear,
   Globe,
+  Lightning,
   List,
   PaperPlaneTilt,
   Square,
@@ -52,6 +56,8 @@ import {
   TextT,
   Trash,
   X,
+  Code,
+  Waves,
 } from "@phosphor-icons/react";
 import { AssistantResponseContent } from "../common/AssistantResponseContent";
 import { getAssistantAnswer, parseAssistantThinking } from "../../utils/assistantThinking";
@@ -199,6 +205,8 @@ export function DocumentQATab() {
     status: "idle" | "loading" | "ready";
   }>({ status: "idle" });
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
+  const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
+  const modelPickerTriggerRef = useRef<HTMLButtonElement>(null);
 
   const isMobile = useMobileShell();
   const [showClearConfirm, setShowClearConfirm] = useState(false);
@@ -303,6 +311,57 @@ export function DocumentQATab() {
   const notebookFeatureEnabled = useSettingsStore((state) => state.settings.features.notebooklmEnabled);
   const analyticsEnabled = useSettingsStore((state) => state.settings.privacy.analyticsEnabled);
   const { t } = useI18n();
+  const configuredProvidersList = useLLMProvidersStore((state) => state.providers);
+  const defaultProviderId = useLLMProvidersStore((state) => state.defaultProviderId);
+  const activeConversationProvider = useMemo(
+    () => getActiveConversationCloudConfig({ providers: configuredProvidersList, defaultProviderId, defaultSubscription: defaultSubscriptionModel }),
+    [configuredProvidersList, defaultProviderId, defaultSubscriptionModel],
+  );
+  const providerOptions = useMemo<AssistantProviderOption[]>(() => {
+    const base: AssistantProviderOption[] = [
+      { id: "openai", name: "OpenAI", icon: Lightning, color: "text-emerald-500", gradient: "from-emerald-500/15 to-teal-500/5", breathingDot: "bg-emerald-500" },
+      { id: "anthropic", name: "Anthropic", icon: Sparkle, color: "text-orange-500", gradient: "from-orange-500/15 to-amber-500/5", breathingDot: "bg-orange-500" },
+      { id: "gemini", name: "Gemini", icon: Sparkle, color: "text-blue-400", gradient: "from-blue-400/15 to-indigo-500/5", breathingDot: "bg-blue-400" },
+      { id: "ollama", name: "Ollama", icon: Code, color: "text-cyan-500", gradient: "from-cyan-500/15 to-blue-500/5", breathingDot: "bg-cyan-500" },
+      { id: "openrouter", name: "OpenRouter", icon: Gear, color: "text-primary", gradient: "", breathingDot: "bg-primary" },
+      { id: "deepseek", name: "DeepSeek", icon: Waves, color: "text-blue-500", gradient: "from-blue-500/15 to-sky-500/5", breathingDot: "bg-blue-500" },
+    ];
+    for (const config of configuredProvidersList) {
+      if (!config.enabled || !isSubscriptionProvider(config.provider)) continue;
+      if (base.some((item) => item.id === config.provider)) continue;
+      const name = config.provider === "chatgpt-plan" ? "ChatGPT Plan" : config.provider === "copilot-plan" ? "GitHub Copilot" : "MiniMax Plan";
+      base.push({ id: config.provider, name, icon: Sparkle, color: "text-primary", gradient: "", breathingDot: "bg-primary" });
+    }
+    return base;
+  }, [configuredProvidersList]);
+  const getProviderStatus = useCallback((providerId: AssistantProviderId): AssistantProviderStatus => {
+    const config = configuredProvidersList.find((p) => p.provider === providerId);
+    if (!config) return "not-configured";
+    if (!config.enabled) return "disabled";
+    if (providerRequiresApiKey(providerId as ConfiguredLLMProvider, config.baseUrl || "") && !config.apiKey?.trim()) return "key-missing";
+    return "active";
+  }, [configuredProvidersList]);
+  const activePickerProvider: AssistantProviderId = activeConversationProvider?.provider ?? defaultSubscriptionModel ?? "openai";
+  const activeProviderLabel = useMemo(() => {
+    const option = providerOptions.find((item) => item.id === activePickerProvider);
+    if (!activeConversationProvider) return t("qaWorkspace.configure");
+    const model = activeConversationProvider.model?.trim();
+    return model ? `${option?.name ?? activeConversationProvider.provider} · ${model}` : (option?.name ?? activeConversationProvider.provider);
+  }, [activeConversationProvider, activePickerProvider, providerOptions, t]);
+  const handleSelectProviderFromPicker = useCallback((providerId: AssistantProviderId) => {
+    const matches = configuredProvidersList.filter((p) => p.provider === providerId);
+    const usable = matches.find(isUsableConversationConfig);
+    if (usable) {
+      useLLMProvidersStore.setState({
+        defaultProviderId: usable.id,
+        defaultSubscription: isSubscriptionProvider(usable.provider) ? usable.provider : undefined,
+      });
+      setProviderError(null);
+    } else {
+      openWorkspaceSettings();
+    }
+    setIsModelPickerOpen(false);
+  }, [configuredProvidersList]);
 
   const qaTurnSourceRef = useRef<FrozenAssistantSource | undefined>(undefined);
   useEffect(() => () => qaAbortRef.current?.abort(), []);
@@ -1596,7 +1655,7 @@ export function DocumentQATab() {
         return;
       }
 
-      const eligible = eligibleQaSources(documents, mentionedDocumentIds, activeCollectionId, provider.provider !== "ollama");
+      const eligible = eligibleQaSources(documents, mentionedDocumentIds, activeCollectionId, !providerAllowsKeylessAccess(provider.provider, provider.baseUrl));
       if (mentionedDocumentIds.some((id) => !eligible.some((doc) => doc.id === id))) throw new Error("qaWorkspace.sourceUnavailable");
 
       let focusedSectionContext: FocusedSectionContextResult | null = null;
@@ -2208,6 +2267,49 @@ export function DocumentQATab() {
               aria-label={t("qaWorkspace.chooseSources")} onClick={() => setSourcePickerOpen(true)}>
               <BookOpen className="shrink-0" aria-hidden="true" /><span className="min-w-0 break-words">{effectiveScopeLabel}</span>
             </Button>
+            <div className="relative">
+              <Button
+                ref={modelPickerTriggerRef}
+                variant="outlined"
+                className="min-w-0 max-w-[16rem] justify-start px-3 text-left text-xs"
+                disabled={isProcessing}
+                aria-label={t("assistant.modelPicker.title")}
+                aria-expanded={isModelPickerOpen}
+                aria-haspopup="menu"
+                onClick={() => setIsModelPickerOpen((open) => !open)}
+                data-qa-model-picker-trigger
+              >
+                <Sparkle className="shrink-0" aria-hidden="true" />
+                <span className="truncate">{activeProviderLabel}</span>
+              </Button>
+              {isModelPickerOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40 bg-transparent"
+                    onClick={() => setIsModelPickerOpen(false)}
+                  />
+                  <div
+                    data-qa-model-menu
+                    className="absolute bottom-full left-0 mb-2 flex min-h-0 w-72 max-w-[90vw] flex-col overflow-hidden z-50 glass-panel-heavy rounded-xl border border-glass-border/40 shadow-glass-lg p-3 bg-card/95 backdrop-blur-md"
+                  >
+                    <AssistantModelPicker
+                      variant="desktop"
+                      providers={providerOptions}
+                      configuredProviders={configuredProvidersList}
+                      activeProvider={activePickerProvider}
+                      getStatus={getProviderStatus}
+                      onSelect={handleSelectProviderFromPicker}
+                      onConfigure={() => {
+                        setIsModelPickerOpen(false);
+                        openWorkspaceSettings();
+                      }}
+                      onClose={() => setIsModelPickerOpen(false)}
+                      returnFocusRef={modelPickerTriggerRef}
+                    />
+                  </div>
+                </>
+              )}
+            </div>
             {defaultSubscriptionModel === "chatgpt-plan" && !strictLocalOnly && (
               <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer"
                 className="text-sm text-on-surface-variant underline">ChatGPT plan usage</a>

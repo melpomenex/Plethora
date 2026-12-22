@@ -28,4 +28,3 @@ Automatic document slots rotate `R → F → P → R`:
 
 - Typed commands: `get_reading_stop_context`, `submit_reading_stop`, and MCP `reading_continuation_action`.
 - Legacy `rate_document`, `rate_document_engaging`, and MCP `rate_document` refuse migrated live documents (`reading_projection` with `deleted = 0`).
-- Sync requires `x-plethora-sync-protocol-version: 1` and `x-plethora-reading-epoch: 2` with `reading_continuation_v2` `append_event` operations once an owner is upgraded to epoch 2.

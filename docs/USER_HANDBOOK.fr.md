@@ -1356,7 +1356,7 @@ Toutes les analyses d'apprentissage s'exécutent localement et hors ligne. Depui
 
 Connectez votre historique de sommeil, vos rythmes circadiens et votre télémétrie physiologique directement à vos performances d'apprentissage dans l'onglet **Learning Insights** (accessible via l'icône HeartPulse dans la barre d'outils du bureau ou la navigation mobile).
 
-Inspiré du classique SleepChart du Dr Piotr Woźniak dans SuperMemo, Plethora modernise le suivi du sommeil et du rythme circadien en associant des observations objectives du sommeil à la rétention de mémoire à répétition espacée (FSRS-7), aux séances de lecture et à la maîtrise du plan d'étude.
+Inspiré du classique SleepChart du Dr Piotr Woźniak, Plethora modernise le suivi du sommeil et du rythme circadien en associant des observations objectives du sommeil à la rétention de mémoire à répétition espacée (FSRS-7), aux séances de lecture et à la maîtrise du plan d'étude.
 
 ### Tableau de bord et graphique interactif du sommeil
 

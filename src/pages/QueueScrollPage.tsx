@@ -45,6 +45,7 @@ import { useDocumentStore } from "../stores/documentStore";
 import { defaultSettings, useSettingsStore } from "../stores/settingsStore";
 import { useLanguageProfileStore } from "../stores/languageProfileStore";
 import { DocumentViewer } from "../components/viewer/DocumentViewerWrapper";
+import { resolveHoveredImageElement } from "../components/viewer/linuxEpubMenu";
 import { AudiobookViewer } from "../components/viewer/AudiobookViewer";
 import { GLOBAL_AUDIO_PLAYBACK_ENABLED } from "../services/audio/audioPlaybackRollout";
 import { useAudioPlaybackStore } from "../stores/audioPlaybackStore";
@@ -1101,14 +1102,17 @@ export function QueueScrollPage() {
   // Image Save hover listener for RSS articles / direct images inside QueueScrollPage
   useEffect(() => {
     const handleMouseOver = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      if (target && target.tagName === "IMG" && rssContentRef.current?.contains(target)) {
-        const img = target as HTMLImageElement;
+      const img = resolveHoveredImageElement(e.target, window.document);
+      if (img && rssContentRef.current?.contains(img)) {
+        const src = img.currentSrc || img.src || img.getAttribute("src") || "";
+        if (!src) return;
         const rect = img.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
         window.dispatchEvent(
           new CustomEvent("image-hover", {
             detail: {
-              src: img.src,
+              src,
+              sourceLabel: "Article figure",
               rect: {
                 left: rect.left,
                 top: rect.top,
@@ -1122,8 +1126,8 @@ export function QueueScrollPage() {
     };
 
     const handleMouseOut = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      if (target && target.tagName === "IMG" && rssContentRef.current?.contains(target)) {
+      const img = resolveHoveredImageElement(e.target, window.document);
+      if (img && rssContentRef.current?.contains(img)) {
         window.dispatchEvent(new CustomEvent("image-leave"));
       }
     };

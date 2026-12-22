@@ -51,11 +51,12 @@ jobs:
         if: inputs.release_tag != '' && inputs.release_tag != null
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          TAG="${{ inputs.release_tag }}"
           echo "Verifying existing GitHub release for tag '$TAG'..."
-          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             echo "::error::Target GitHub release '$TAG' does not exist. The workflow will not create tags or releases."
             exit 1
           fi
@@ -464,13 +465,14 @@ jobs:
         if: inputs.release_tag != '' && inputs.release_tag != null
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          TAG="${{ inputs.release_tag }}"
           APK="artifacts/android-signing/plethora-android-arm64-signed.apk"
 
           echo "Verifying target GitHub release '$TAG' exists before upload..."
-          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             echo "::error::GitHub release '$TAG' does not exist. Aborting upload (will not create release or tag)."
             exit 1
           fi
@@ -481,7 +483,7 @@ jobs:
           fi
 
           echo "Attaching signed APK to existing release '$TAG' with --clobber..."
-          gh release upload "$TAG" "$APK" --clobber --repo "${{ github.repository }}"
+          gh release upload "$TAG" "$APK" --clobber --repo "$REPO"
           echo "Successfully uploaded $APK to release '$TAG'."
 
   ios-build:

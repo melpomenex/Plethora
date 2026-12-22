@@ -443,7 +443,7 @@ Plethora/
 │   │   ├── algorithms/         # FSRS-7, SM-18/20, SM-2/5/8/15 schedulers
 │   │   ├── database/           # SQLite + SQLx migrations & isolated Health Vault (health.db)
 │   │   └── processor/          # PDF, EPUB, audio, video, OCR & transcript pipelines
-│   └── plugins/                # 14 in-repo native mobile/desktop plugins (HealthKit, HealthConnect, Apple/Windows/Android AI, TTS, STT, Haptics, StoreKit, PlayBilling, SAF Folder Import)
+│   └── plugins/                # In-repo native mobile/desktop plugins (HealthKit, HealthConnect, Apple/Windows/Android AI, TTS, STT, Haptics, SAF Folder Import)
 ├── browser_extension/          # Plethora Capture WebExtension (Chrome / Firefox / Edge)
 └── docs/                       # Architecture guides, privacy specs & User Handbooks in 6 languages
 ```

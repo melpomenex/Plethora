@@ -125,16 +125,16 @@ Before feature edits, `npx vitest run` over `useEdgeSwipeBack`, `applicationBack
 
 ### Mac build evidence and external-drive blocker
 
-The user authorized the Mac Mini build host and requested building on its external drive. SSH authentication works as `mini` through the verified LAN endpoint `192.168.1.230`, using the host-key alias `100.126.62.20`. The isolated source/build copy is currently `/tmp/plethora-assistant.IgmAFN`; the user's existing checkout was not modified. Native evidence logs were copied to `/tmp/mobile-assistant-native-evidence/` on the Linux workspace host.
+The user authorized the remote macOS build host and requested building on its external drive. SSH authentication works against the configured LAN/tailnet build host (addresses redacted). The isolated source/build copy is currently `/tmp/plethora-assistant.IgmAFN`; the user's existing checkout was not modified. Native evidence logs were copied to `/tmp/mobile-assistant-native-evidence/` on the Linux workspace host.
 
 - Android speech plugin: isolated Gradle `testDebugUnitTest` and `assembleRelease` succeeded (13 JVM tests and release AAR). The standalone Rust shim compiled using the application's pinned dependency lock.
 - Apple plugin: Rust tests passed (3 tests). Composer speech files typechecked against the actual iOS 13 SDK and Tauri module. The complete Swift package built at the application's existing iOS 14 deployment floor. The package's preexisting iOS 13 NaturalLanguage/Spotlight availability errors were not resolved by changing the repository deployment floor.
 - Full Android debug APK build did **not** finish: internal storage was exhausted during Rust compilation. Only this run's disposable standalone plugin Rust target directory was removed to recover approximately 2 GiB; no installed application or user data was removed.
-- `/Volumes/external` reports 432 GiB available and is owned by `mini`, but the SSH session receives `Operation not permitted` both listing it and creating `/Volumes/external/plethora-assistant-IgmAFN`. No external build directory was created and no build was restarted on internal storage after the user's external-drive request. The user was asked to enable macOS Remote Login's documented remote-user disk access setting, or provide an accessible external folder.
+- The external volume reports 432 GiB available, but the SSH session receives `Operation not permitted` both listing it and creating the isolated build directory. No external build directory was created and no build was restarted on internal storage after the user's external-drive request. The user was asked to enable macOS Remote Login's documented remote-user disk access setting, or provide an accessible external folder.
 
 No APK, signed iPhone artifact, install, physical motor observation or device acceptance is claimed from these checks. Task 11.1 and rows D1–D18 remain pending.
 
-The user enabled remote disk access and the external workspace copy completed successfully. The old isolated `/tmp` copy was removed only after a clean rsync verification and replaced by a compatibility symlink to the external directory. Android debug compilation resumed at `/Volumes/external/plethora-assistant-IgmAFN` with explicit external Cargo target/cache, Rustup, Gradle, npm and temporary directories. The build log is `build-android-debug.log` in that directory. Internal available storage increased from approximately 2 GiB to 8.1 GiB. This supersedes the access blocker above; it is not yet an APK success claim.
+The user enabled remote disk access and the external workspace copy completed successfully. The old isolated `/tmp` copy was removed only after a clean rsync verification and replaced by a compatibility symlink to the external directory. Android debug compilation resumed in the external workspace (`<EXTERNAL_VOLUME>/plethora-assistant-IgmAFN`) with explicit external Cargo target/cache, Rustup, Gradle, npm and temporary directories. The build log is `build-android-debug.log` in that directory. Internal available storage increased from approximately 2 GiB to 8.1 GiB. This supersedes the access blocker above; it is not yet an APK success claim.
 
 ### Automated regression details
 
@@ -157,9 +157,9 @@ A later verification found and fixed a pending-lecture permission race: a second
 ### Android release artifact handed to physical acceptance (2026-10-16)
 
 - Source: commit `9293c66d` on `origin/main`; tracked diff sha256 `c22899a5…` and untracked-source archive match the final snapshot below byte-for-byte, so the artifact corresponds exactly to the pushed revision.
-- Build: `npm run tauri -- android build --ci --target aarch64 --apk` on the Mac mini external workspace `/Volumes/external/plethora-assistant-IgmAFN`; release/R8 variant, versionName 3.3.0 / versionCode 3003000, minSdk 26 / targetSdk 36, arm64-v8a, native Back override enabled, signed with the existing Mac release configuration. Log: `build-android-release.log` in that workspace.
+- Build: `npm run tauri -- android build --ci --target aarch64 --apk` on the remote build host external workspace (`<EXTERNAL_VOLUME>/plethora-assistant-IgmAFN`); release/R8 variant, versionName 3.3.0 / versionCode 3003000, minSdk 26 / targetSdk 36, arm64-v8a, native Back override enabled, signed with the existing release configuration. Log: `build-android-release.log` in that workspace.
 - Artifact: `app-universal-release.apk`, 68,901,327 bytes, sha256 `0a345bc4b10c56da61278c851bef7f2d4fd45f4e4130399d6057dfdb47c7b248` (local copy at `.test-artifacts/mobile-assistant-20261016/`, hash verified identical).
-- Install: wireless `adb install -r` from the Mac succeeded over the existing install on the Pixel 9 Pro XL (data preserved; installed `lastUpdateTime` recorded on the device). The earlier debug APK is superseded by this artifact for testing.
+- Install: wireless `adb install -r` succeeded over the existing install on the Android test phone (data preserved; installed `lastUpdateTime` recorded on the device). The earlier debug APK is superseded by this artifact for testing.
 - Device/WebView rows and physical acceptance D1–D18 remain pending observation by the user; this entry is artifact provenance only and claims no tactile, latency or accessibility result.
 
 ### First physical-run findings and follow-ups (2026-10-16, after install)

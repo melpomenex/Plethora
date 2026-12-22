@@ -37,7 +37,6 @@ export const PAID_TTS_PROVIDERS: ReadonlySet<string> = new Set([
   "openrouter",
   "elevenlabs",
   "openai",
-  "plethora",
 ]);
 
 export function isPaidEmbeddingProvider(provider: string): boolean {
@@ -124,6 +123,8 @@ function kindFlagEnabled(kind: PaidConsentKind): boolean {
  * denial from earlier in the session never deadlocks the operation until a
  * restart (ai-billing-safety #14).
  */
+const inFlightByKey = new Map<string, Promise<boolean>>();
+
 export async function requestPaidConsent(request: PaidConsentRequest): Promise<boolean> {
   const key = requestKey(request.kind, request.provider);
   if (kindFlagEnabled(request.kind)) {
@@ -131,11 +132,26 @@ export async function requestPaidConsent(request: PaidConsentRequest): Promise<b
     return true;
   }
   if (deniedThisSession.has(key)) return false;
+  const existing = inFlightByKey.get(key);
+  if (existing) return existing;
   const handler = paidConsentHandler;
   if (!handler) return false;
-  const granted = await handler(request);
-  if (!granted) deniedThisSession.add(key);
-  return granted;
+  let raw: Promise<boolean>;
+  try {
+    raw = Promise.resolve(handler(request));
+  } catch (err) {
+    raw = Promise.reject(err);
+  }
+  const promise = raw
+    .then((granted) => {
+      if (!granted) deniedThisSession.add(key);
+      return granted;
+    })
+    .finally(() => {
+      if (inFlightByKey.get(key) === promise) inFlightByKey.delete(key);
+    });
+  inFlightByKey.set(key, promise);
+  return promise;
 }
 
 /** Read the persisted paid-embeddings consent flag (settings arg or store). */

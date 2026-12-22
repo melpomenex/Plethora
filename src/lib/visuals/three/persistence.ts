@@ -55,20 +55,50 @@ export function reopen(raw: string): Snapshot {
   };
 }
 const prefix = "plethora.spatial-lab.v1:";
+let saveSeq = 0;
+
+function storageKeys(): string[] {
+  const keys: string[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k !== null && k.startsWith(prefix)) keys.push(k);
+  }
+  return keys;
+}
+
+function isQuotaError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const name = (err as { name?: string }).name;
+  const code = (err as { code?: number }).code;
+  return name === "QuotaExceededError" || name === "NS_ERROR_DOM_QUOTA_REACHED" || code === 22 || code === 1014;
+}
+
 export function save(data: Snapshot) {
   const raw = JSON.stringify(data);
   reopen(raw);
-  const key = prefix + Date.now();
-  localStorage.setItem(key, raw);
-  return key;
+  const key = `${prefix}${Date.now()}-${String(++saveSeq).padStart(4, "0")}`;
+  try {
+    localStorage.setItem(key, raw);
+    return key;
+  } catch (err) {
+    if (!isQuotaError(err)) throw err;
+    const oldKeys = storageKeys().sort();
+    for (const oldKey of oldKeys) {
+      try {
+        localStorage.removeItem(oldKey);
+        localStorage.setItem(key, raw);
+        return key;
+      } catch (retryErr) {
+        if (!isQuotaError(retryErr)) throw retryErr;
+      }
+    }
+    throw new Error("Could not save diagram snapshot: browser storage is full.");
+  }
 }
 export function saved() {
   const items: { key: string; data: Snapshot }[] = [];
   try {
-    for (const key of Object.keys(localStorage)
-      .filter((k) => k.startsWith(prefix))
-      .sort()
-      .reverse()) {
+    for (const key of storageKeys().sort().reverse()) {
       try {
         items.push({ key, data: reopen(localStorage.getItem(key)!) });
       } catch {

@@ -40,7 +40,7 @@ marketing/
 # Remotion project that renders the README promo reel. Source-only and
 # regenerable — the rendered artifact IS committed (assets/PlethoraPromo.mp4),
 # so the public repo carries the video but not the authoring setup.
-video/
+/video/
 
 # Tutorial video production suite: recordings, audio cache, outputs, and
 # disposable DB snapshots are never committed.
@@ -203,7 +203,7 @@ scratch/
 playwright-report/
 
 # gauntlet diagnostics (temporary)
-debug/
+/debug/
 gauntlet-progress.html
 
 # Plethora updater minisign keypair (private key never committed; see

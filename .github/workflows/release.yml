@@ -196,10 +196,12 @@ jobs:
       - name: Get version from tag
         id: get_version
         uses: actions/github-script@v7
+        env:
+          VERSION_TAG: ${{ github.event.inputs.version_tag }}
         with:
           script: |
             const version = context.eventName === 'workflow_dispatch'
-              ? '${{ github.event.inputs.version_tag }}'
+              ? (process.env.VERSION_TAG || '')
               : context.ref.replace('refs/tags/', '');
             core.setOutput('VERSION', version);
 
@@ -599,10 +601,12 @@ jobs:
       - name: Get version from tag
         id: get_version
         uses: actions/github-script@v7
+        env:
+          VERSION_TAG: ${{ github.event.inputs.version_tag }}
         with:
           script: |
             const version = context.eventName === 'workflow_dispatch'
-              ? '${{ github.event.inputs.version_tag }}'
+              ? (process.env.VERSION_TAG || '')
               : context.ref.replace('refs/tags/', '');
             core.setOutput('VERSION', version);
 
@@ -797,10 +801,12 @@ jobs:
       - name: Get version from tag
         id: get_version
         uses: actions/github-script@v7
+        env:
+          VERSION_TAG: ${{ github.event.inputs.version_tag }}
         with:
           script: |
             const version = context.eventName === 'workflow_dispatch'
-              ? '${{ github.event.inputs.version_tag }}'
+              ? (process.env.VERSION_TAG || '')
               : context.ref.replace('refs/tags/', '');
             core.setOutput('VERSION', version);
 
@@ -978,12 +984,14 @@ jobs:
 
       - name: Create update manifest
         uses: actions/github-script@v7
+        env:
+          VERSION_TAG: ${{ github.event.inputs.version_tag }}
         with:
           script: |
             const fs = require('fs');
 
             const tag = context.eventName === 'workflow_dispatch'
-              ? '${{ github.event.inputs.version_tag }}'
+              ? (process.env.VERSION_TAG || '')
               : context.ref.replace('refs/tags/', '');
             const version = tag.replace(/^v/, '');
             const owner = context.repo.owner;
@@ -1111,12 +1119,14 @@ jobs:
           ref: ${{ github.event_name == 'workflow_dispatch' && (inputs.build_ref || inputs.version_tag) || github.ref }}
 
       - name: Verify published update chain
-        run: |
-          node scripts/verify-release-updates.mjs \
-            --repo "${{ github.repository }}" \
-            --tag "${{ github.event_name == 'workflow_dispatch' && github.event.inputs.version_tag || github.ref_name }}"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TARGET_TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.version_tag || github.ref_name }}
+        run: |
+          node scripts/verify-release-updates.mjs \
+            --repo "$REPO" \
+            --tag "$TARGET_TAG"
 
   sync-release-notes:
     needs: [create-update-manifest]
@@ -1130,9 +1140,10 @@ jobs:
 
       - name: Extract release notes from changelog
         shell: bash
+        env:
+          RAW_VERSION: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.version_tag || github.ref_name }}
         run: |
-          VERSION="${{ github.event_name == 'workflow_dispatch' && github.event.inputs.version_tag || github.ref_name }}"
-          VERSION="${VERSION#v}"
+          VERSION="${RAW_VERSION#v}"
           awk -v version="$VERSION" '
             $0 ~ "^## \\[" version "\\]" { capture=1; next }
             capture && $0 ~ "^## \\[" { exit }

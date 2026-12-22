@@ -40,7 +40,9 @@ describe("interface zoom native configuration", () => {
     const capability = readJson<RemoteCapability>(capabilityPath);
     const defaults = readJson<RemoteCapability>(defaultCapabilityPath);
 
-    expect(capability.remote?.urls).toContain("http://localhost:9527/*");
+    expect(capability.remote?.urls).toContain(
+      "http://(localhost|127\\.0\\.0\\.1):(9527|15173)/*",
+    );
     expect(capability.remote?.urls).toEqual(defaults.remote?.urls);
   });
 
