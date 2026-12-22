@@ -922,6 +922,33 @@ describe("Document Q&A workspace entry", () => {
     // Verify the scope picker exists adjacent to the composer sources
     expect(screen.getByRole("button", { name: /^Answer from:/ }).closest(".qa-composer-wrap")).not.toBeNull();
   });
+
+  it("portals the model picker menu outside the scrollable composer container", () => {
+    const { container } = render(<DocumentQATab />);
+    const trigger = container.querySelector<HTMLButtonElement>("[data-qa-model-picker-trigger]")!;
+    expect(trigger).not.toBeNull();
+    vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue({
+      top: 600,
+      bottom: 636,
+      left: 420,
+      right: 580,
+      width: 160,
+      height: 36,
+      x: 420,
+      y: 600,
+      toJSON: () => ({}),
+    });
+
+    fireEvent.click(trigger);
+
+    const menu = document.body.querySelector<HTMLDivElement>("[data-qa-model-menu]");
+    expect(menu).not.toBeNull();
+    expect(menu?.parentElement).toBe(document.body);
+    expect(menu?.closest(".qa-composer-wrap")).toBeNull();
+    expect(menu?.style.position).toBe("fixed");
+    expect(menu?.style.bottom).not.toBe("");
+    expect(menu?.className).toContain("z-[var(--md-z-menu)]");
+  });
 });
 
 describe("DocumentQATab transcript coverage disclosure", () => {

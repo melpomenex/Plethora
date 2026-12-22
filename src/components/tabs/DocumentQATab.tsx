@@ -13,7 +13,8 @@ import { runAssistantTurn } from "../../lib/ai/assistant/orchestrator";
 import { runConfiguredAssistantTurn } from "../../lib/ai/assistant/configuredTurn";
 import { parseAssistantToolCalls, normalizeAssistantToolParameters } from "../../lib/ai/assistant/toolCallParser";
 import type { AssistantScope } from "../../lib/ai/assistant/scopes";
-import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { useMobileShell } from "../../hooks/useMobileShell";
 import { useDocumentStore, useLLMProvidersStore, useSettingsStore, useDocumentQAStore, useReviewStore, useStudyDeckStore, useTabsStore, type QAMessage, type QAToolCall } from "../../stores";
 import type { LLMMessage } from "../../api/llm";
@@ -207,6 +208,55 @@ export function DocumentQATab() {
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
   const modelPickerTriggerRef = useRef<HTMLButtonElement>(null);
+  const modelPickerMenuRef = useRef<HTMLDivElement>(null);
+  const [modelPickerPosition, setModelPickerPosition] = useState<{
+    top?: number;
+    bottom?: number;
+    left: number;
+    maxHeight: number;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!isModelPickerOpen) {
+      setModelPickerPosition(null);
+      return;
+    }
+    const updatePosition = () => {
+      const trigger = modelPickerTriggerRef.current;
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const gutter = 8;
+      const gap = 8;
+      const menuWidth = Math.min(288, window.innerWidth * 0.9);
+      const left = Math.max(gutter, Math.min(rect.left, window.innerWidth - menuWidth - gutter));
+      const spaceAbove = rect.top - gutter - gap;
+      const spaceBelow = window.innerHeight - rect.bottom - gutter - gap;
+      if (spaceAbove >= 160 || spaceAbove >= spaceBelow) {
+        setModelPickerPosition({
+          bottom: Math.max(gutter, window.innerHeight - rect.top + gap),
+          left,
+          maxHeight: Math.max(120, spaceAbove),
+        });
+      } else {
+        setModelPickerPosition({
+          top: Math.max(gutter, rect.bottom + gap),
+          left,
+          maxHeight: Math.max(120, spaceBelow),
+        });
+      }
+    };
+    updatePosition();
+    const handleScroll = (event: Event) => {
+      if (modelPickerMenuRef.current?.contains(event.target as Node)) return;
+      updatePosition();
+    };
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", handleScroll, true);
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", handleScroll, true);
+    };
+  }, [isModelPickerOpen]);
 
   const isMobile = useMobileShell();
   const [showClearConfirm, setShowClearConfirm] = useState(false);
@@ -2282,15 +2332,23 @@ export function DocumentQATab() {
                 <Sparkle className="shrink-0" aria-hidden="true" />
                 <span className="truncate">{activeProviderLabel}</span>
               </Button>
-              {isModelPickerOpen && (
+              {isModelPickerOpen && modelPickerPosition && createPortal(
                 <>
                   <div
-                    className="fixed inset-0 z-40 bg-transparent"
+                    className="fixed inset-0 z-[calc(var(--md-z-menu)-1)] bg-transparent"
                     onClick={() => setIsModelPickerOpen(false)}
                   />
                   <div
+                    ref={modelPickerMenuRef}
                     data-qa-model-menu
-                    className="absolute bottom-full left-0 mb-2 flex min-h-0 w-72 max-w-[90vw] flex-col overflow-hidden z-50 glass-panel-heavy rounded-xl border border-glass-border/40 shadow-glass-lg p-3 bg-card/95 backdrop-blur-md"
+                    style={{
+                      position: "fixed",
+                      top: modelPickerPosition.top,
+                      bottom: modelPickerPosition.bottom,
+                      left: modelPickerPosition.left,
+                      maxHeight: modelPickerPosition.maxHeight,
+                    }}
+                    className="flex min-h-0 w-72 max-w-[90vw] flex-col overflow-hidden z-[var(--md-z-menu)] glass-panel-heavy rounded-xl border border-glass-border/40 shadow-glass-lg p-3 bg-card/95 backdrop-blur-md"
                   >
                     <AssistantModelPicker
                       variant="desktop"
@@ -2307,7 +2365,8 @@ export function DocumentQATab() {
                       returnFocusRef={modelPickerTriggerRef}
                     />
                   </div>
-                </>
+                </>,
+                document.body,
               )}
             </div>
             {defaultSubscriptionModel === "chatgpt-plan" && !strictLocalOnly && (
