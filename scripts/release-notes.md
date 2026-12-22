@@ -1,20 +1,38 @@
+### Visual Highlights
+
+![A 30° incline with labeled weight and normal-force arrows in Plethora's Obsidian Noir theme.](https://github.com/melpomenex/PLETHORA-tauri/releases/download/v4.0.0/01-inline-svg-forces.png)
+- **Inline SVG:** Ask why a block accelerates down a ramp and see the forces right in the answer. *Alt text: A 30° incline with labeled weight and normal-force arrows in Plethora's Obsidian Noir theme.*
+
+![Plethora Ask displays the aspirin structure, formula C₉H₈O₄, and PubChem CID 2244.](https://github.com/melpomenex/PLETHORA-tauri/releases/download/v4.0.0/02-inline-svg-aspirin.png)
+- **Molecular structure:** View aspirin’s structural formula inline, with its PubChem reference. *Alt text: Plethora Ask displays the aspirin structure, formula C₉H₈O₄, and PubChem CID 2244.*
+
+![A looping Plethora 3D viewer recording showing one labeled tetrahedral molecule rotating beside its stationary mirror image.](https://github.com/melpomenex/PLETHORA-tauri/releases/download/v4.0.0/03-rotate-enantiomers.gif)
+- **Interactive 3D:** Rotate one mirror-image molecule while the other stays put. Can you line up all four groups? *Alt text: A looping Plethora 3D viewer recording showing one labeled tetrahedral molecule rotating beside its stationary mirror image.*
+
+![Plethora's Explain figure dialog annotates a brain schematic and displays a numbered interpretation beside it.](https://github.com/melpomenex/PLETHORA-tauri/releases/download/v4.0.0/04-explain-figure.png)
+- **Explain a figure:** Select a diagram in an EPUB and get a guided explanation with numbered arrows pointing directly to the relevant visual elements. Save the annotated explanation as a visual artifact. *Alt text: Plethora's Explain figure dialog annotates a brain schematic and displays a numbered interpretation beside it.*
+
 ### Added
 
-- **Learning Analytics workspace** — a unified learning activity ledger records reviews, guided sessions, and study time across all surfaces, with modality-aware active-learning-time accounting and durable guided-session persistence. A comprehensive analytics backend (aggregates, schema, repository layer) powers a redesigned Analytics dashboard with session history, insights panels, a filter bar, metric tooltips, and a privacy-respecting export panel.
-- **Diagnostics system** — unified diagnostics infrastructure with a frontend client and monitoring, instrumentation of media and learning subsystems, and a new Diagnostics settings tab and dashboard (incident history, performance dashboards). Ships with developer and user guides.
-- **Theme Studio** — replaces the legacy customizer with a full studio for building and editing themes.
-- **Theme Gallery upgrade** — collections and portable theme packages: export and share complete themes.
-- **Semantic theme engine v2** — new schema and token resolution, dynamic adaptive themes with a modifier engine, and a layered scene animation runtime.
-- **Knowledge Universe theme** — a data-driven theme visualizing your library.
-- **Immersive and productivity theme collections** — bundled artwork, performance governor presets, and ambient soundscapes.
-- **Smart Feeds** — launch scroll mode directly from smart feeds, and choose 1-day or 3-day freshness windows.
-- **Assistant** — quote Assistant replies as grounded follow-up context, and clear the reader selection when a pinned selection is cleared.
-- **Review on mobile** — a mobile extract rating dock, card tools sheet, and TTS playback footer.
-- **Pocket TTS** — hardened spoken-word follow and DOM speech extraction.
-- **Theme validation** — end-to-end unit, visual, and security tests for the theme system.
+- **Ask workspace** — Document Q&A is now Ask, connecting library-grounded answers and citations with the reader, Assistant, and Study Plans.
+- **Inline SVG diagrams & readable math** — render inline study diagrams and formatted math directly in answers, with expand, zoom, export, and safe SVG validation.
+- **Verified molecular structures** — render PubChem-backed structural formulas inline as SVG alongside their molecular formula and PubChem reference.
+- **Interactive 3D scenes** — explore 3D scenes on demand with labels, rotation, independent controls, and bounded scientific review and repair. The JSON builder plan remains explicitly opt-in for comparison.
+- **Explain & practice selected material** — explain original figure selections with numbered annotations and visualize or practice highlighted passages directly from PDF and EPUB readers.
+- **Adaptive visual Study Plans** — source-grounded study plans with starting-point checks, pinned evidence, guided feedback, independent variations, prerequisite practice, mixed review, side questions, goal-based entry, and reusable reasoning.
+- **Reading continuation separated from recall grading** — replace document ratings with Continue later, Skip for now, Done reading, date selection, Undo, Schedule integration, and reader shortcuts, while preserving position across PDF and EPUB and keeping recall grades for cards and extracts.
+- **Goal-aware queue ranking & local rerankers** — optional, permission-scoped excerpt context for queue ranking plus verified local Vega and Qwen reranker setup with GPU preference and CPU guidance, while retaining Strict Manual ordering.
+- **YouTube transcripts (InnerTube + local captions)** — restore on-device YouTube InnerTube transcript fetching (updated to `ANDROID_VR 1.65.10` with `IOS 20.10.4` fallback) alongside local caption file import while preserving saved captions and skipping empty timed cues.
+- **Subscription AI providers** — support configured subscription provider routing with provider/model inheritance, bounded context, consent handling, and quota UX.
+- **Offline Linux reasoning dictation** — on-device reasoning dictation on Linux, alongside local Kokoro narration improvements.
 
 ### Fixed & Improved
 
-- **Import** — drop decorative chrome images and preserve inline pixel sizing on import; use a surface-container-high background in the Arxiv dialog. 
-- **Review** — suspending a card from a session now advances immediately.
-- **Android** — prevent a LiteRT startup crash when an incompatible GGUF embedding model is present.
+- **SVG diagram security & dark-mode legibility** — reject unsafe SVG presentation styles, keep diagrams readable in dark themes, and center expanded SVGs with wheel and pinch zoom.
+- **Verified model downloads** — verify downloaded models before replacing installed copies.
+- **PDF & EPUB selection and repaint** — keep text selection working in wrapped text beside figures, stabilize passage selection and tab repaint, and refine EPUB selection, reader menus, mobile layouts, and audiobook playback/resume.
+- **AI routing, vision, and streaming** — route vision input and local model requests correctly, improve stream completion, and stop rewriting Assistant conversation history on every keystroke.
+- **Diagnostics startup notices** — only surface confirmed fatal startup notices.
+- **Article image preservation** — preserve real article images while dropping empty viewer placeholders.
+- **Accountless web/PWA reading** — improved offline startup, capture, and local storage compatibility without first-party cloud wiring.
+- **Linux Cactus shutdown safety** — preserve Cactus callbacks during shutdown.

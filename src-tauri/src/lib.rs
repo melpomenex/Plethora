@@ -815,8 +815,9 @@ pub fn run() {
         Ok(())
     })();
 
-    // Load .env file for environment variables (OAuth client IDs, etc.)
-    // This must happen before any code that reads environment variables
+    // Load .env file in debug builds only (OAuth client IDs, local dev overrides).
+    // Production/store builds must not load arbitrary .env files from CWD.
+    #[cfg(debug_assertions)]
     if let Err(e) = dotenvy::dotenv() {
         // Only log if .env exists but failed to load, not if it just doesn't exist
         if std::path::Path::new(".env").exists() {
@@ -2317,6 +2318,8 @@ pub fn run() {
             youtube::get_youtube_transcript,
             youtube::get_youtube_transcript_by_id,
             youtube::save_youtube_transcript_segments,
+            youtube::fetch_youtube_transcript_on_device,
+            youtube::on_device_transcript_available,
             youtube::extract_youtube_video_id,
             youtube::import_youtube_video,
             twitter::import_twitter_video,

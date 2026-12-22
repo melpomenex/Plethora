@@ -10,6 +10,7 @@ export interface YouTubeTranscriptSegment {
 
 export type TranscriptProvenance =
   | { source: "local-file"; authorization: "user-confirmed" }
+  | { source: "on-device"; authorization: "public-captions" }
   | { source: "local-cache"; authorization: "unknown" };
 
 export interface TranscriptProvider {
@@ -21,19 +22,53 @@ export type SourceChainResult = TranscriptProvenance & {
   language?: string;
 };
 
-// This registry is static. Imported settings, a force-refresh flag and cached
-// provenance can never supply a provider URL or grant network authorization.
-const localCache: TranscriptProvider = {
+type OnDeviceTranscriptResult =
+  | { status: "ok"; segments: YouTubeTranscriptSegment[]; language: string }
+  | { status: "err"; kind: string; detail: string };
+
+const localCacheAndInnerTube: TranscriptProvider = {
   async read(videoId, language, options) {
-    const segments = await invokeCommand<YouTubeTranscriptSegment[]>("get_youtube_transcript_by_id", {
-      videoId, language, documentId: options?.documentId,
+    if (!options?.forceRefresh) {
+      try {
+        const cached = await invokeCommand<YouTubeTranscriptSegment[]>("get_youtube_transcript_by_id", {
+          videoId,
+          language,
+          documentId: options?.documentId,
+        });
+        if (cached?.length) {
+          return { segments: cached, language, source: "local-cache", authorization: "unknown" };
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err ?? "");
+        if (msg.includes("NoCaptions")) {
+          throw new Error(msg);
+        }
+        // Otherwise fall through to on-device InnerTube fetch.
+      }
+    }
+
+    const result = await invokeCommand<OnDeviceTranscriptResult>("fetch_youtube_transcript_on_device", {
+      videoId,
+      language,
+      documentId: options?.documentId,
+      forceRefresh: options?.forceRefresh,
     });
-    if (!segments?.length) throw new Error("No local transcript. Import an authorized caption file.");
-    return { segments, language, source: "local-cache", authorization: "unknown" };
+    if (result?.status === "ok" && result.segments?.length) {
+      return {
+        segments: result.segments,
+        language: result.language || language,
+        source: "on-device",
+        authorization: "public-captions",
+      };
+    }
+    if (result?.status === "err") {
+      throw new Error(`${result.kind}: ${result.detail}`);
+    }
+    throw new Error("No local transcript. Import an authorized caption file.");
   },
 };
 
-export const resolveTranscript = localCache.read;
+export const resolveTranscript = localCacheAndInnerTube.read;
 
 function seconds(value: string): number {
   const match = /^(?:(\d{2,}):)?([0-5]\d):([0-5]\d)[,.](\d{3})$/.exec(value);

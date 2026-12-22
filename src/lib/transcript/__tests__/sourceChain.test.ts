@@ -22,10 +22,42 @@ describe("authorized local transcript provider", () => {
     expect(invoke).toHaveBeenCalledTimes(1);
     expect(invoke).toHaveBeenCalledWith("get_youtube_transcript_by_id", expect.objectContaining({ language: "en" }));
   });
-  it.each([false, true])("never falls back on cache miss (forceRefresh=%s)", async forceRefresh => {
-    invoke.mockResolvedValueOnce([]);
-    await expect(resolveTranscript("dQw4w9WgXcQ", undefined, { forceRefresh })).rejects.toThrow("No local transcript");
+  it("falls back to on-device InnerTube when cache is empty", async () => {
+    const cues = [{ start: 1, duration: 2, text: "hello" }];
+    invoke
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce({ status: "ok", segments: cues, language: "en" });
+    expect(await resolveTranscript("dQw4w9WgXcQ", "en", { documentId: "doc" })).toMatchObject({
+      segments: cues,
+      language: "en",
+      source: "on-device",
+      authorization: "public-captions",
+    });
+    expect(invoke).toHaveBeenNthCalledWith(2, "fetch_youtube_transcript_on_device", {
+      videoId: "dQw4w9WgXcQ",
+      language: "en",
+      documentId: "doc",
+      forceRefresh: undefined,
+    });
+  });
+  it("skips cache lookup and calls InnerTube on forceRefresh", async () => {
+    const cues = [{ start: 1, duration: 2, text: "fresh" }];
+    invoke.mockResolvedValueOnce({ status: "ok", segments: cues, language: "en" });
+    expect(await resolveTranscript("dQw4w9WgXcQ", "en", { forceRefresh: true })).toMatchObject({
+      segments: cues,
+      source: "on-device",
+    });
     expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith("fetch_youtube_transcript_on_device", expect.objectContaining({
+      videoId: "dQw4w9WgXcQ",
+      forceRefresh: true,
+    }));
+  });
+  it("surfaces InnerTube errors clearly", async () => {
+    invoke
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce({ status: "err", kind: "NoCaptions", detail: "No caption tracks" });
+    await expect(resolveTranscript("dQw4w9WgXcQ")).rejects.toThrow("NoCaptions: No caption tracks");
   });
   it("preserves SRT text, language, provenance and timing", async () => {
     const result = await importLocalCaptions("dQw4w9WgXcQ", "doc", file, "fr", true);

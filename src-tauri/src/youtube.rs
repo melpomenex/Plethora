@@ -8,6 +8,8 @@ use crate::database::Repository;
 use crate::models::{Document, DocumentMetadata, FileType};
 
 pub mod captions;
+pub mod innertube;
+pub use innertube::{fetch_youtube_transcript_on_device_internal, OnDeviceTranscriptResult};
 /// Bump when the shape/quality of cached `segments_json` changes in a way that
 /// makes previously cached rows stale (e.g. word timings were not captured yet).
 pub const YOUTUBE_WORD_TIMINGS_VERSION: i32 = 1;
@@ -216,6 +218,29 @@ pub async fn persist_canonical_youtube_transcript(
     segments: &[TranscriptSegment],
     app: Option<&AppHandle>,
 ) -> Result<(), String> {
+    persist_canonical_youtube_transcript_with_source(
+        repo,
+        document_id,
+        video_id,
+        language,
+        segments,
+        app,
+        "local-file",
+        "user-confirmed",
+    )
+    .await
+}
+
+pub async fn persist_canonical_youtube_transcript_with_source(
+    repo: &Repository,
+    document_id: Option<&str>,
+    video_id: &str,
+    language: Option<&str>,
+    segments: &[TranscriptSegment],
+    app: Option<&AppHandle>,
+    source: &str,
+    authorization: &str,
+) -> Result<(), String> {
     if segments.iter().any(|s| {
         !s.start.is_finite() || s.start < 0.0 || !s.duration.is_finite() || s.duration < 0.0
     }) {
@@ -227,7 +252,7 @@ pub async fn persist_canonical_youtube_transcript(
     let mut cues = serde_json::to_value(segments).map_err(|e| e.to_string())?;
     if let Some(first) = cues.get_mut(0) {
         first["provenance"] =
-            serde_json::json!({"source":"local-file","authorization":"user-confirmed"});
+            serde_json::json!({"source": source, "authorization": authorization});
     }
     let json = cues.to_string();
     let mut tx = repo.begin_write().await.map_err(|e| e.to_string())?;
@@ -347,24 +372,162 @@ pub async fn save_youtube_transcript_segments(
 
 #[tauri::command]
 pub async fn get_youtube_transcript(
+    app: AppHandle,
     url: String,
     language: Option<String>,
+    document_id: Option<String>,
     repo: State<'_, Repository>,
 ) -> Result<Vec<TranscriptSegment>, String> {
     let id = extract_video_id(&url).ok_or("Invalid YouTube URL")?;
-    get_youtube_transcript_by_id(id, language, repo).await
+    get_youtube_transcript_by_id(app, id, language, document_id, repo).await
 }
 
 #[tauri::command]
 pub async fn get_youtube_transcript_by_id(
+    app: AppHandle,
     video_id: String,
     language: Option<String>,
+    document_id: Option<String>,
     repo: State<'_, Repository>,
 ) -> Result<Vec<TranscriptSegment>, String> {
-    canonical_cached_transcript(repo.inner(), &video_id, language.as_deref(), false)
-        .await?
-        .filter(|segments| !segments.is_empty())
-        .ok_or_else(|| "No local transcript. Import an authorized caption file.".to_string())
+    if let Some(segments) =
+        canonical_cached_transcript(repo.inner(), &video_id, language.as_deref(), false).await?
+    {
+        if !segments.is_empty() {
+            return Ok(segments);
+        }
+        return Err("No captions available".to_string());
+    }
+    match innertube::fetch_youtube_transcript_on_device_internal(&video_id, language.as_deref())
+        .await
+    {
+        innertube::OnDeviceTranscriptResult::Ok {
+            segments,
+            language: fetched_language,
+        } => {
+            persist_canonical_youtube_transcript_with_source(
+                repo.inner(),
+                document_id.as_deref(),
+                &video_id,
+                Some(&fetched_language),
+                &segments,
+                Some(&app),
+                "on-device",
+                "public-captions",
+            )
+            .await?;
+            Ok(segments)
+        }
+        innertube::OnDeviceTranscriptResult::Err { kind, detail } if kind == "NoCaptions" => {
+            let _ = persist_canonical_youtube_transcript_with_source(
+                repo.inner(),
+                document_id.as_deref(),
+                &video_id,
+                language.as_deref(),
+                &[],
+                Some(&app),
+                "on-device",
+                "public-captions",
+            )
+            .await;
+            Err(format!("NoCaptions: {}", detail))
+        }
+        innertube::OnDeviceTranscriptResult::Err { kind, detail } => {
+            Err(format!("{}: {}", kind, detail))
+        }
+    }
+}
+
+/// Tauri command: Fetch transcript on-device via YouTube InnerTube (no yt-dlp or relay)
+#[tauri::command]
+pub async fn fetch_youtube_transcript_on_device(
+    app: AppHandle,
+    video_id: String,
+    language: Option<String>,
+    document_id: Option<String>,
+    force_refresh: Option<bool>,
+    repo: State<'_, Repository>,
+) -> Result<innertube::OnDeviceTranscriptResult, String> {
+    if let Some(segments) = canonical_cached_transcript(
+        repo.inner(),
+        &video_id,
+        language.as_deref(),
+        force_refresh.unwrap_or(false),
+    )
+    .await?
+    {
+        if segments.is_empty() {
+            return Ok(innertube::OnDeviceTranscriptResult::Err {
+                kind: "NoCaptions".into(),
+                detail: "No captions available".into(),
+            });
+        }
+        return Ok(innertube::OnDeviceTranscriptResult::Ok {
+            segments,
+            language: language.unwrap_or_else(|| "en".into()),
+        });
+    }
+    let result =
+        innertube::fetch_youtube_transcript_on_device_internal(&video_id, language.as_deref())
+            .await;
+    match &result {
+        innertube::OnDeviceTranscriptResult::Ok { segments, language } => {
+            persist_canonical_youtube_transcript_with_source(
+                repo.inner(),
+                document_id.as_deref(),
+                &video_id,
+                Some(language),
+                segments,
+                Some(&app),
+                "on-device",
+                "public-captions",
+            )
+            .await?
+        }
+        innertube::OnDeviceTranscriptResult::Err { kind, .. } if kind == "NoCaptions" => {
+            persist_canonical_youtube_transcript_with_source(
+                repo.inner(),
+                document_id.as_deref(),
+                &video_id,
+                language.as_deref(),
+                &[],
+                Some(&app),
+                "on-device",
+                "public-captions",
+            )
+            .await?
+        }
+        _ => {}
+    }
+    Ok(result)
+}
+
+/// Tauri command: Check if on-device InnerTube transcript fetching is available
+#[tauri::command]
+pub async fn on_device_transcript_available() -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    let platform = "android";
+    #[cfg(target_os = "ios")]
+    let platform = "ios";
+    #[cfg(target_os = "macos")]
+    let platform = "macos";
+    #[cfg(target_os = "windows")]
+    let platform = "windows";
+    #[cfg(target_os = "linux")]
+    let platform = "linux";
+    #[cfg(not(any(
+        target_os = "android",
+        target_os = "ios",
+        target_os = "macos",
+        target_os = "windows",
+        target_os = "linux"
+    )))]
+    let platform = "unknown";
+
+    Ok(serde_json::json!({
+        "available": true,
+        "platform": platform
+    }))
 }
 
 /// Tauri command: Extract video ID
