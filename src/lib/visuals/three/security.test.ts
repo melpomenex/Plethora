@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { validate, patch, compile, template } from "./core.ts";
 import { schema } from "./schema.ts";
-import saved from "../../../../experiments/visual-3d/scene.schema.json";
+import saved from "./scene.schema.json";
 import type { Scene, Item } from "./types.ts";
 const base: Scene = {
   version: 1,

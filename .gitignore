@@ -243,3 +243,6 @@ DESIGN.md
 video-production/
 
 /whisper.cpp/
+
+# Local-only experimental 3D visualization lab and benchmarks.
+/experiments/visual-3d/
