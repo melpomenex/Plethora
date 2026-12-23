@@ -1,13 +1,26 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  ArrowCounterClockwise,
+  ArrowRight,
+  CalendarBlank,
+  CaretDown,
+  CheckCircle,
+  Clock,
+  SkipForward,
+  SlidersHorizontal,
+  Question,
+} from "@phosphor-icons/react";
 import { useI18n, type TranslateFn } from "../../lib/i18n";
 import { highestOverlayPriority } from "../../lib/overlayStack";
 import { useTabsStore } from "../../stores/tabsStore";
 import { useIsActiveTab, usePaneId } from "../common/Tabs/TabContent";
 import { formatKeyCombo, matchingReadingShortcut, useShortcutStore } from "../common/KeyboardShortcuts";
 import { isEditableEventTarget } from "../queue/EndOfItemTriageBar";
+import { ResponsiveDialogSheet } from "../adaptive/ResponsiveDialogSheet";
 import { cn } from "../../utils";
 import type { Calendar } from "../../lib/readingContinuation/calendar";
 import type { Action, State } from "../../lib/readingContinuation/model";
+import { useMobilePillBottomOffset, useReadingStopPillPresence } from "./useReadingStopPillPresence";
 
 export interface ReadingStopReceipt {
   requestId: string;
@@ -154,6 +167,8 @@ export function ReadingStopActions({
 
   const moreId = useId();
   const dateId = useId();
+  useReadingStopPillPresence(compact);
+  const pillBottom = useMobilePillBottomOffset(compact);
   const current = confirmed?.base === state ? confirmed.saved : state;
   const active = !(
     current.done ||
@@ -286,6 +301,256 @@ export function ReadingStopActions({
     } catch {
       /* Host must supply enough transition data for offered dates. */
     }
+  }
+
+  if (compact) {
+    const availabilityLabel = decisionNotice(calendar, current, t);
+    const rowClass =
+      "flex w-full min-h-[56px] items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-accent/70 active:bg-accent disabled:opacity-50";
+    return (
+      <section
+        ref={controls}
+        lang={locale}
+        aria-label={t("readingStop.title")}
+        aria-busy={pending}
+        onKeyDown={handleEscape}
+      >
+        {/* Right-aligned split pill sharing the bottom row with the Assistant pill */}
+        <div
+          className="fixed z-[1001] flex flex-col items-end gap-2 pointer-events-none"
+          style={{
+            right: "max(12px, env(safe-area-inset-right, 0px))",
+            bottom: pillBottom,
+          }}
+        >
+          {(message || failure || receipt) && (
+            <div className="pointer-events-auto flex max-w-[min(320px,calc(100vw-24px))] items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-1.5 text-xs shadow-lg backdrop-blur">
+              {failure ? (
+                <span role="alert" className="text-destructive truncate">{failure}</span>
+              ) : (
+                <span role="status" aria-live="polite" className="text-foreground truncate">{message}</span>
+              )}
+              {receipt && (
+                <button
+                  type="button"
+                  className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full bg-secondary px-2.5 font-medium text-secondary-foreground"
+                  disabled={pending}
+                  onClick={() => void undoLast()}
+                >
+                  <ArrowCounterClockwise size={14} aria-hidden="true" />
+                  {t("queue.undo")}
+                </button>
+              )}
+            </div>
+          )}
+          <div className="pointer-events-auto inline-flex h-12 items-stretch overflow-hidden rounded-full bg-primary text-primary-foreground shadow-lg">
+            <button
+              type="button"
+              className="inline-flex h-full items-center gap-1.5 pl-4 pr-3 text-sm font-semibold active:opacity-85 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+              disabled={pending || !active}
+              {...shortcutProps("readingStop.continue")}
+              onClick={() => void decide("Continue")}
+            >
+              <span>{t("readingStop.continue")}</span>
+              <ArrowRight size={16} weight="bold" aria-hidden="true" />
+            </button>
+            <span className="my-2 w-px bg-primary-foreground/25" aria-hidden="true" />
+            <button
+              ref={more}
+              type="button"
+              aria-label={t("nav.more")}
+              aria-controls={moreId}
+              aria-expanded={moreOpen}
+              disabled={pending}
+              className="inline-flex h-full min-w-[44px] items-center justify-center pl-2 pr-3 active:opacity-85 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+              onClick={() => {
+                setMoreOpen(true);
+                setPanel(false);
+                setWhyOpen(false);
+              }}
+            >
+              <CaretDown size={18} weight="bold" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        <ResponsiveDialogSheet
+          open={moreOpen}
+          onClose={() => {
+            setMoreOpen(false);
+            setPanel(false);
+            setWhyOpen(false);
+          }}
+          title={t("readingStop.title")}
+          closeLabel={t("common.close")}
+        >
+          <div id={moreId} className="flex flex-col gap-1 pb-2" onKeyDown={handleEscape}>
+            <p className="px-3 pb-2 text-xs text-muted-foreground">{availabilityLabel}</p>
+
+            <button
+              type="button"
+              className={cn(rowClass, "bg-primary/10 text-foreground")}
+              disabled={pending || !active}
+              onClick={() => void decide("Continue")}
+            >
+              <ArrowRight size={20} className="shrink-0 text-primary" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold">{t("readingStop.continue")}</div>
+                <div className="text-xs text-muted-foreground">Save your place and return in rotation</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className={rowClass}
+              disabled={pending || !active}
+              onClick={() => void decide("Skip")}
+            >
+              <SkipForward size={20} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium">{t("readingStop.skip")}</div>
+                <div className="text-xs text-muted-foreground">Move to the next item for now</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className={rowClass}
+              disabled={pending}
+              onClick={() => void decide({ Flag: ["done", !current.done] })}
+            >
+              <CheckCircle size={20} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium">
+                  {t(current.done ? "readingStop.restore" : "readingStop.done")}
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  {current.done ? "Put back in your reading queue" : "Mark complete and move on"}
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className={rowClass}
+              disabled={pending || !active}
+              onClick={() => pick(calendar.today)}
+            >
+              <Clock size={20} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium">{t("readingStop.availableNow")}</div>
+                <div className="text-xs text-muted-foreground">Keep ready in today&apos;s queue</div>
+              </div>
+            </button>
+
+            <button
+              ref={change}
+              type="button"
+              className={rowClass}
+              aria-controls={dateId}
+              aria-expanded={panel}
+              disabled={pending}
+              {...shortcutProps("readingStop.changeDate")}
+              onClick={() => setPanel(!panel)}
+            >
+              <CalendarBlank size={20} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium">{t("readingStop.changeDate")}</div>
+                <div className="text-xs text-muted-foreground">Pick a specific return date</div>
+              </div>
+            </button>
+
+            {panel && (
+              <div
+                id={dateId}
+                className="mx-2 mb-2 flex flex-col gap-2 rounded-xl border border-border bg-muted/40 p-3"
+                role="group"
+                aria-label={t("readingStop.chooseDate")}
+              >
+                <div className="flex flex-wrap gap-2">
+                  {[...presets].map(([day, label]) => (
+                    <button
+                      key={day}
+                      type="button"
+                      disabled={pending}
+                      className="min-h-10 rounded-full border border-border bg-card px-3 text-xs font-medium hover:bg-accent disabled:opacity-50"
+                      onClick={() => pick(day)}
+                    >
+                      {t("readingStop.datedPreset", { label, date: day })}
+                    </button>
+                  ))}
+                </div>
+                <form onSubmit={pickCustom} className="flex items-end gap-2 pt-1">
+                  <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted-foreground">
+                    {t("readingStop.customDate")}
+                    <input
+                      className="min-h-10 min-w-0 rounded-lg border border-border bg-background px-2 text-sm text-foreground"
+                      type="date"
+                      min={calendar.today}
+                      value={date}
+                      required
+                      onChange={(event) => setDate(event.target.value)}
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={pending}
+                    className="min-h-10 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                  >
+                    {t("readingStop.setDate")}
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {(onOpenPriority || offerReason || onReopen || onSuspend) && (
+              <div className="mt-2 flex flex-wrap gap-2 border-t border-border px-2 pt-3">
+                {onOpenPriority && (
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onOpenPriority();
+                    }}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-secondary px-3 text-xs font-medium text-secondary-foreground"
+                  >
+                    <SlidersHorizontal size={14} aria-hidden="true" />
+                    {t("priority.setTitle")}
+                  </button>
+                )}
+                {offerReason && (
+                  <button
+                    type="button"
+                    aria-expanded={whyOpen}
+                    onClick={() => setWhyOpen((prev) => !prev)}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-secondary px-3 text-xs font-medium text-secondary-foreground"
+                  >
+                    <Question size={14} aria-hidden="true" />
+                    {t("readingStop.why")}
+                  </button>
+                )}
+                {receipt && onReopen && (
+                  <button type="button" disabled={pending} onClick={onReopen}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-secondary px-3 text-xs font-medium text-secondary-foreground">
+                    {t("readingStop.reopen")}
+                  </button>
+                )}
+                {receipt && onSuspend && (
+                  <button type="button" disabled={pending} onClick={onSuspend}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-secondary px-3 text-xs font-medium text-secondary-foreground">
+                    {t("readingStop.suspend")}
+                  </button>
+                )}
+              </div>
+            )}
+            {offerReason && whyOpen && (
+              <p className="px-3 pt-1 text-xs text-muted-foreground">{t(OFFER_EXPLANATIONS[offerReason])}</p>
+            )}
+          </div>
+        </ResponsiveDialogSheet>
+      </section>
+    );
   }
 
   return (

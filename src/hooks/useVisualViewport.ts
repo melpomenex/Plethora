@@ -8,8 +8,10 @@ export interface VisualViewportMetrics {
 
 export function readVisualViewportMetrics(): VisualViewportMetrics {
   const viewport = window.visualViewport;
-  const height = viewport?.height ?? window.innerHeight;
-  const offsetTop = viewport?.offsetTop ?? 0;
+  const scale = viewport?.scale ?? 1;
+  const isZoomed = scale > 1.01;
+  const height = !isZoomed ? (viewport?.height ?? window.innerHeight) : window.innerHeight;
+  const offsetTop = !isZoomed ? (viewport?.offsetTop ?? 0) : 0;
   return {
     height,
     offsetTop,

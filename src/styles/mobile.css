@@ -300,6 +300,10 @@
   bottom: 0;
   left: 0;
   right: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
   /* Material navigation bar: tonal surface, no border chrome. */
   background: color-mix(in srgb, var(--color-surface-container, var(--color-card)) 92%, transparent);
   backdrop-filter: blur(14px);
@@ -343,6 +347,7 @@
 
 .mobile-nav-item {
   flex: 1;
+  min-width: 0;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1908,4 +1913,31 @@
   overflow-x: hidden;
   overscroll-behavior-x: none;
   touch-action: pan-y pinch-zoom;
+}
+
+/* Lock mobile app shell to the viewport so iOS WKWebView never pans side to side
+   or rubber-bands like a webpage. Individual panes manage their own scrolling. */
+html:has(> body[data-plethora-app="true"]) {
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+}
+
+:root[data-presentation="phone"],
+:root[data-presentation="tablet"],
+:root[data-platform="ios"],
+:root[data-platform="android"],
+:root[data-presentation="phone"] body,
+:root[data-presentation="tablet"] body,
+:root[data-platform="ios"] body,
+:root[data-platform="android"] body {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-overflow-scrolling: auto;
 }

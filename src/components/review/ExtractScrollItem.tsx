@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { clampMenuPosition } from "../../lib/contextMenus";
 import {
   ArrowCounterClockwise,
+  ArrowRight,
   ChatCircle,
   CaretDown,
   CheckCircle,
@@ -13,6 +14,7 @@ import {
   ImageSquare,
   PencilLine,
   Scissors,
+  SkipForward,
   Sparkle,
   Star,
   TextIndent,
@@ -52,6 +54,7 @@ import { useMobileShell } from "../../hooks/useMobileShell";
 import { ResponsiveDialogSheet } from "../adaptive/ResponsiveDialogSheet";
 import { Button } from "../md3/Button";
 import { bottomDockClearance, useBottomControlsGeometry } from "../mobile/BottomControlsGeometry";
+import { useMobilePillBottomOffset, useReadingStopPillPresence } from "../viewer/useReadingStopPillPresence";
 
 interface ExtractScrollItemProps {
     extract: Extract;
@@ -128,6 +131,9 @@ export function ExtractScrollItem({
     const { t } = useI18n();
     const toast = useToast();
     const isMobile = useMobileShell();
+    const [extractStopSheetOpen, setExtractStopSheetOpen] = useState(false);
+    useReadingStopPillPresence(isMobile);
+    const extractPillBottom = useMobilePillBottomOffset(isMobile);
     const bottomControls = useBottomControlsGeometry();
     const surfaceRef = useRef<HTMLDivElement>(null);
     const [cardToolsOpen, setCardToolsOpen] = useState(false);
@@ -1105,14 +1111,122 @@ export function ExtractScrollItem({
                     <div
                         ref={mobileRatingFooterRef}
                         data-extract-rating-footer
-                        className="w-full shrink-0 border-t border-outline-variant bg-surface-container px-3 py-2"
+                        className="contents"
                         inert={bottomControls?.blocked || undefined}
                     >
-                        <div className="mx-auto flex max-w-4xl flex-col gap-2">
-                            {mobilePlaybackControls}
-                            {ratings}
+                        {mobilePlaybackControls && (
+                            <div className="w-full shrink-0 border-t border-outline-variant bg-surface-container px-3 py-2">
+                                <div className="mx-auto flex max-w-4xl flex-col gap-2">
+                                    {mobilePlaybackControls}
+                                </div>
+                            </div>
+                        )}
+                        <div
+                            className="fixed z-[1001] flex flex-col items-end gap-2 pointer-events-none"
+                            style={{
+                                right: "max(12px, env(safe-area-inset-right, 0px))",
+                                bottom: extractPillBottom,
+                            }}
+                        >
+                            <div className="pointer-events-auto inline-flex h-12 items-stretch overflow-hidden rounded-full bg-primary text-primary-foreground shadow-lg">
+                                <button
+                                    type="button"
+                                    disabled={isRating}
+                                    className="inline-flex h-full items-center gap-1.5 pl-4 pr-3 text-sm font-semibold active:opacity-85 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+                                    onClick={() => onRate(3)}
+                                >
+                                    <span>{t("readingStop.continue", "Continue later")}</span>
+                                    <ArrowRight size={16} weight="bold" aria-hidden="true" />
+                                </button>
+                                <span className="my-2 w-px bg-primary-foreground/25" aria-hidden="true" />
+                                <button
+                                    type="button"
+                                    disabled={isRating}
+                                    aria-label={t("nav.more", "More")}
+                                    aria-expanded={extractStopSheetOpen}
+                                    className="inline-flex h-full min-w-[44px] items-center justify-center pl-2 pr-3 active:opacity-85 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+                                    onClick={() => setExtractStopSheetOpen(true)}
+                                >
+                                    <CaretDown size={18} weight="bold" aria-hidden="true" />
+                                </button>
+                            </div>
                         </div>
                     </div>
+                    <ResponsiveDialogSheet
+                        open={extractStopSheetOpen}
+                        onClose={() => setExtractStopSheetOpen(false)}
+                        title={t("readingStop.title", "Reading controls")}
+                        closeLabel={t("common.close")}
+                    >
+                        <div className="flex flex-col gap-1 pb-2">
+                            <button
+                                type="button"
+                                disabled={isRating}
+                                className="flex w-full min-h-[56px] items-center gap-3 rounded-xl bg-primary/10 px-3 py-2.5 text-left text-foreground transition-colors hover:bg-accent/70 active:bg-accent disabled:opacity-50"
+                                onClick={() => {
+                                    setExtractStopSheetOpen(false);
+                                    onRate(3);
+                                }}
+                            >
+                                <ArrowRight size={20} className="shrink-0 text-primary" aria-hidden="true" />
+                                <div className="min-w-0 flex-1">
+                                    <div className="text-sm font-semibold">{t("readingStop.continue", "Continue later")}</div>
+                                    <div className="text-xs text-muted-foreground">Return to this extract in normal rotation</div>
+                                </div>
+                            </button>
+                            <button
+                                type="button"
+                                disabled={isRating}
+                                className="flex w-full min-h-[56px] items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-accent/70 active:bg-accent disabled:opacity-50"
+                                onClick={() => {
+                                    setExtractStopSheetOpen(false);
+                                    onRate(2);
+                                }}
+                            >
+                                <SkipForward size={20} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                                <div className="min-w-0 flex-1">
+                                    <div className="text-sm font-medium">{t("readingStop.skip", "Skip for now")}</div>
+                                    <div className="text-xs text-muted-foreground">Revisit sooner on a shorter interval</div>
+                                </div>
+                            </button>
+                            <button
+                                type="button"
+                                disabled={isRating}
+                                className="flex w-full min-h-[56px] items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-accent/70 active:bg-accent disabled:opacity-50"
+                                onClick={() => {
+                                    setExtractStopSheetOpen(false);
+                                    void dismissExtract(extract.id, !extract.is_dismissed).then(() => onRate(3));
+                                }}
+                            >
+                                <CheckCircle size={20} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                                <div className="min-w-0 flex-1">
+                                    <div className="text-sm font-medium">
+                                        {extract.is_dismissed
+                                            ? t("readingStop.restore", "Restore reading")
+                                            : t("readingStop.done", "Done reading")}
+                                    </div>
+                                    <div className="text-xs text-muted-foreground">
+                                        {extract.is_dismissed ? "Restore to your review queue" : "Remove from queue and keep in library"}
+                                    </div>
+                                </div>
+                            </button>
+                            <button
+                                type="button"
+                                disabled={isRating}
+                                className="flex w-full min-h-[56px] items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-accent/70 active:bg-accent disabled:opacity-50"
+                                onClick={() => {
+                                    setExtractStopSheetOpen(false);
+                                    onRate(1);
+                                }}
+                            >
+                                <Clock size={20} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                                <div className="min-w-0 flex-1">
+                                    <div className="text-sm font-medium">{t("readingStop.availableNow", "Available now")}</div>
+                                    <div className="text-xs text-muted-foreground">Keep ready to revisit right away</div>
+                                </div>
+                            </button>
+                        </div>
+                    </ResponsiveDialogSheet>
                     <ResponsiveDialogSheet
                         open={cardToolsOpen}
                         onClose={() => setCardToolsOpen(false)}

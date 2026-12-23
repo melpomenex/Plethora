@@ -52,11 +52,12 @@ describe("reading stop controls", () => {
     await waitFor(() => expect(onCommitted).toHaveBeenCalledTimes(1));
   });
 
-  it("opens the compact date choices without committing and ignores typing and repeats", () => {
+  it("opens the compact date choices inside the sheet without committing and ignores typing and repeats", async () => {
     const { commit } = harness(initial(), true);
-    fireEvent.keyDown(window, { key: "5", altKey: true });
-    expect(screen.getByRole("button", { name: "Change date" })).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("button", { name: "Change date" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const change = await screen.findByRole("button", { name: /Change date/i });
+    fireEvent.click(change);
+    expect(change).toHaveAttribute("aria-expanded", "true");
     fireEvent.keyDown(document.querySelector("input[type=date]")!, { key: "2", altKey: true });
     fireEvent.keyDown(window, { key: "1", altKey: true, repeat: true });
     expect(commit).not.toHaveBeenCalled();
@@ -153,25 +154,26 @@ describe("reading stop controls", () => {
     );
   });
 
-  it("discloses both secondary actions on mobile and saves Available now through the date command", async () => {
+  it("renders a compact split pill and bottom action sheet on mobile", async () => {
     const state = decide(initial(), { Pick: "2026-12-18" }, calendar, ["1", "actor", "1"]);
     const { commit, onCommitted } = harness(state, true);
-    const more = screen.getByRole("button", { name: "More" });
-    for (const name of ["Continue later", "Skip for now", "Done reading"]) {
-      expect(screen.getByRole("button", { name })).toBeVisible();
-    }
+    expect(document.documentElement.dataset.readingStopPill).toBe("true");
+    // Only the primary Continue later pill action and More chevron are visible before opening the sheet.
+    expect(screen.getByRole("button", { name: "Continue later" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Available now" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Change date" })).toBeNull();
+
+    const more = screen.getByRole("button", { name: "More" });
     fireEvent.click(more);
-    const change = screen.getByRole("button", { name: "Change date" });
+    expect(await screen.findByRole("button", { name: /Skip for now/i })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Done reading/i })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Available now/i })).toBeVisible();
+
+    const change = screen.getByRole("button", { name: /Change date/i });
     fireEvent.click(change);
-    fireEvent.keyDown(screen.getByRole("group", { name: "Choose reading date" }), { key: "Escape" });
-    expect(change).toHaveFocus();
-    const available = screen.getByRole("button", { name: "Available now" });
-    fireEvent.keyDown(available, { key: "Escape" });
-    expect(more).toHaveFocus();
-    fireEvent.click(more);
-    fireEvent.click(screen.getByRole("button", { name: "Available now" }));
+    expect(screen.getByRole("group", { name: "Choose reading date" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: /Available now/i }));
     await waitFor(() => expect(onCommitted).toHaveBeenCalledTimes(1));
     expect(commit).toHaveBeenCalledExactlyOnceWith("req-1", { Pick: "2026-12-12" });
     expect(screen.getByRole("status")).toHaveTextContent("Available now");

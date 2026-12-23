@@ -1,6 +1,8 @@
 /* The mobile nav is 1000; adaptive dialogs begin at 1050. */
 .mobile-assistant-layer { position: fixed; left: 0; width: 100%; pointer-events: none; z-index: 1001; }
-.mobile-assistant-pill-position { position: absolute; inset-inline: max(32px, env(safe-area-inset-left, 0px)) max(32px, env(safe-area-inset-right, 0px)); display: flex; justify-content: center; }
+.mobile-assistant-pill-position { position: absolute; inset-inline: max(32px, env(safe-area-inset-left, 0px)) max(32px, env(safe-area-inset-right, 0px)); display: flex; justify-content: center; transition: inset-inline 180ms ease; }
+:root[data-reading-stop-pill="true"] .mobile-assistant-pill-position { inset-inline: max(12px, env(safe-area-inset-left, 0px)) max(12px, env(safe-area-inset-right, 0px)); justify-content: flex-start; }
+:root[data-reading-stop-pill="true"] .mobile-assistant-pill { min-width: 0; padding: 0.5rem 0.875rem; }
 .mobile-assistant-pill { min-width: 120px; min-height: 48px; max-width: 100%; padding: 0.5rem 1rem; border-radius: var(--md-shape-full, 9999px); display: flex; gap: 0.5rem; align-items: center; justify-content: center; color: var(--color-on-surface); background: var(--color-secondary-container); pointer-events: auto; touch-action: none; }
 .mobile-assistant-pill[data-armed="true"] { background: var(--color-primary-container); outline: 2px solid var(--color-primary); }
 .mobile-assistant-pill:focus-visible, .mobile-assistant-sheet button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }

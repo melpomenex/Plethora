@@ -54,4 +54,16 @@ describe("useVisualViewport", () => {
     unmount();
     expect(root.style.getPropertyValue("--app-viewport-height")).toBe("");
   });
+
+  it("ignores pinch-zoom viewport shrinkage when calculating height and keyboard height", () => {
+    render(<Harness />);
+    const root = document.documentElement;
+
+    Object.assign(window.visualViewport!, { scale: 1.25, height: 675, offsetTop: 40 });
+    act(() => listeners.get("resize")?.(new Event("resize")));
+
+    expect(root.style.getPropertyValue("--app-viewport-height")).toBe("844px");
+    expect(root.style.getPropertyValue("--app-viewport-offset-top")).toBe("0px");
+    expect(root.style.getPropertyValue("--app-keyboard-height")).toBe("0px");
+  });
 });
