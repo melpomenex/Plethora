@@ -81,4 +81,42 @@ describe("selectionActionUsage", () => {
     const justAt = { extract: BAR_ADAPTATION_MIN_INVOCATIONS - 1, copy: 1 };
     expect(barIds(justAt)[0]).toBe("extract");
   });
+
+  it("places lastActionId first and sorts remaining actions by usage immediately on mobile", () => {
+    const actions = getSelectionActions("bar", { aiAvailable: true, canExtract: true, canReadAloud: true });
+    // Even with fewer than BAR_ADAPTATION_MIN_INVOCATIONS total invocations,
+    // mobile (immediate: true) promotes the last action first, then most-used.
+    const ranked = rankBarActionsByUsage(
+      actions,
+      { summarize: 4, copy: 1, extract: 2 },
+      { lastActionId: "copy", immediate: true },
+    ).map((a) => a.id);
+    expect(ranked).toEqual([
+      "copy",
+      "summarize",
+      "extract",
+      "explain",
+      "ask",
+      "readFromHere",
+    ]);
+  });
+
+  it("tracks and resets lastActionId in the store", () => {
+    recordSelectionActionInvocation("extract");
+    expect(useSelectionActionUsageStore.getState().lastActionId).toBe("extract");
+    recordSelectionActionInvocation("copy");
+    expect(useSelectionActionUsageStore.getState().lastActionId).toBe("copy");
+    useSelectionActionUsageStore.getState().resetUsage();
+    expect(useSelectionActionUsageStore.getState().counts).toEqual({});
+    expect(useSelectionActionUsageStore.getState().lastActionId).toBeNull();
+  });
+
+  it("ignores lastActionId when the action is not available on the current surface", () => {
+    const ranked = rankBarActionsByUsage(
+      getSelectionActions("bar", { canExtract: true }),
+      { summarize: 10 },
+      { lastActionId: "summarize", immediate: true },
+    ).map((a) => a.id);
+    expect(ranked).toEqual(["extract", "copy"]);
+  });
 });

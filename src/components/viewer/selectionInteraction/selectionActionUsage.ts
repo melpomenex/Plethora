@@ -22,8 +22,10 @@ export const BAR_ADAPTATION_MIN_INVOCATIONS = 8;
 
 interface SelectionActionUsageState {
   counts: Partial<Record<SelectionActionId, number>>;
+  /** Most recently invoked selection action id (content-free). */
+  lastActionId: SelectionActionId | null;
   recordInvocation: (id: SelectionActionId) => void;
-  /** Test/maintenance hook: clear all counts. */
+  /** Test/maintenance hook: clear all counts and last action. */
   resetUsage: () => void;
 }
 
@@ -31,16 +33,25 @@ export const useSelectionActionUsageStore = create<SelectionActionUsageState>()(
   persist(
     (set) => ({
       counts: {},
+      lastActionId: null,
       recordInvocation: (id) =>
         set((state) => ({
           counts: { ...state.counts, [id]: (state.counts[id] ?? 0) + 1 },
+          lastActionId: id,
         })),
-      resetUsage: () => ({ counts: {} }),
+      resetUsage: () => set({ counts: {}, lastActionId: null }),
     }),
     {
       name: "plethora-selection-action-usage",
-      version: 1,
+      version: 2,
       storage: createJSONStorage(() => localStorage),
+      migrate: (persistedState: unknown) => {
+        const s = (persistedState ?? {}) as Partial<SelectionActionUsageState>;
+        return {
+          counts: s.counts ?? {},
+          lastActionId: s.lastActionId ?? null,
+        };
+      },
     },
   ),
 );
@@ -57,10 +68,18 @@ export function totalInvocationCount(counts: SelectionActionCounts): number {
   return Object.values(counts).reduce((sum, n) => sum + (n ?? 0), 0);
 }
 
+export interface RankBarActionsOptions {
+  /** Most recently invoked action id — placed first when immediate ranking is enabled. */
+  lastActionId?: SelectionActionId | null;
+  /** When true (mobile), adapt order immediately without waiting for the threshold. */
+  immediate?: boolean;
+}
+
 /**
- * Order bar actions most-used-first. Until enough signal exists
- * (`BAR_ADAPTATION_MIN_INVOCATIONS` total invocations) the canonical
- * registry order is returned unchanged; afterwards ties still fall back to
+ * Order bar actions most-used-first (and, when `immediate` is true on mobile,
+ * place the user's `lastActionId` first immediately). Until enough signal exists
+ * (`BAR_ADAPTATION_MIN_INVOCATIONS` total invocations) the canonical registry
+ * order is returned unchanged unless `immediate` is true; ties fall back to
  * canonical order (Array#sort is stable), so the order only changes when
  * relative usage actually changes — never jittering between equals.
  *
@@ -70,9 +89,22 @@ export function totalInvocationCount(counts: SelectionActionCounts): number {
 export function rankBarActionsByUsage(
   actions: SelectionActionDescriptor[],
   counts: SelectionActionCounts,
+  options?: RankBarActionsOptions,
 ): SelectionActionDescriptor[] {
-  if (totalInvocationCount(counts) < BAR_ADAPTATION_MIN_INVOCATIONS) {
+  const immediate = Boolean(options?.immediate);
+  const lastActionId = options?.lastActionId ?? null;
+  if (!immediate && totalInvocationCount(counts) < BAR_ADAPTATION_MIN_INVOCATIONS) {
     return actions;
   }
-  return [...actions].sort((a, b) => (counts[b.id] ?? 0) - (counts[a.id] ?? 0));
+  const hasCounts = totalInvocationCount(counts) > 0;
+  if (!hasCounts && !lastActionId) {
+    return actions;
+  }
+  return [...actions].sort((a, b) => {
+    if (lastActionId) {
+      if (a.id === lastActionId && b.id !== lastActionId) return -1;
+      if (b.id === lastActionId && a.id !== lastActionId) return 1;
+    }
+    return (counts[b.id] ?? 0) - (counts[a.id] ?? 0);
+  });
 }
