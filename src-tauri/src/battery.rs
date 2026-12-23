@@ -137,26 +137,30 @@ pub fn get_battery_state() -> BatteryState {
     }
 }
 
-// iOS implementation: reads from Swift bridge via FFI.
-#[cfg(target_os = "ios")]
-extern "C" {
-    fn plethora_get_ios_battery_info() -> *mut std::os::raw::c_char;
-}
-
+// iOS implementation: reads from Swift bridge via runtime lookup so the Rust
+// cdylib also links cleanly before Xcode links the host app's Swift sources.
 #[cfg(target_os = "ios")]
 #[tauri::command]
 pub fn get_battery_state() -> BatteryState {
+    type BatteryInfoFn = unsafe extern "C" fn() -> *mut std::os::raw::c_char;
     unsafe {
-        let ptr = plethora_get_ios_battery_info();
-        if !ptr.is_null() {
-            let c_str = std::ffi::CStr::from_ptr(ptr);
-            if let Ok(str_slice) = c_str.to_str() {
-                if let Ok(state) = serde_json::from_str::<BatteryState>(str_slice) {
-                    libc::free(ptr as *mut libc::c_void);
-                    return state;
+        let sym = libc::dlsym(
+            libc::RTLD_DEFAULT,
+            c"plethora_get_ios_battery_info".as_ptr(),
+        );
+        if !sym.is_null() {
+            let get_info: BatteryInfoFn = std::mem::transmute(sym);
+            let ptr = get_info();
+            if !ptr.is_null() {
+                let c_str = std::ffi::CStr::from_ptr(ptr);
+                if let Ok(str_slice) = c_str.to_str() {
+                    if let Ok(state) = serde_json::from_str::<BatteryState>(str_slice) {
+                        libc::free(ptr as *mut libc::c_void);
+                        return state;
+                    }
                 }
+                libc::free(ptr as *mut libc::c_void);
             }
-            libc::free(ptr as *mut libc::c_void);
         }
     }
     BatteryState {

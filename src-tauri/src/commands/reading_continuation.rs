@@ -72,7 +72,7 @@ pub async fn reading_library_upgrade_available(
 }
 
 fn local_upgrade_supported() -> bool {
-    cfg!(any(target_os = "linux", target_os = "macos", target_os = "android"))
+    cfg!(any(target_os = "linux", target_os = "macos", target_os = "android", target_os = "ios"))
 }
 
 /// Explicit local action only; startup and queue reads never migrate a library.
