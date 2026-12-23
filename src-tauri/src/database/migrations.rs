@@ -7247,6 +7247,36 @@ pub const MIGRATIONS: &[Migration] = &[
          WHERE status IN ('paused', 'completed', 'abandoned')
            AND lifecycle_state != status;",
     ),
+    // Rebuild semantic_chunks_fts keyed by semantic_chunks.rowid so update/delete
+    // triggers use O(log N) rowid lookup instead of scanning every row on the
+    // UNINDEXED chunk_id column (which froze deletes on large libraries).
+    Migration::new(
+        "186_semantic_chunks_fts_rowid_triggers",
+        r#"
+        DROP TRIGGER IF EXISTS semantic_chunks_fts_insert;
+        DROP TRIGGER IF EXISTS semantic_chunks_fts_update;
+        DROP TRIGGER IF EXISTS semantic_chunks_fts_delete;
+
+        DELETE FROM semantic_chunks_fts;
+        INSERT INTO semantic_chunks_fts(rowid, chunk_id, document_id, source_type, text)
+        SELECT rowid, id, document_id, source_type, text FROM semantic_chunks;
+
+        CREATE TRIGGER semantic_chunks_fts_insert AFTER INSERT ON semantic_chunks BEGIN
+            INSERT INTO semantic_chunks_fts(rowid, chunk_id, document_id, source_type, text)
+            VALUES (NEW.rowid, NEW.id, NEW.document_id, NEW.source_type, NEW.text);
+        END;
+
+        CREATE TRIGGER semantic_chunks_fts_update AFTER UPDATE OF document_id, source_type, text ON semantic_chunks BEGIN
+            DELETE FROM semantic_chunks_fts WHERE rowid = OLD.rowid;
+            INSERT INTO semantic_chunks_fts(rowid, chunk_id, document_id, source_type, text)
+            VALUES (NEW.rowid, NEW.id, NEW.document_id, NEW.source_type, NEW.text);
+        END;
+
+        CREATE TRIGGER semantic_chunks_fts_delete AFTER DELETE ON semantic_chunks BEGIN
+            DELETE FROM semantic_chunks_fts WHERE rowid = OLD.rowid;
+        END;
+        "#,
+    ),
 ];
 
 /// Get the migrations directory path

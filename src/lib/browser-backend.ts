@@ -2196,6 +2196,18 @@ const commandHandlers: Record<string, CommandHandler> = {
         if (typeof id !== "string" || !id || typeof dismissed !== "boolean") {
             throw new Error("Invalid document dismissal");
         }
+        const { submitFlagIfManaged } = await import("./readingContinuation/storage");
+        const handled = await submitFlagIfManaged(
+            await db.openDatabase(),
+            id,
+            "dismissed",
+            dismissed
+        );
+        if (handled) {
+            const doc = await db.getDocument(id);
+            if (!doc) throw new Error(`Document ${id} not found`);
+            return toCamelCase({ ...doc, is_dismissed: dismissed });
+        }
         return toCamelCase(await db.updateDocument(id, { is_dismissed: dismissed }));
     },
 

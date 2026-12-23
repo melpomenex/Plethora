@@ -10,6 +10,7 @@ import type { BulkOperationResult } from "./extract-bulk";
 import type { ViewState } from "../types/readerPosition";
 import { extractYouTubeVideoId } from "../utils/youtubeEmbed";
 import { normalizeDocumentPrivacy } from "../lib/documentPrivacy";
+import { READING_LIBRARY_CHANGED } from "../lib/readingContinuation/events";
 
 /** Thin alias so the dedupe intent reads clearly at the call site. */
 const extractYouTubeVideoIdFromUrl = extractYouTubeVideoId;
@@ -220,6 +221,9 @@ export async function dismissDocument(
   const result = isWebMode()
     ? await browserInvoke<Document>("dismiss_document", { id, dismissed })
     : await invokeCommand<Document>("dismiss_document", { id, dismissed });
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(READING_LIBRARY_CHANGED));
+  }
   return mapDocument(result) as Document;
 }
 

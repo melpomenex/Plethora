@@ -7,6 +7,7 @@ import {
   compensate,
   decide,
   type Action,
+  type Flag,
   type State,
   type Key,
   type Offer,
@@ -566,4 +567,67 @@ export async function listRecentReadingReceipts(
     });
   }
   return results;
+}
+
+/** Apply a lifecycle flag through the reading-continuation journal when the
+ * document is managed by an epoch-2 owner. Returns `null` for unactivated
+ * legacy libraries so callers can fall back to updating `documents` directly. */
+export async function submitFlagIfManaged(
+  db: IDBDatabase,
+  document: string,
+  flag: Flag,
+  value: boolean
+): Promise<Committed | null> {
+  const tx = db.transaction(["reading_owners", "reading_projection"], "readonly");
+  const owners = await new Promise<Owner[]>((resolve, reject) => {
+    const req = tx.objectStore("reading_owners").getAll();
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  const projections = tx.objectStore("reading_projection").index("by_live_document");
+  const candidates = await Promise.all(
+    owners
+      .filter(({ epoch }) => epoch === 2)
+      .map(async (account) => ({
+        account,
+        row: await read<Current>(projections, [account.key, document]),
+      }))
+  );
+  const live = candidates.filter(({ row }) => Boolean(row && !row.deleted));
+  if (!live.length) {
+    if (owners.some(({ epoch }) => epoch !== 1)) {
+      throw new Error("Reading schedule is unavailable");
+    }
+    return null;
+  }
+  if (live.length !== 1) throw new Error("Conflicting reading generations");
+  const { account, row } = live[0];
+  if (!account.writable) throw new Error("Reading schedule is paused");
+  if (!row || row.repair || row.owner !== account.key || row.document !== document) {
+    throw new Error("Reading schedule needs repair");
+  }
+  const action: Action = { Flag: [flag, value] };
+  const field = register(action);
+  const now = Date.now();
+  const cmd: Command = {
+    version: 2,
+    owner: account.key,
+    document,
+    generation: row.generation,
+    request:
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `flag-${now}-${Math.random().toString(36).slice(2)}`,
+    expected: row.heads[field] ?? [],
+    now,
+    zone: {
+      name: "UTC",
+      version: "flag",
+      from: now - 86_400_000,
+      until: now + 86_400_000,
+      offsets: [[now - 86_400_000, 0]],
+    },
+    mutation: { Decide: action },
+  };
+  return submit(db, account.key, cmd);
 }

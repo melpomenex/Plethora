@@ -408,6 +408,58 @@ mod tests {
                 .unwrap();
         assert_eq!(counts, (3, 0));
     }
+
+    #[tokio::test]
+    async fn submit_flag_if_managed_dismisses_and_restores_without_trigger_error() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        super::super::migrations::run_migrations(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO documents(id,title,file_path,file_type,date_added,date_modified) VALUES ('doc','book','/private','pdf','2026-01-01','2026-01-01')")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // Unactivated library returns None so legacy path runs.
+        assert!(submit_flag_if_managed(&pool, "doc", Flag::Dismissed, true)
+            .await
+            .unwrap()
+            .is_none());
+
+        sqlx::query("INSERT INTO reading_owners(owner,actor,epoch,writable) VALUES('user','device',2,1)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO reading_projection(owner,document,generation,state,heads,ticket) VALUES('user','doc','gen',?,'{}','[\"0\",\"seed\",\"1\"]')")
+            .bind(serde_json::to_string(&State::default()).unwrap())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // Direct legacy update is still blocked by the SQLite fence.
+        let legacy_err = sqlx::query("UPDATE documents SET is_dismissed=1 WHERE id='doc'")
+            .execute(&pool)
+            .await
+            .unwrap_err();
+        assert!(legacy_err.to_string().contains("Legacy scheduling is blocked"));
+
+        // Managed flag update succeeds even without content_hash/content_updated_at.
+        let dismissed = submit_flag_if_managed(&pool, "doc", Flag::Dismissed, true)
+            .await
+            .unwrap()
+            .expect("managed document should be handled");
+        assert!(dismissed.after.dismissed);
+
+        let restored = submit_flag_if_managed(&pool, "doc", Flag::Dismissed, false)
+            .await
+            .unwrap()
+            .expect("managed document should be handled");
+        assert!(!restored.after.dismissed);
+    }
 }
 
 #[derive(Serialize)]
@@ -476,4 +528,69 @@ pub async fn reader_context(pool: &SqlitePool, document: &str) -> Result<Option<
         state: serde_json::from_str(row.try_get::<&str, _>("state")?)?,
         heads: serde_json::from_str(row.try_get::<&str, _>("heads")?)?,
     }))
+}
+
+/// Apply a lifecycle flag (`Flag::Dismissed`, `Flag::Archived`, etc.) through the
+/// reading-continuation journal when the document is managed by an epoch-2 owner.
+/// Returns `Ok(None)` for unactivated legacy libraries so callers can fall back to
+/// updating `documents` directly. Does not require a checkpoint/content revision.
+pub async fn submit_flag_if_managed(
+    pool: &SqlitePool,
+    document: &str,
+    flag: Flag,
+    value: bool,
+) -> Result<Option<Committed>> {
+    let rows = sqlx::query(
+        "SELECT p.owner,p.generation,p.heads,o.writable
+         FROM reading_projection p JOIN reading_owners o ON o.owner=p.owner
+         WHERE p.document=? AND p.deleted=0 AND o.epoch=2 LIMIT 2",
+    )
+    .bind(document)
+    .fetch_all(pool)
+    .await?;
+    let row = match rows.as_slice() {
+        [] => {
+            let upgraded: bool =
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM reading_owners WHERE epoch <> 1)")
+                    .fetch_one(pool)
+                    .await?;
+            return if upgraded {
+                Err(invalid("Reading schedule is unavailable"))
+            } else {
+                Ok(None)
+            };
+        }
+        [row] => row,
+        _ => return Err(invalid("Conflicting reading generations")),
+    };
+    if !row.try_get::<bool, _>("writable")? {
+        return Err(invalid("Reading schedule is paused"));
+    }
+    let owner: String = row.try_get("owner")?;
+    let generation: String = row.try_get("generation")?;
+    let heads: BTreeMap<String, Vec<Key>> = serde_json::from_str(row.try_get::<&str, _>("heads")?)?;
+    let action = Action::Flag(flag, value);
+    let field = register(&action);
+    let expected = heads.get(field).cloned().unwrap_or_default();
+    let now = chrono::Utc::now().timestamp_millis();
+    let zone = Zone {
+        name: "UTC".into(),
+        version: "flag".into(),
+        from: now - 86_400_000,
+        until: now + 86_400_000,
+        offsets: vec![(now - 86_400_000, 0)],
+    };
+    let cmd = Command {
+        version: 2,
+        owner: owner.clone(),
+        document: document.to_string(),
+        generation,
+        request: uuid::Uuid::new_v4().to_string(),
+        expected,
+        now,
+        zone,
+        mutation: Mutation::Decide(action),
+        checkpoint: None,
+    };
+    submit(pool, &owner, &cmd).await.map(Some)
 }

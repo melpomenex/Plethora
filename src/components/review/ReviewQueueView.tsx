@@ -83,7 +83,7 @@ import {
   resolveQueueItemDisplaySlider,
   resolveQueuePriorityTarget,
 } from "../../services/priority/priorityCommit";
-import { dismissDocument } from "../../api/documents";
+import { deleteDocument, dismissDocument } from "../../api/documents";
 import { useToast } from "../common/Toast";
 import { EmptyState } from "../common/EmptyState";
 import { getShortcutCombo, eventMatchesCombo } from "../common/KeyboardShortcuts";
@@ -924,6 +924,19 @@ export function ReviewQueueView({ onStartReview, onOpenDocument, onOpenScrollMod
       } else {
         toast.error(t("queue.operationFailed"), result.errors.join(", "));
       }
+      await refreshQueue();
+    } catch (error) {
+      toast.error(t("queue.operationFailed"), error instanceof Error ? error.message : t("queue.unknownError"));
+    }
+  };
+
+  const handleCtxDeleteDocument = async (item: QueueItem) => {
+    setCtxPos(null);
+    setCtxItem(null);
+    if (item.itemType !== "document") return;
+    try {
+      await deleteDocument(item.documentId);
+      toast.success(t("queue.deleted"), t("queue.itemRemoved"));
       await refreshQueue();
     } catch (error) {
       toast.error(t("queue.operationFailed"), error instanceof Error ? error.message : t("queue.unknownError"));
@@ -2485,8 +2498,7 @@ export function ReviewQueueView({ onStartReview, onOpenDocument, onOpenScrollMod
                 <button
                   className="w-full px-3 py-2 text-left text-sm text-destructive hover:bg-destructive/10 flex items-center gap-2"
                   onClick={() => {
-                    setCtxPos(null); setCtxItem(null);
-                    toast.info(t("queue.delete"), t("queueScroll.onlyDocuments"));
+                    void handleCtxDeleteDocument(ctxItem);
                   }}
                 >
                   <Trash className="w-4 h-4" />
