@@ -234,6 +234,7 @@ import {
   type SelectionActionId,
 } from "./selectionInteraction/selectionActionRegistry";
 import { attachHtmlSelectionBridge } from "./selectionInteraction/htmlSelectionBridge";
+import { isSecondaryContextMenuClick } from "./selectionInteraction/adapters";
 import { recordSelectionActionInvocation } from "./selectionInteraction/selectionActionUsage";
 import { placeAnchoredBar, type BarPlacement } from "./selectionInteraction/geometry";
 import { copySelectionTextToClipboard } from "./SelectionPopup";
@@ -7380,7 +7381,7 @@ export function DocumentViewer({
         const mouse = e as MouseEvent;
         const annotations = textAnnotationTargetsAtPoint(doc.body, htmlHighlightsRef.current, mouse.clientX, mouse.clientY);
         if (annotations.length) {
-          if (selectionV2Ref.current && isMobileTouchRef.current) return;
+          if (selectionV2Ref.current && isMobileTouchRef.current && !isSecondaryContextMenuClick(mouse)) return;
           e.preventDefault();
           e.stopImmediatePropagation();
           const rect = iframe.getBoundingClientRect();
@@ -7412,7 +7413,8 @@ export function DocumentViewer({
         }
         // Android's synthesized long-press contextmenu must not open the menu
         // sheet mid-gesture while the selection controller owns touch UX.
-        if (selectionV2Ref.current && isMobileTouchRef.current) return;
+        // Explicit secondary clicks (mouse/pen right-click or Control+click) still pass through.
+        if (selectionV2Ref.current && isMobileTouchRef.current && !isSecondaryContextMenuClick(mouse)) return;
         e.preventDefault();
         const mouseEvent = e as unknown as MouseEvent;
         const iframeRect = iframe.getBoundingClientRect();
@@ -8581,12 +8583,15 @@ export function DocumentViewer({
           className={cn(
             // Keep the dock above the floating passage-scoring status (z-30),
             // but below modals and actionable selection menus.
-            "relative z-[35] min-w-0 shrink-0 overflow-auto overscroll-contain border-border bg-background px-2 py-1 text-sm",
-            isMobileTouch && "pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))]",
-            readingControlsPosition === "top" && "max-h-[45%] border-b",
-            readingControlsPosition === "bottom" && "max-h-[45%] border-t pb-[max(0.25rem,env(safe-area-inset-bottom))]",
-            readingControlsPosition === "left" && "w-[min(10rem,36%)] border-r pl-[max(0.5rem,env(safe-area-inset-left))]",
-            readingControlsPosition === "right" && "w-[min(10rem,36%)] border-l pr-[max(0.5rem,env(safe-area-inset-right))]",
+            isMobileTouch
+              ? "contents"
+              : cn(
+                  "relative z-[35] min-w-0 shrink-0 overflow-auto overscroll-contain border-border bg-background px-2 py-1 text-sm",
+                  readingControlsPosition === "top" && "max-h-[45%] border-b",
+                  readingControlsPosition === "bottom" && "max-h-[45%] border-t pb-[max(0.25rem,env(safe-area-inset-bottom))]",
+                  readingControlsPosition === "left" && "w-[min(10rem,36%)] border-r pl-[max(0.5rem,env(safe-area-inset-left))]",
+                  readingControlsPosition === "right" && "w-[min(10rem,36%)] border-l pr-[max(0.5rem,env(safe-area-inset-right))]",
+                ),
           )}
         >
           {readingStopSession ? <ReadingStopActions key={documentId} {...readingStopSession}
@@ -8806,7 +8811,11 @@ export function DocumentViewer({
               <div
                 className="reading-surface min-h-[500px]"
                 onContextMenu={(e) => {
-                  if (selectionV2Ref.current && isMobileTouchRef.current) return;
+                  if (
+                    selectionV2Ref.current &&
+                    isMobileTouchRef.current &&
+                    !isSecondaryContextMenuClick(e.nativeEvent)
+                  ) return;
                   const text = window.getSelection()?.toString().trim();
                   if (!text) return;
                   e.preventDefault();

@@ -17,7 +17,11 @@ vi.mock("../../SelectionActionsSheet", () => ({
   passageAroundSelection: (_selection: Selection | null, text: string) => `passage:${text}`,
 }));
 
-import { useSelectionInteraction } from "../useSelectionInteraction";
+import {
+  IOS_SELECTION_POLL_MS,
+  useSelectionInteraction,
+} from "../useSelectionInteraction";
+import { SELECTION_STABLE_MS } from "../machine";
 
 const STABLE_MS = 500;
 
@@ -574,5 +578,62 @@ describe("useSelectionInteraction", () => {
     const captured = result.current.captureForAction();
     expect(captured?.text).toBe(para.textContent?.trim());
     expect(window.getSelection()?.toString().trim()).toBe(para.textContent?.trim());
+  });
+
+  it("polls silent iframe selections on iOS WKWebView when selectionchange does not fire", () => {
+    const win = window as Window & {
+      __TAURI_OS_PLUGIN_INTERNALS__?: { platform?: string };
+    };
+    const prevInternals = win.__TAURI_OS_PLUGIN_INTERNALS__;
+    win.__TAURI_OS_PLUGIN_INTERNALS__ = { platform: "ios" };
+
+    const iframe = document.createElement("iframe");
+    document.body.appendChild(iframe);
+    const iframeDoc = iframe.contentDocument!;
+    const p = iframeDoc.createElement("p");
+    p.textContent = "Silent iOS WKWebView selection paragraph";
+    iframeDoc.body.appendChild(p);
+
+    try {
+      const { result } = renderHook(() =>
+        useSelectionInteraction({ surface: "epub", documentId: "d1", enabled: true }),
+      );
+      act(() => {
+        result.current.registerContentDocument({
+          doc: iframeDoc,
+          win: iframe.contentWindow,
+        });
+      });
+
+      // Mutate the iframe selection directly without dispatching selectionchange
+      // or touch events, matching iOS 26.5 WKWebView behavior.
+      const range = iframeDoc.createRange();
+      range.setStart(p.firstChild!, 0);
+      range.setEnd(p.firstChild!, 10);
+      const sel = iframe.contentWindow!.getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+
+      act(() => {
+        vi.advanceTimersByTime(IOS_SELECTION_POLL_MS);
+      });
+      expect(result.current.phase).toBe("selecting");
+
+      act(() => {
+        vi.advanceTimersByTime(SELECTION_STABLE_MS);
+      });
+      expect(result.current.phase).toBe("ready");
+      expect(result.current.readySelection?.text).toBe("Silent iOS");
+
+      // Clearing the selection silently returns to idle.
+      sel.removeAllRanges();
+      act(() => {
+        vi.advanceTimersByTime(IOS_SELECTION_POLL_MS);
+      });
+      expect(result.current.phase).toBe("idle");
+    } finally {
+      iframe.remove();
+      win.__TAURI_OS_PLUGIN_INTERNALS__ = prevInternals;
+    }
   });
 });

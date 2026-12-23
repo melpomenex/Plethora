@@ -70,6 +70,36 @@ define_class!(
         unsafe { objc2::msg_send![super(self), inputAccessoryView] }
       }
     }
+
+    #[cfg(target_os = "ios")]
+    #[unsafe(method(buildMenuWithBuilder:))]
+    fn build_menu_with_builder(&self, builder: &objc2::runtime::AnyObject) {
+      unsafe {
+        let _: () = objc2::msg_send![super(self), buildMenuWithBuilder: builder];
+        extern "C" {
+          static UIMenuStandardEdit: *const objc2_foundation::NSString;
+          static UIMenuLookup: *const objc2_foundation::NSString;
+          static UIMenuShare: *const objc2_foundation::NSString;
+          static UIMenuReplace: *const objc2_foundation::NSString;
+        }
+        let system: Option<Retained<objc2::runtime::AnyObject>> =
+          objc2::msg_send![builder, system];
+        let context_system: Option<Retained<objc2::runtime::AnyObject>> =
+          objc2::msg_send![objc2::class!(UIMenuSystem), contextSystem];
+        let is_context = match (system, context_system) {
+          (Some(s), Some(c)) => Retained::as_ptr(&s) == Retained::as_ptr(&c),
+          _ => false,
+        };
+        if !is_context {
+          return;
+        }
+        for id in [UIMenuStandardEdit, UIMenuLookup, UIMenuShare, UIMenuReplace] {
+          if !id.is_null() {
+            let _: () = objc2::msg_send![builder, removeMenuForIdentifier: id];
+          }
+        }
+      }
+    }
   }
   unsafe impl NSObjectProtocol for WryWebView {}
 

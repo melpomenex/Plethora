@@ -150,6 +150,26 @@ interface TouchPoint {
 }
 
 /**
+ * True when a `contextmenu` event came from an explicit mouse/pen secondary
+ * click (right-click or macOS/iOS Control+click) rather than a touch
+ * long-press synthesized by Android WebView.
+ */
+export function isSecondaryContextMenuClick(
+  e: Pick<MouseEvent, "button" | "ctrlKey"> & { pointerType?: string },
+  hadSecondaryPress = false,
+): boolean {
+  const pointer = e.pointerType;
+  const isMouseOrPen = pointer === "mouse" || pointer === "pen";
+  if (e.button === 2 && (isMouseOrPen || (!pointer && hadSecondaryPress))) {
+    return true;
+  }
+  if (e.button === 0 && e.ctrlKey && (isMouseOrPen || !pointer)) {
+    return true;
+  }
+  return false;
+}
+
+/**
  * True when a live selection is anchored in reader content (registered roots
  * or the standard content markers) — the readDocumentSelection scoping rule.
  */

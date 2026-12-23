@@ -5,6 +5,7 @@ import {
   selectParagraphElement,
   attachTopDocumentAdapter,
   attachContentDocumentBridge,
+  isSecondaryContextMenuClick,
   type SelectionAdapterHandlers,
 } from "../adapters";
 
@@ -194,5 +195,16 @@ describe("selection interaction adapters - paragraph resolution & double-tap", (
     expect(touchCall?.[2]).toMatchObject({ capture: true, passive: false });
     detach();
     addSpy.mockRestore();
+  });
+
+  it("classifies explicit secondary clicks without allowing touch long-press contextmenu", () => {
+    expect(isSecondaryContextMenuClick({ button: 2, ctrlKey: false, pointerType: "mouse" })).toBe(true);
+    expect(isSecondaryContextMenuClick({ button: 2, ctrlKey: false, pointerType: "pen" })).toBe(true);
+    expect(isSecondaryContextMenuClick({ button: 2, ctrlKey: false }, true)).toBe(true);
+    expect(isSecondaryContextMenuClick({ button: 2, ctrlKey: false }, false)).toBe(false);
+    expect(isSecondaryContextMenuClick({ button: 0, ctrlKey: true, pointerType: "mouse" })).toBe(true);
+    expect(isSecondaryContextMenuClick({ button: 0, ctrlKey: true })).toBe(true);
+    expect(isSecondaryContextMenuClick({ button: 0, ctrlKey: false, pointerType: "touch" })).toBe(false);
+    expect(isSecondaryContextMenuClick({ button: 2, ctrlKey: false, pointerType: "touch" }, true)).toBe(false);
   });
 });

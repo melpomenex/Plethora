@@ -130,6 +130,35 @@ const DOUBLE_TAP_NATIVE_FALLOUT_MS = 500;
  */
 export const SYSTEM_SELECTION_TOOLBAR_PX = 52;
 
+/**
+ * Interval for the iOS WKWebView live-selection fallback poll. On iOS (verified
+ * on iOS 26.5 simulator), WKContentView handles native text selection inside
+ * EPUB iframes without dispatching `selectionchange`, `touchstart`, or
+ * `touchend` into the iframe document. Polling `getSelection()` costs one O(1)
+ * fingerprint compare per registered document and triggers no re-renders when
+ * unchanged.
+ */
+export const IOS_SELECTION_POLL_MS = 250;
+
+/** True on native iOS Tauri WebViews or iOS/iPadOS Safari WebKit. */
+export function shouldPollLiveSelection(): boolean {
+  if (typeof window === "undefined") return false;
+  const internals = (
+    window as {
+      __TAURI_OS_PLUGIN_INTERNALS__?: { platform?: string; os_type?: string };
+    }
+  ).__TAURI_OS_PLUGIN_INTERNALS__;
+  const native = (internals?.platform ?? internals?.os_type ?? "").toLowerCase();
+  if (native === "ios") return true;
+  if (native === "android") return false;
+  const nav = typeof navigator !== "undefined" ? navigator : null;
+  if (!nav) return false;
+  return (
+    /iP(hone|ad|od)/.test(nav.userAgent) ||
+    (nav.platform === "MacIntel" && nav.maxTouchPoints > 1)
+  );
+}
+
 export function useSelectionInteraction(
   options: UseSelectionInteractionOptions,
 ): SelectionInteractionController {
@@ -594,7 +623,26 @@ export function useSelectionInteraction(
     window.visualViewport?.addEventListener("resize", onViewportChange);
     window.visualViewport?.addEventListener("scroll", onViewportChange);
 
+    // iOS WKWebView fallback: WKContentView mutates iframe selections without
+    // firing `selectionchange`, `touchstart`, or `touchend` in the iframe doc.
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    if (shouldPollLiveSelection()) {
+      let lastPolledKey = "";
+      pollTimer = setInterval(() => {
+        const live = readLiveSelection();
+        const key = live ? `${live.fingerprint}|${live.text}` : "";
+        if (key === lastPolledKey) return;
+        lastPolledKey = key;
+        if (live) {
+          lastTouchAtRef.current = Date.now();
+          lastGestureRef.current = { origin: "touch", at: Date.now() };
+        }
+        handlers.onSelectionChanged();
+      }, IOS_SELECTION_POLL_MS);
+    }
+
     return () => {
+      if (pollTimer !== null) clearInterval(pollTimer);
       detachTop();
       for (const detach of detachers) detach();
       bridgeDetachersRef.current = new Set();

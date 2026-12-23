@@ -14,6 +14,7 @@ import { paperReaderCss } from '../../themes/paperMaterialCss';
 import { preserveEpubPublisherStyles, restoreEpubPublisherStyles, epubUsesPublisherAppearance, setEpubDefaultStyleEnabled } from './epubAppearance';
 import { epubAnnotationTargetsAtPoint, type ReaderContextMenuPayload, type PersistedEpubHighlight } from "./annotationContextMenu";
 import { useBreakoutOverlay } from "./BreakoutOverlayModal";
+import { isSecondaryContextMenuClick } from "./selectionInteraction/adapters";
 import { useEffect, useImperativeHandle, useRef, useState, useCallback, type MouseEvent, type ReactNode, type Ref } from "react";
 import type { EpubSelectionContext, SelectionContext } from "../../types/selection";
 import type { DocumentMetadata, Document } from "../../types/document";
@@ -1123,6 +1124,9 @@ export function EPUBViewer({
         color-scheme: ${isDark ? "dark" : "light"} !important;
         overflow-x: hidden !important;
         overflow-y: visible !important;
+        -webkit-user-select: text;
+        user-select: text;
+        -webkit-touch-callout: default;
       }
       body {
         margin: ${contentMargin} !important;
@@ -1141,6 +1145,9 @@ export function EPUBViewer({
         overflow-x: hidden !important;
         overflow-y: visible !important;
         -webkit-overflow-scrolling: touch !important;
+        -webkit-user-select: text;
+        user-select: text;
+        -webkit-touch-callout: default;
       }
       body.epub-cover-page {
         margin: 0 !important;
@@ -2344,8 +2351,7 @@ export function EPUBViewer({
             const handleAnnotationContextMenu = (e: globalThis.MouseEvent) => {
               const press = pendingMenuSelection;
               pendingMenuSelection = null;
-              const pointer = (e as PointerEvent).pointerType;
-              const secondaryClick = e.button === 2 && (pointer === "mouse" || pointer === "pen" || (!pointer && Boolean(press)));
+              const secondaryClick = isSecondaryContextMenuClick(e, Boolean(press));
               // Long-press uses the selection bar. A secondary click from a
               // mouse must still work when the viewport uses a mobile layout.
               if (isMobileRef.current && selectionInteractionBridgeRef.current && !secondaryClick) return;
@@ -4129,15 +4135,15 @@ export function EPUBViewer({
               chromeVisible ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-full pointer-events-none"
             )}
           >
-              <div className="mx-3 mt-3 rounded-2xl bg-background/95 backdrop-blur border border-border shadow-lg">
-                <div className={cn("flex items-center justify-between px-4 py-3", readingToolbarAction && "max-sm:px-2")}>
-                  <div className="flex items-center gap-2 min-w-0 flex-1 mr-2">
+              <div className="mx-3 max-sm:mx-2 mt-3 max-sm:mt-2 rounded-2xl bg-background/95 backdrop-blur border border-border shadow-lg overflow-hidden">
+                <div className={cn("flex items-center justify-between px-4 py-3 max-sm:px-2.5 max-sm:py-2", readingToolbarAction && "max-sm:px-2")}>
+                  <div className="flex items-center gap-2 max-sm:gap-1.5 min-w-0 flex-1 mr-2 max-sm:mr-1.5">
                     {onBack && !embedded && (
                       <button
                         type="button"
                         data-chrome-control="true"
                         onClick={onBack}
-                        className="p-1.5 rounded-full border border-border bg-card text-foreground hover:bg-muted active:scale-95 transition-all min-w-[32px] min-h-[32px] flex items-center justify-center"
+                        className="p-1.5 rounded-full border border-border bg-card text-foreground hover:bg-muted active:scale-95 transition-all min-w-[32px] min-h-[32px] flex items-center justify-center shrink-0"
                         aria-label="Back"
                       >
                         <CaretLeft className="w-4 h-4" />
@@ -4150,16 +4156,16 @@ export function EPUBViewer({
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 flex-shrink-0">
+                  <div className="flex items-center gap-2 max-sm:gap-1 flex-shrink-0">
                     {chromeVisible && readingToolbarAction}
-                    <span className={cn("text-xs text-muted-foreground", readingToolbarAction && "hidden sm:inline")}>
+                    <span className={cn("text-xs text-muted-foreground max-sm:hidden", readingToolbarAction && "hidden sm:inline")}>
                       {progressPercent}%
                     </span>
                     <button
                       type="button"
                       data-chrome-control="true"
                       onClick={() => setShowTocDrawer(true)}
-                      className="px-3 py-1.5 text-xs rounded-full border border-border bg-card text-foreground"
+                      className="px-3 max-sm:px-2 py-1.5 text-xs rounded-full border border-border bg-card text-foreground"
                     >
                       TOC
                     </button>
@@ -4167,7 +4173,7 @@ export function EPUBViewer({
                       type="button"
                       data-chrome-control="true"
                       onClick={() => setShowSettingsSheet(true)}
-                      className="px-3 py-1.5 text-xs rounded-full border border-border bg-card text-foreground"
+                      className="px-3 max-sm:px-2 py-1.5 text-xs rounded-full border border-border bg-card text-foreground"
                     >
                       Aa
                     </button>
@@ -4236,16 +4242,18 @@ export function EPUBViewer({
                 <Gear className="w-5 h-5 text-foreground" />
               </button>
 
-              {/* Bottom center: Show toolbar & progress */}
-              <button
-                type="button"
-                onClick={() => setChromeVisible(true)}
-                className="absolute bottom-4 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-background/95 backdrop-blur border border-border shadow-lg active:scale-95 transition-all flex items-center gap-2"
-                aria-label={t("viewer.showToolbar")}
-              >
-                <CaretUp className="w-4 h-4 text-foreground" />
-                <span className="text-xs font-medium text-foreground">{progressPercent}%</span>
-              </button>
+              {/* Bottom center: Show toolbar & progress (hidden when embedded in Queue mode so it never collides with Assistant / Continue later pills) */}
+              {!embedded && (
+                <button
+                  type="button"
+                  onClick={() => setChromeVisible(true)}
+                  className="absolute bottom-4 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-background/95 backdrop-blur border border-border shadow-lg active:scale-95 transition-all flex items-center gap-2"
+                  aria-label={t("viewer.showToolbar")}
+                >
+                  <CaretUp className="w-4 h-4 text-foreground" />
+                  <span className="text-xs font-medium text-foreground">{progressPercent}%</span>
+                </button>
+              )}
             </>
           )}
 

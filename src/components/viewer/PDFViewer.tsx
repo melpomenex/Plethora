@@ -1,6 +1,7 @@
 import { useSessionCheckpoint } from "../../lib/learning-runtime/useSessionSurface";
 import { usePaletteActionListener } from "../../commandPalette/paletteActionEvents";
 import { renderedAnnotationTargetsAtPoint, type ReaderContextMenuPayload } from "./annotationContextMenu";
+import { isSecondaryContextMenuClick } from "./selectionInteraction/adapters";
 import { shouldDismissViewerSelectionForMouseEvent } from "./documentSelectionBoundary";
 import { ReaderNavigationOwner, observeReaderInput, announceReaderNavigation } from "../../lib/readerNavigation";
 import { canElementScrollHorizontally, createHorizontalWheelPageTurner } from "../../lib/horizontalWheelNavigation";
@@ -3328,8 +3329,8 @@ export function PDFViewer({
       // Android synthesizes contextmenu on long-press text selection; with the
       // selection-interaction controller active the anchored bar + ⋯ overflow
       // own touch menus, so the sheet must not appear mid-gesture. Desktop
-      // right-click is unchanged.
-      if (selectionInteractionV2Ref.current && isMobileShellRef.current) return;
+      // right-click and explicit secondary clicks on mobile viewports remain allowed.
+      if (selectionInteractionV2Ref.current && isMobileShellRef.current && !isSecondaryContextMenuClick(e)) return;
       const target = e.target as Node | null;
       const container = scrollContainerRef.current;
       if (!target || !container || !container.contains(target)) return;
