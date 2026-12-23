@@ -13,7 +13,7 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { DotsThree } from "@phosphor-icons/react";
+import { CaretRight, DotsThree } from "@phosphor-icons/react";
 import { useI18n } from "../../../lib/i18n";
 import { usePresentation } from "../../../contexts/PresentationContext";
 import { useOverlayDismissal } from "../../../hooks/useOverlayDismissal";
@@ -82,24 +82,26 @@ function Chip({
   onClick,
   reducedMotion,
   showcaseAction,
+  showDivider = false,
 }: {
   label: string;
-  icon: ReactNode;
+  icon?: ReactNode;
   onClick: () => void;
   reducedMotion: boolean;
   showcaseAction?: string;
+  showDivider?: boolean;
 }) {
   return (
     <button
       type="button"
       data-showcase-action={showcaseAction}
-      // 44px targets; the row scrolls horizontally instead of shrinking.
-      className={`md-state flex h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[14px] font-medium text-on-surface ${
-        reducedMotion ? "" : "transition-colors"
-      }`}
+      // 44px targets; compact mobile uses HIG-style text labels + dividers.
+      className={`md-state flex h-11 shrink-0 items-center gap-1.5 px-3.5 text-[14px] font-medium text-on-surface ${
+        showDivider ? "rounded-none border-l border-outline-variant/40" : "rounded-full"
+      } ${reducedMotion ? "" : "transition-colors"}`}
       onClick={onClick}
     >
-      <span aria-hidden="true">{icon}</span>
+      {icon ? <span aria-hidden="true">{icon}</span> : null}
       {label}
     </button>
   );
@@ -133,10 +135,17 @@ export function SelectionActionBar({
   // reach Ask. Desktop and flag-off keep the full ranked chip row.
   const askSheetMobile = useSettingsStore((s) => s.settings.features.askSheetMobile);
   const singleAskBar = isMobile && askSheetMobile;
+  // On mobile (when singleAskBar is off), never horizontally scroll — show a
+  // compact fixed pair of actions defaulting to Extract (+ Ask or next ranked
+  // action) followed by a pinned iOS-style trailing chevron that opens the sheet.
+  const compactMobileBar = isMobile && !singleAskBar;
   const barRef = useRef<HTMLDivElement>(null);
   // Most-used actions float to the front once enough local usage exists
-  // (D8) — the bar scrolls horizontally, so position is reach.
+  // (D8) — the bar scrolls horizontally, so position is reach. On mobile
+  // (Android & iOS), the user's last action goes first immediately, followed
+  // by most-used actions so repeat actions never require horizontal scrolling.
   const usageCounts = useSelectionActionUsageStore((s) => s.counts);
+  const lastActionId = useSelectionActionUsageStore((s) => s.lastActionId);
 
   // Back-button dismissal (overlayStack) + Escape with focus return.
   useOverlayDismissal(Boolean(placement), () => {
@@ -163,10 +172,24 @@ export function SelectionActionBar({
       learnThisHandlerAvailable: Boolean(showLearnThis && onLearnThis),
     }),
     usageCounts,
+    { lastActionId, immediate: isMobile },
   );
   const actions = singleAskBar
     ? rankedActions.filter((action) => action.id === "ask")
-    : rankedActions;
+    : compactMobileBar
+      ? (() => {
+          const picked: typeof rankedActions = [];
+          const extractAction = rankedActions.find((a) => a.id === "extract");
+          if (extractAction) picked.push(extractAction);
+          const askAction = rankedActions.find((a) => a.id === "ask");
+          if (askAction && !picked.includes(askAction)) picked.push(askAction);
+          for (const candidate of rankedActions) {
+            if (picked.length >= 2) break;
+            if (!picked.includes(candidate)) picked.push(candidate);
+          }
+          return picked;
+        })()
+      : rankedActions;
 
   return createPortal(
     <div
@@ -175,7 +198,9 @@ export function SelectionActionBar({
       role="toolbar"
       aria-label={t("selectionBar.toolbarLabel")}
       dir="ltr"
-      className="fixed z-[var(--md-z-critical)] flex items-center overflow-x-auto rounded-full border border-outline-variant/50 bg-surface-container-high px-1.5 py-1 shadow-xl scrollbar-none"
+      className={`fixed z-[var(--md-z-critical)] flex items-center rounded-full border border-outline-variant/50 bg-surface-container-high px-1.5 py-1 shadow-xl ${
+        isMobile ? "overflow-hidden" : "overflow-x-auto scrollbar-none"
+      }`}
       style={{
         top: Math.round(placement.top),
         left: Math.round(placement.left),
@@ -183,9 +208,13 @@ export function SelectionActionBar({
         visibility: placement.maxWidth > 0 ? undefined : "hidden",
       }}
     >
-      {actions.map((action) => {
+      {actions.map((action, index) => {
         const style = BAR_CHIP_STYLE[action.id] ?? { weight: "bold" as const };
         const Icon = action.icon;
+        const label =
+          compactMobileBar && action.id === "extract"
+            ? t("queueScroll.createExtractShort")
+            : t(selectionActionLabelKey(action, "bar"));
         const activate = () => {
           // Content-free usage signal: which action was chosen (D8).
           recordSelectionActionInvocation(action.id);
@@ -199,14 +228,15 @@ export function SelectionActionBar({
           <Chip
             key={action.id}
             reducedMotion={reducedMotion}
-            label={t(selectionActionLabelKey(action, "bar"))}
-            icon={<Icon className="h-4 w-4" weight={style.weight} />}
+            label={label}
+            icon={compactMobileBar ? undefined : <Icon className="h-4 w-4" weight={style.weight} />}
             showcaseAction={style.showcase}
+            showDivider={compactMobileBar && index > 0}
             onClick={activate}
           />
         );
       })}
-      {typeof prioritySlider === "number" && (
+      {!compactMobileBar && typeof prioritySlider === "number" && (
         <span
           data-priority-inheritance-chip="true"
           title="Shift+Wheel to nudge priority ±5%"
@@ -227,7 +257,7 @@ export function SelectionActionBar({
           }`}
         </span>
       )}
-      {canExtract && onChainedCloze && (
+      {!compactMobileBar && canExtract && onChainedCloze && (
         <button
           type="button"
           data-chained-cloze="true"
@@ -241,8 +271,8 @@ export function SelectionActionBar({
           <span>Cloze</span>
         </button>
       )}
-      {onWorkThrough && <button type="button" aria-label="Practice this passage" onMouseDown={event=>event.preventDefault()} onClick={onWorkThrough} className="px-2 py-1 text-xs hover:bg-muted rounded">Practice</button>}
-      {onOpenSocraticMargin && (
+      {!compactMobileBar && onWorkThrough && <button type="button" aria-label="Practice this passage" onMouseDown={event=>event.preventDefault()} onClick={onWorkThrough} className="px-2 py-1 text-xs hover:bg-muted rounded">Practice</button>}
+      {!compactMobileBar && onOpenSocraticMargin && (
         <button
           type="button"
           data-socratic-trigger="true"
@@ -256,12 +286,26 @@ export function SelectionActionBar({
           <span>Socratic</span>
         </button>
       )}
-      <Chip
-        reducedMotion={reducedMotion}
-        label={t("selectionBar.more")}
-        icon={<DotsThree className="h-4 w-4" weight="bold" />}
-        onClick={onOverflow}
-      />
+      {compactMobileBar ? (
+        <button
+          type="button"
+          aria-label={t("selectionBar.more")}
+          data-selection-bar-more="true"
+          onClick={onOverflow}
+          className={`md-state flex h-11 min-w-[44px] shrink-0 items-center justify-center rounded-r-full border-l border-outline-variant/40 text-on-surface ${
+            reducedMotion ? "" : "transition-colors"
+          }`}
+        >
+          <CaretRight className="h-4 w-4" weight="bold" aria-hidden="true" />
+        </button>
+      ) : (
+        <Chip
+          reducedMotion={reducedMotion}
+          label={t("selectionBar.more")}
+          icon={<DotsThree className="h-4 w-4" weight="bold" />}
+          onClick={onOverflow}
+        />
+      )}
     </div>,
     document.body,
   );

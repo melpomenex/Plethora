@@ -66,7 +66,42 @@ describe("SelectionActionBar mobile single-Ask (task 4.1)", () => {
     expect(onOverflow).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the full chip row when the flag is off", () => {
+  it("shows compact Extract + Ask + trailing chevron without sideways scroll on mobile when the flag is off", () => {
+    featureState.askSheetMobile = false;
+    const onAction = vi.fn();
+    const onOverflow = vi.fn();
+    render(
+      <SelectionActionBar
+        placement={{ ...PLACEMENT }}
+        onAction={onAction}
+        onOverflow={onOverflow}
+        onDismiss={() => {}}
+      />,
+    );
+    const bar = screen.getByRole("toolbar");
+    expect(bar.className).not.toContain("overflow-x-auto");
+    expect(bar.className).toContain("overflow-hidden");
+
+    const buttons = bar.querySelectorAll("button");
+    expect(buttons.length).toBe(3);
+    expect(buttons[0].textContent).toContain("queueScroll.createExtractShort");
+    expect(buttons[0].querySelector("svg")).toBeNull();
+    expect(buttons[1].textContent).toContain("selectionBar.ask");
+    expect(buttons[1].querySelector("svg")).toBeNull();
+    expect(buttons[1].className).toContain("border-l");
+    expect(buttons[2].getAttribute("data-selection-bar-more")).toBe("true");
+    expect(buttons[2].getAttribute("aria-label")).toBe("selectionBar.more");
+    expect(buttons[2].className).toContain("min-w-[44px]");
+
+    buttons[0].click();
+    expect(onAction).toHaveBeenCalledWith("extract");
+    buttons[1].click();
+    expect(onAction).toHaveBeenCalledWith("ask");
+    buttons[2].click();
+    expect(onOverflow).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to two available actions + chevron when canExtract is false on mobile", () => {
     featureState.askSheetMobile = false;
     render(
       <SelectionActionBar
@@ -74,11 +109,13 @@ describe("SelectionActionBar mobile single-Ask (task 4.1)", () => {
         onAction={() => {}}
         onOverflow={() => {}}
         onDismiss={() => {}}
+        canExtract={false}
       />,
     );
     const buttons = screen.getByRole("toolbar").querySelectorAll("button");
-    // Full row: Summarize, Explain, Ask, Extract, Copy, ⋯ (more than 2).
-    expect(buttons.length).toBeGreaterThan(2);
+    expect(buttons.length).toBe(3);
+    expect(buttons[0].textContent).toContain("selectionBar.ask");
+    expect(buttons[2].getAttribute("data-selection-bar-more")).toBe("true");
   });
 
   it("keeps the full chip row on desktop even when the flag is on", () => {
