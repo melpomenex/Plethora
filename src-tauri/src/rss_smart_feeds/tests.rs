@@ -1714,9 +1714,7 @@ fn laya_system_one_request_parsing_and_policy_resolution() {
     };
     let resolved = resolve_llm_for_feed(&feed, None, Some(&laya_cfg), false)
         .expect("loopback Laya should resolve without ai_config");
-    assert!(resolved
-        .provider_label()
-        .starts_with("laya:http://127.0.0.1:8000"));
+    assert_eq!(resolved.provider_label(), "system-one:typed-decisions");
 
     // Non-loopback Laya URL is blocked in IntelligentLocal mode
     let remote_laya = SmartFeedLayaConfig {
@@ -1796,6 +1794,8 @@ async fn intelligent_local_feed_never_uses_cloud_embeddings() {
             ai_config: None,
             strict_local_only: false,
             laya_config: None,
+            decision_config: None,
+            decision_api_key: None,
         },
         None,
         None,
@@ -2663,4 +2663,272 @@ async fn live_laya_token_aware_classification_smoke_if_running() {
     );
     assert!(out.passages_evaluated >= 1);
     assert!(out.diagnostics.is_some());
+}
+
+#[test]
+fn decision_provider_body_and_label_formatting_generalize_beyond_laya() {
+    use super::classifier::LayaSystemOneLlm;
+    use crate::commands::daqe_probe::DecisionProvider;
+
+    let gemini_body = LayaSystemOneLlm::shape_provider_body(
+        DecisionProvider::GeminiDecisions,
+        Some("gemini-decision-1"),
+        serde_json::json!({ "title": "Rust 2.0" }),
+        serde_json::json!({}),
+        None,
+    );
+    assert!(gemini_body.get("input").and_then(|v| v.as_str()).is_some());
+    assert!(gemini_body.get("state").is_none());
+    assert!(gemini_body.get("max_len").is_none());
+    assert_eq!(
+        gemini_body.get("model").and_then(|v| v.as_str()),
+        Some("gemini-decision-1")
+    );
+
+    let jev_body = LayaSystemOneLlm::shape_provider_body(
+        DecisionProvider::Jev,
+        Some("jev-latest"),
+        serde_json::json!({ "title": "Rust 2.0" }),
+        serde_json::json!({}),
+        None,
+    );
+    assert!(jev_body.get("state").is_some());
+    assert!(jev_body.get("input").is_none());
+    assert!(jev_body.get("max_len").is_none());
+    assert!(jev_body.get("head_max_len").is_none());
+
+    let feed = SmartFeed {
+        id: "f-jev".into(),
+        name: "AI News".into(),
+        description: "AI research".into(),
+        inclusion_criteria: "models".into(),
+        exclusion_criteria: String::new(),
+        source_scope: SourceScope::All,
+        source_scope_config: SourceScopeConfig::default(),
+        classification_mode: ClassificationMode::Cloud,
+        curation_strictness: CurationStrictness::Balanced,
+        evaluation_depth: EvaluationDepth::Adaptive,
+        minimum_relevance: None,
+        freshness_window_days: None,
+        sort_order: SmartFeedSortOrder::Relevance,
+        group_similar_stories: true,
+        is_enabled: true,
+        cloud_consent_granted: true,
+        preferred_provider: None,
+        preferred_model: None,
+        definition_revision: 1,
+        created_at: "2026-12-23T00:00:00Z".into(),
+        updated_at: "2026-12-23T00:00:00Z".into(),
+        last_evaluated_at: None,
+    };
+    let raw = serde_json::json!({
+        "result": {
+            "answers": {
+                "decision": { "choice": "INCLUDE", "answer_confidence": 0.9 },
+                "relevance": { "score": 3.5 },
+                "matches_criteria": { "noul": 0.88 }
+            }
+        }
+    });
+    let parsed = LayaSystemOneLlm::parse_response_with_label(
+        &feed,
+        &raw,
+        DecisionSource::Cloud,
+        "Jev",
+        Some("jev-latest"),
+    )
+    .expect("should unwrap result envelope and format Jev label");
+    assert_eq!(parsed.decision, MatchDecision::INCLUDE);
+    assert!(parsed.decision_reason.starts_with("Jev classified"));
+    assert_eq!(
+        parsed.diagnostics.as_ref().and_then(|d| d.model_id.as_deref()),
+        Some("jev-latest")
+    );
+}
+
+#[test]
+fn qwen_rerank_maps_scores_and_labels_accurately() {
+    use super::classifier::QwenRerankLlm;
+
+    let feed = SmartFeed {
+        id: "f-qwen".into(),
+        name: "Local AI".into(),
+        description: "Quantized local models".into(),
+        inclusion_criteria: "GGUF, quantization".into(),
+        exclusion_criteria: "cloud ads".into(),
+        source_scope: SourceScope::All,
+        source_scope_config: SourceScopeConfig::default(),
+        classification_mode: ClassificationMode::IntelligentLocal,
+        curation_strictness: CurationStrictness::Balanced,
+        evaluation_depth: EvaluationDepth::Adaptive,
+        minimum_relevance: None,
+        freshness_window_days: None,
+        sort_order: SmartFeedSortOrder::Relevance,
+        group_similar_stories: true,
+        is_enabled: true,
+        cloud_consent_granted: false,
+        preferred_provider: None,
+        preferred_model: None,
+        definition_revision: 1,
+        created_at: "2026-12-23T00:00:00Z".into(),
+        updated_at: "2026-12-23T00:00:00Z".into(),
+        last_evaluated_at: None,
+    };
+    let row = ScopedArticleRow {
+        id: "a1".into(),
+        feed_id: "src".into(),
+        feed_title: "Blog".into(),
+        url: "https://example.test/a1".into(),
+        guid: None,
+        title: "4-bit quantization guide".into(),
+        author: None,
+        published_date: None,
+        content: Some("Running Qwen locally with GGUF.".into()),
+        summary: None,
+        image_url: None,
+        is_queued: false,
+        is_read: false,
+        date_added: "2026-12-23T00:00:00Z".into(),
+        full_content: None,
+        full_content_fetched_at: None,
+        categories: vec!["AI".into()],
+    };
+    let snap = build_article_snapshot(&row);
+
+    let inc =
+        QwenRerankLlm::map_score_to_decision(&feed, &snap, 0.82, DecisionSource::IntelligentLocal);
+    assert_eq!(inc.decision, MatchDecision::INCLUDE);
+    assert!(inc.decision_reason.starts_with("Qwen classified"));
+    assert_eq!(
+        inc.diagnostics.as_ref().and_then(|d| d.model_id.as_deref()),
+        Some("qwen")
+    );
+
+    let unc =
+        QwenRerankLlm::map_score_to_decision(&feed, &snap, 0.38, DecisionSource::IntelligentLocal);
+    assert_eq!(unc.decision, MatchDecision::UNCERTAIN);
+
+    let exc =
+        QwenRerankLlm::map_score_to_decision(&feed, &snap, 0.12, DecisionSource::IntelligentLocal);
+    assert_eq!(exc.decision, MatchDecision::EXCLUDE);
+
+    // Oversized feed criteria must stay inside Qwen server.py's 1024-char goal limit.
+    let mut long_feed = feed.clone();
+    long_feed.name = "A".repeat(200);
+    long_feed.description = "B".repeat(800);
+    long_feed.inclusion_criteria = "C".repeat(800);
+    long_feed.exclusion_criteria = "D".repeat(800);
+    let goal = QwenRerankLlm::build_goal(&long_feed);
+    assert!(!goal.trim().is_empty());
+    assert!(goal.chars().count() <= 1024, "goal len was {}", goal.chars().count());
+
+    let doc = QwenRerankLlm::build_document(&snap);
+    assert!(!doc.trim().is_empty());
+    assert!(doc.chars().count() <= 4096, "doc len was {}", doc.chars().count());
+}
+
+#[test]
+fn resolve_llm_honors_configured_decision_model_and_privacy_gates() {
+    use super::worker::{active_decision_model_id, resolve_llm_for_feed_with_decision};
+    use crate::commands::daqe_probe::{DecisionConfig, DecisionProvider};
+
+    let mut feed = SmartFeed {
+        id: "f-route".into(),
+        name: "News".into(),
+        description: "Test".into(),
+        inclusion_criteria: String::new(),
+        exclusion_criteria: String::new(),
+        source_scope: SourceScope::All,
+        source_scope_config: SourceScopeConfig::default(),
+        classification_mode: ClassificationMode::IntelligentLocal,
+        curation_strictness: CurationStrictness::Balanced,
+        evaluation_depth: EvaluationDepth::Adaptive,
+        minimum_relevance: None,
+        freshness_window_days: None,
+        sort_order: SmartFeedSortOrder::Relevance,
+        group_similar_stories: true,
+        is_enabled: true,
+        cloud_consent_granted: false,
+        preferred_provider: None,
+        preferred_model: None,
+        definition_revision: 1,
+        created_at: "2026-12-23T00:00:00Z".into(),
+        updated_at: "2026-12-23T00:00:00Z".into(),
+        last_evaluated_at: None,
+    };
+
+    let qwen_cfg = DecisionConfig {
+        provider: Some(DecisionProvider::SystemOne),
+        base_url: Some("http://127.0.0.1:8002".into()),
+        model: Some("qwen".into()),
+        allow_remote: false,
+        ..Default::default()
+    };
+    let qwen_llm =
+        resolve_llm_for_feed_with_decision(&feed, None, None, Some(&qwen_cfg), None, false)
+            .expect("Qwen should resolve for intelligent_local");
+    assert_eq!(qwen_llm.provider_label(), "system-one:qwen");
+    assert_eq!(
+        active_decision_model_id(&feed, Some(&qwen_cfg), None).as_deref(),
+        Some("qwen")
+    );
+
+    let vega_cfg = DecisionConfig {
+        provider: Some(DecisionProvider::SystemOne),
+        base_url: Some("http://127.0.0.1:8001".into()),
+        model: Some("vega".into()),
+        allow_remote: false,
+        ..Default::default()
+    };
+    let vega_llm =
+        resolve_llm_for_feed_with_decision(&feed, None, None, Some(&vega_cfg), None, false)
+            .expect("Vega should resolve for intelligent_local");
+    assert_eq!(vega_llm.provider_label(), "system-one:vega");
+
+    // Remote decision model MUST be blocked in intelligent_local mode.
+    let jev_cfg = DecisionConfig {
+        provider: Some(DecisionProvider::Jev),
+        allow_remote: true,
+        ..Default::default()
+    };
+    assert!(matches!(
+        resolve_llm_for_feed_with_decision(&feed, None, None, Some(&jev_cfg), Some("k"), false),
+        Err(LlmAdjudicationError::StrictLocalBlocked(_))
+    ));
+
+    // Hybrid + local Qwen works without cloud consent.
+    feed.classification_mode = ClassificationMode::Hybrid;
+    let hybrid_qwen =
+        resolve_llm_for_feed_with_decision(&feed, None, None, Some(&qwen_cfg), None, false)
+            .expect("Qwen should resolve in hybrid without cloud consent");
+    assert_eq!(hybrid_qwen.provider_label(), "system-one:qwen");
+
+    // Cloud + Jev enforces strict_local_only, allow_remote, and cloud_consent_granted.
+    feed.classification_mode = ClassificationMode::Cloud;
+    assert!(matches!(
+        resolve_llm_for_feed_with_decision(&feed, None, None, Some(&jev_cfg), Some("k"), true),
+        Err(LlmAdjudicationError::StrictLocalBlocked(_))
+    ));
+    assert!(matches!(
+        resolve_llm_for_feed_with_decision(&feed, None, None, Some(&jev_cfg), Some("k"), false),
+        Err(LlmAdjudicationError::ConsentRequired(_))
+    ));
+    let mut jev_no_optin = jev_cfg.clone();
+    jev_no_optin.allow_remote = false;
+    feed.cloud_consent_granted = true;
+    assert!(matches!(
+        resolve_llm_for_feed_with_decision(
+            &feed,
+            None,
+            None,
+            Some(&jev_no_optin),
+            Some("k"),
+            false
+        ),
+        Err(LlmAdjudicationError::ConsentRequired(_))
+    ));
+    let jev_llm =
+        resolve_llm_for_feed_with_decision(&feed, None, None, Some(&jev_cfg), Some("k"), false)
+            .expect("Jev should resolve when all consents are granted");
+    assert_eq!(jev_llm.provider_label(), "jev:jev-latest");
 }

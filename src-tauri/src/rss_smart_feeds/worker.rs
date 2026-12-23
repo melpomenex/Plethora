@@ -4,7 +4,7 @@
 use super::classifier::{
     adjudicate_with_llm, compute_ranking_score, evaluate_fast_local, should_escalate_to_laya,
     validate_llm_policy_for_feed, AiProviderDecisionLlm, DecisionOutput, LayaSystemOneLlm,
-    LlmAdjudicationError, SmartFeedDecisionLlm, CLASSIFIER_VERSION,
+    LlmAdjudicationError, QwenRerankLlm, SmartFeedDecisionLlm, CLASSIFIER_VERSION,
 };
 use super::laya_budget::{LayaBudgetConfig, LayaTokenizer};
 use super::models::*;
@@ -24,6 +24,10 @@ use crate::ai::provider_wrapper::{AIConfig, AIProvider};
 use crate::ai::providers::LLMProviderType;
 use crate::ai_learning::embeddings_backend::EmbeddingBackend;
 use crate::commands::ai_learning::ensure_embedding_consent;
+use crate::commands::daqe_probe::{
+    body_model_for, display_label_for, is_local_decision_config, resolve_provider_url,
+    DecisionConfig, DecisionProvider,
+};
 use crate::commands::semantic_graph::EmbeddingConfigInput;
 use crate::database::{QueueItemEmbedding, Repository};
 use crate::error::Result;
@@ -47,6 +51,7 @@ pub struct SmartFeedRuntimeConfig {
     pub paid_embeddings_enabled: Option<bool>,
     pub strict_local_only: bool,
     pub laya_config: Option<SmartFeedLayaConfig>,
+    pub decision_config: Option<DecisionConfig>,
 }
 
 #[derive(Clone)]
@@ -91,6 +96,12 @@ impl SmartFeedWorkerState {
                 guard.strict_local_only = strict;
             }
             guard.laya_config = laya_config;
+        }
+    }
+
+    pub fn update_decision_config(&self, decision_config: Option<DecisionConfig>) {
+        if let Ok(mut guard) = self.runtime_config.lock() {
+            guard.decision_config = decision_config;
         }
     }
 
@@ -189,6 +200,57 @@ pub struct EvaluationOptions {
     pub ai_config: Option<AIConfig>,
     pub strict_local_only: bool,
     pub laya_config: Option<SmartFeedLayaConfig>,
+    pub decision_config: Option<DecisionConfig>,
+    pub decision_api_key: Option<String>,
+}
+
+/// Whether `config` selects the managed local Qwen reranker.
+pub fn is_qwen_decision_config(config: Option<&DecisionConfig>) -> bool {
+    config.is_some_and(|c| {
+        c.provider == Some(DecisionProvider::SystemOne)
+            && c.model.as_deref().map(str::trim) == Some("qwen")
+    })
+}
+
+/// Expected `diagnostics.model_id` for cache freshness checks when a decision
+/// model is active. Returns `None` when no explicit decision model is selected.
+pub fn active_decision_model_id(
+    feed: &SmartFeed,
+    decision_config: Option<&DecisionConfig>,
+    laya_config: Option<&SmartFeedLayaConfig>,
+) -> Option<String> {
+    if feed.classification_mode == ClassificationMode::FastLocal {
+        return None;
+    }
+    if let Some(cfg) = decision_config.filter(|c| c.provider.is_some()) {
+        let provider = cfg.provider?;
+        let is_local = is_local_decision_config(cfg);
+        match feed.classification_mode {
+            ClassificationMode::IntelligentLocal if is_local => {
+                return body_model_for(provider, cfg.model.as_deref());
+            }
+            ClassificationMode::Hybrid if is_local => {
+                return body_model_for(provider, cfg.model.as_deref());
+            }
+            ClassificationMode::Hybrid | ClassificationMode::Cloud if !is_local => {
+                return body_model_for(provider, cfg.model.as_deref());
+            }
+            _ => return None,
+        }
+    }
+    if feed.classification_mode == ClassificationMode::IntelligentLocal {
+        if let Some(laya) = laya_config.filter(|c| c.enabled) {
+            return Some(
+                laya.model
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|m| !m.is_empty())
+                    .unwrap_or("typed-decisions")
+                    .to_string(),
+            );
+        }
+    }
+    None
 }
 
 /// Resolve the active embedding backend while strictly honoring paid-embedding
@@ -232,12 +294,132 @@ pub fn resolve_llm_for_feed(
     laya_config: Option<&SmartFeedLayaConfig>,
     strict_local_only: bool,
 ) -> std::result::Result<Arc<dyn SmartFeedDecisionLlm>, LlmAdjudicationError> {
+    resolve_llm_for_feed_with_decision(
+        feed,
+        ai_config,
+        laya_config,
+        None,
+        None,
+        strict_local_only,
+    )
+}
+
+/// Resolve the adjudication adapter for a Smart Feed, honoring the user's
+/// globally configured `DecisionConfig` across local (Laya Classic, Laya Vega,
+/// Qwen, custom System One) and remote (Jev, Clef, OpenRouter, OpenAI, Gemini)
+/// providers.
+pub fn resolve_llm_for_feed_with_decision(
+    feed: &SmartFeed,
+    ai_config: Option<&AIConfig>,
+    laya_config: Option<&SmartFeedLayaConfig>,
+    decision_config: Option<&DecisionConfig>,
+    decision_api_key: Option<&str>,
+    strict_local_only: bool,
+) -> std::result::Result<Arc<dyn SmartFeedDecisionLlm>, LlmAdjudicationError> {
     if feed.classification_mode == ClassificationMode::FastLocal {
         return Err(LlmAdjudicationError::Unavailable(
             "Fast Local mode does not require an LLM".to_string(),
         ));
     }
 
+    // 1. Honor an explicitly configured decision model from Settings first.
+    if let Some(cfg) = decision_config.filter(|c| c.provider.is_some()) {
+        let provider = cfg.provider.unwrap();
+        let is_local = is_local_decision_config(cfg);
+        let label = display_label_for(provider, cfg.model.as_deref());
+
+        match feed.classification_mode {
+            ClassificationMode::IntelligentLocal => {
+                if !is_local {
+                    // Never send data to a remote provider from Intelligent Local mode.
+                    // Fall back to local Ollama only if configured; otherwise explain clearly.
+                    if let Some(ai_cfg) = ai_config {
+                        if is_loopback_url(&ai_cfg.local_settings.ollama_base_url)
+                            && !ai_cfg.models.ollama_model.trim().is_empty()
+                        {
+                            let mut effective_cfg = ai_cfg.clone();
+                            if let Some(ref model) = feed.preferred_model {
+                                if !model.trim().is_empty() {
+                                    effective_cfg.models.ollama_model = model.clone();
+                                }
+                            }
+                            let p = AIProvider::from_config(
+                                LLMProviderType::Ollama,
+                                &effective_cfg.api_keys,
+                                &effective_cfg.models,
+                                &effective_cfg.local_settings,
+                            )
+                            .map_err(LlmAdjudicationError::Unavailable)?;
+                            if p.is_available() {
+                                return Ok(Arc::new(AiProviderDecisionLlm { provider: p }));
+                            }
+                        }
+                    }
+                    return Err(LlmAdjudicationError::StrictLocalBlocked(format!(
+                        "{label} is a remote decision model. Switch this Smart Feed to Hybrid or Cloud mode (with consent), or select a local decision model."
+                    )));
+                }
+                if is_qwen_decision_config(Some(cfg)) {
+                    return Ok(Arc::new(QwenRerankLlm));
+                }
+                let url = resolve_provider_url(cfg)
+                    .map_err(|e| LlmAdjudicationError::Unavailable(e.to_string()))?;
+                return Ok(Arc::new(LayaSystemOneLlm::for_decision_provider(
+                    provider,
+                    url,
+                    cfg.model.clone(),
+                    decision_api_key.map(str::to_string),
+                    cfg.timeout_ms,
+                )));
+            }
+            ClassificationMode::Hybrid | ClassificationMode::Cloud => {
+                if is_local && feed.classification_mode == ClassificationMode::Hybrid {
+                    if is_qwen_decision_config(Some(cfg)) {
+                        return Ok(Arc::new(QwenRerankLlm));
+                    }
+                    let url = resolve_provider_url(cfg)
+                        .map_err(|e| LlmAdjudicationError::Unavailable(e.to_string()))?;
+                    return Ok(Arc::new(LayaSystemOneLlm::for_decision_provider(
+                        provider,
+                        url,
+                        cfg.model.clone(),
+                        decision_api_key.map(str::to_string),
+                        cfg.timeout_ms,
+                    )));
+                }
+                if !is_local {
+                    if strict_local_only {
+                        return Err(LlmAdjudicationError::StrictLocalBlocked(format!(
+                            "{label} is blocked because strict local-only mode is enabled"
+                        )));
+                    }
+                    if !cfg.allow_remote {
+                        return Err(LlmAdjudicationError::ConsentRequired(format!(
+                            "Enable remote decision models in Settings to use {label}"
+                        )));
+                    }
+                    if !feed.cloud_consent_granted {
+                        return Err(LlmAdjudicationError::ConsentRequired(format!(
+                            "Cloud inference with {label} requires explicit consent on this Smart Feed"
+                        )));
+                    }
+                    let url = resolve_provider_url(cfg)
+                        .map_err(|e| LlmAdjudicationError::Unavailable(e.to_string()))?;
+                    return Ok(Arc::new(LayaSystemOneLlm::for_decision_provider(
+                        provider,
+                        url,
+                        cfg.model.clone(),
+                        decision_api_key.map(str::to_string),
+                        cfg.timeout_ms,
+                    )));
+                }
+            }
+            ClassificationMode::FastLocal => unreachable!(),
+        }
+    }
+
+    // 2. Legacy Laya config or running managed Laya Classic fallback when no
+    // explicit DecisionConfig was supplied.
     if feed.classification_mode == ClassificationMode::IntelligentLocal {
         if let Some(laya) = laya_config.filter(|c| c.enabled) {
             let base_url = laya
@@ -767,13 +949,21 @@ async fn evaluate_inner(
             Err(e) => Some(Err(e)),
         }
     } else {
-        Some(resolve_llm_for_feed(
+        Some(resolve_llm_for_feed_with_decision(
             &feed,
             options.ai_config.as_ref(),
             options.laya_config.as_ref(),
+            options.decision_config.as_ref(),
+            options.decision_api_key.as_deref(),
             options.strict_local_only,
         ))
     };
+
+    let expected_decision_model_id = active_decision_model_id(
+        &feed,
+        options.decision_config.as_ref(),
+        options.laya_config.as_ref(),
+    );
 
     let mut processed_total = 0usize;
     let repo_writer = Repository::new(pool.clone());
@@ -816,11 +1006,18 @@ async fn evaluate_inner(
                     || (existing.embedding_provider == provider_name
                         && existing.embedding_model == model_name
                         && existing.evaluation_status != EvaluationStatus::CompletedLexical);
+                let decision_model_matches = match (&expected_decision_model_id, existing.decision_source) {
+                    (Some(expected), DecisionSource::IntelligentLocal | DecisionSource::Hybrid | DecisionSource::Cloud) => {
+                        existing.diagnostics_model_id.as_deref() == Some(expected.as_str())
+                    }
+                    _ => true,
+                };
                 let cache_valid = !options.force_reevaluate
                     && existing.definition_revision == feed.definition_revision
                     && existing.classifier_version == CLASSIFIER_VERSION
                     && existing.content_hash == snap.content_hash
                     && model_matches
+                    && decision_model_matches
                     && !matches!(
                         existing.evaluation_status,
                         EvaluationStatus::Pending
@@ -944,9 +1141,35 @@ async fn evaluate_inner(
         // non-destructive error recovery (errors NEVER map to EXCLUDE).
         let mut skipped_cancelled: Vec<bool> = vec![false; fast_decisions.len()];
         if !llm_indices.is_empty() {
+            // Only activate Laya Classic's adaptive multi-passage path when the user
+            // actually selected Laya Classic (not Qwen, Vega, custom non-classic, or cloud).
+            let explicit_decision = options
+                .decision_config
+                .as_ref()
+                .filter(|c| c.provider.is_some());
             let laya_adaptive_client: Option<Arc<LayaSystemOneLlm>> =
                 if feed.classification_mode == ClassificationMode::IntelligentLocal {
-                    if let Some(laya) = options.laya_config.as_ref().filter(|c| c.enabled) {
+                    if let Some(cfg) = explicit_decision {
+                        let is_classic_laya = cfg.provider == Some(DecisionProvider::SystemOne)
+                            && is_local_decision_config(cfg)
+                            && matches!(
+                                cfg.model.as_deref().map(str::trim),
+                                Some("typed-decisions") | None
+                            );
+                        if is_classic_laya {
+                            resolve_provider_url(cfg).ok().map(|url| {
+                                Arc::new(LayaSystemOneLlm::for_decision_provider(
+                                    DecisionProvider::SystemOne,
+                                    url,
+                                    cfg.model.clone(),
+                                    options.decision_api_key.clone(),
+                                    cfg.timeout_ms,
+                                ))
+                            })
+                        } else {
+                            None
+                        }
+                    } else if let Some(laya) = options.laya_config.as_ref().filter(|c| c.enabled) {
                         let base_url = laya
                             .base_url
                             .as_deref()
@@ -973,6 +1196,12 @@ async fn evaluate_inner(
                     None
                 };
 
+            let use_qwen_batch = is_qwen_decision_config(explicit_decision)
+                && matches!(
+                    feed.classification_mode,
+                    ClassificationMode::IntelligentLocal | ClassificationMode::Hybrid
+                );
+
             match &llm_resolution {
                 Some(Ok(llm)) => {
                     let source_kind = match feed.classification_mode {
@@ -981,158 +1210,179 @@ async fn evaluate_inner(
                         ClassificationMode::Cloud => DecisionSource::Cloud,
                         ClassificationMode::FastLocal => DecisionSource::FastLocal,
                     };
-                    let laya_tok = LayaTokenizer::discover_global();
-                    let laya_budget = LayaBudgetConfig::default();
-                    let max_passages = match feed.evaluation_depth {
-                        EvaluationDepth::Fast => 1usize,
-                        EvaluationDepth::Adaptive => 3usize,
-                        EvaluationDepth::Thorough => 5usize,
-                    };
-                    let target_passage_tokens = laya_budget
-                        .max_len
-                        .saturating_sub(laya_budget.head_max_len + 80)
-                        .clamp(220, DEFAULT_PASSAGE_TARGET_TOKENS);
+                    let settled: Vec<(
+                        usize,
+                        Option<std::result::Result<DecisionOutput, LlmAdjudicationError>>,
+                    )> = if use_qwen_batch {
+                        if cancel_token.load(Ordering::Relaxed) {
+                            llm_indices.iter().map(|&idx| (idx, None)).collect()
+                        } else {
+                            let snaps: Vec<&ArticleSnapshot> =
+                                llm_indices.iter().map(|&idx| fast_decisions[idx].0).collect();
+                            let results =
+                                QwenRerankLlm::adjudicate_batch(&feed, &snaps, source_kind).await;
+                            llm_indices
+                                .iter()
+                                .copied()
+                                .zip(results.into_iter().map(Some))
+                                .collect()
+                        }
+                    } else {
+                        let laya_tok = LayaTokenizer::discover_global();
+                        let laya_budget = LayaBudgetConfig::default();
+                        let max_passages = match feed.evaluation_depth {
+                            EvaluationDepth::Fast => 1usize,
+                            EvaluationDepth::Adaptive => 3usize,
+                            EvaluationDepth::Thorough => 5usize,
+                        };
+                        let target_passage_tokens = laya_budget
+                            .max_len
+                            .saturating_sub(laya_budget.head_max_len + 80)
+                            .clamp(220, DEFAULT_PASSAGE_TARGET_TOKENS);
 
-                    let mut futs = Vec::with_capacity(llm_indices.len());
-                    for &idx in &llm_indices {
-                        let snap = fast_decisions[idx].0;
-                        let llm_ref = Arc::clone(llm);
-                        let laya_ref = laya_adaptive_client.clone();
-                        let feed_ref = &feed;
-                        let profile_ref = &profile;
-                        let backend_ref = &backend;
-                        let prov_ref = &provider_name;
-                        let mod_ref = &model_name;
-                        let tok_ref = &laya_tok;
-                        let token_ref = Arc::clone(cancel_token);
-                        futs.push(async move {
-                            if token_ref.load(Ordering::Relaxed) {
-                                return (idx, None);
-                            }
-                            if let Some(laya) = laya_ref {
-                                // Load or chunk passages lazily only for escalated articles
-                                let mut passages: Vec<ArticlePassage> =
-                                    repository::load_article_passages(
-                                        pool,
-                                        &snap.article_id,
-                                        &snap.content_hash,
-                                        CHUNKER_VERSION,
-                                    )
-                                    .await
-                                    .unwrap_or_default();
-                                if passages.is_empty() {
-                                    passages = chunk_article_snapshot(
-                                        snap,
-                                        tok_ref,
-                                        target_passage_tokens,
-                                        DEFAULT_PASSAGE_OVERLAP_TOKENS,
-                                    );
-                                    if !passages.is_empty() {
-                                        let _ = repository::upsert_article_passages(
+                        let mut futs = Vec::with_capacity(llm_indices.len());
+                        for &idx in &llm_indices {
+                            let snap = fast_decisions[idx].0;
+                            let llm_ref = Arc::clone(llm);
+                            let laya_ref = laya_adaptive_client.clone();
+                            let feed_ref = &feed;
+                            let profile_ref = &profile;
+                            let backend_ref = &backend;
+                            let prov_ref = &provider_name;
+                            let mod_ref = &model_name;
+                            let tok_ref = &laya_tok;
+                            let token_ref = Arc::clone(cancel_token);
+                            futs.push(async move {
+                                if token_ref.load(Ordering::Relaxed) {
+                                    return (idx, None);
+                                }
+                                if let Some(laya) = laya_ref {
+                                    // Load or chunk passages lazily only for escalated articles
+                                    let mut passages: Vec<ArticlePassage> =
+                                        repository::load_article_passages(
                                             pool,
                                             &snap.article_id,
                                             &snap.content_hash,
                                             CHUNKER_VERSION,
-                                            &passages,
                                         )
-                                        .await;
-                                    }
-                                }
-
-                                // Lazy passage embeddings when backend is live
-                                let mut p_vecs: Vec<Option<Vec<f32>>> = vec![None; passages.len()];
-                                if backend_live && passages.len() > 1 {
-                                    let pids: Vec<String> =
-                                        passages.iter().map(|p| p.id.clone()).collect();
-                                    let mut cached = repository::load_passage_embeddings(
-                                        pool, &pids, prov_ref, mod_ref,
-                                    )
-                                    .await
-                                    .unwrap_or_default();
-                                    let mut missing_idx = Vec::new();
-                                    let mut missing_texts = Vec::new();
-                                    for (i, p) in passages.iter().enumerate() {
-                                        if let Some(v) = cached.remove(&p.id) {
-                                            p_vecs[i] = Some(v);
-                                        } else {
-                                            missing_idx.push(i);
-                                            missing_texts.push(p.text.clone());
-                                        }
-                                    }
-                                    if !missing_texts.is_empty() {
-                                        if let Ok(new_vecs) =
-                                            backend_ref.embed_texts(&missing_texts).await
-                                        {
-                                            let mut to_store = Vec::new();
-                                            for (i, v) in missing_idx
-                                                .iter()
-                                                .copied()
-                                                .zip(new_vecs.into_iter())
-                                            {
-                                                if !v.is_empty() {
-                                                    p_vecs[i] = Some(v);
-                                                }
-                                            }
-                                            for &i in &missing_idx {
-                                                if let Some(ref v) = p_vecs[i] {
-                                                    to_store.push((
-                                                        passages[i].id.as_str(),
-                                                        prov_ref.as_str(),
-                                                        mod_ref.as_str(),
-                                                        passages[i].content_hash.as_str(),
-                                                        v.as_slice(),
-                                                    ));
-                                                }
-                                            }
-                                            let _ = repository::upsert_passage_embeddings(
-                                                pool, &to_store,
+                                        .await
+                                        .unwrap_or_default();
+                                    if passages.is_empty() {
+                                        passages = chunk_article_snapshot(
+                                            snap,
+                                            tok_ref,
+                                            target_passage_tokens,
+                                            DEFAULT_PASSAGE_OVERLAP_TOKENS,
+                                        );
+                                        if !passages.is_empty() {
+                                            let _ = repository::upsert_article_passages(
+                                                pool,
+                                                &snap.article_id,
+                                                &snap.content_hash,
+                                                CHUNKER_VERSION,
+                                                &passages,
                                             )
                                             .await;
                                         }
                                     }
+
+                                    // Lazy passage embeddings when backend is live
+                                    let mut p_vecs: Vec<Option<Vec<f32>>> =
+                                        vec![None; passages.len()];
+                                    if backend_live && passages.len() > 1 {
+                                        let pids: Vec<String> =
+                                            passages.iter().map(|p| p.id.clone()).collect();
+                                        let mut cached = repository::load_passage_embeddings(
+                                            pool, &pids, prov_ref, mod_ref,
+                                        )
+                                        .await
+                                        .unwrap_or_default();
+                                        let mut missing_idx = Vec::new();
+                                        let mut missing_texts = Vec::new();
+                                        for (i, p) in passages.iter().enumerate() {
+                                            if let Some(v) = cached.remove(&p.id) {
+                                                p_vecs[i] = Some(v);
+                                            } else {
+                                                missing_idx.push(i);
+                                                missing_texts.push(p.text.clone());
+                                            }
+                                        }
+                                        if !missing_texts.is_empty() {
+                                            if let Ok(new_vecs) =
+                                                backend_ref.embed_texts(&missing_texts).await
+                                            {
+                                                let mut to_store = Vec::new();
+                                                for (i, v) in missing_idx
+                                                    .iter()
+                                                    .copied()
+                                                    .zip(new_vecs.into_iter())
+                                                {
+                                                    if !v.is_empty() {
+                                                        p_vecs[i] = Some(v);
+                                                    }
+                                                }
+                                                for &i in &missing_idx {
+                                                    if let Some(ref v) = p_vecs[i] {
+                                                        to_store.push((
+                                                            passages[i].id.as_str(),
+                                                            prov_ref.as_str(),
+                                                            mod_ref.as_str(),
+                                                            passages[i].content_hash.as_str(),
+                                                            v.as_slice(),
+                                                        ));
+                                                    }
+                                                }
+                                                let _ = repository::upsert_passage_embeddings(
+                                                    pool, &to_store,
+                                                )
+                                                .await;
+                                            }
+                                        }
+                                    }
+
+                                    let vec_refs: Vec<Option<ArticleVectorRef<'_>>> = p_vecs
+                                        .iter()
+                                        .map(|opt| {
+                                            opt.as_ref().map(|v| ArticleVectorRef {
+                                                provider: prov_ref.as_str(),
+                                                model: mod_ref.as_str(),
+                                                vector: v.as_slice(),
+                                            })
+                                        })
+                                        .collect();
+                                    let retrieved = retrieve_passages_for_feed(
+                                        profile_ref,
+                                        &passages,
+                                        &vec_refs,
+                                        max_passages,
+                                    );
+                                    let res = laya
+                                        .adjudicate_article_adaptive(
+                                            feed_ref,
+                                            snap,
+                                            &retrieved,
+                                            passages.len(),
+                                            source_kind,
+                                        )
+                                        .await;
+                                    return (idx, Some(res));
                                 }
 
-                                let vec_refs: Vec<Option<ArticleVectorRef<'_>>> = p_vecs
-                                    .iter()
-                                    .map(|opt| {
-                                        opt.as_ref().map(|v| ArticleVectorRef {
-                                            provider: prov_ref.as_str(),
-                                            model: mod_ref.as_str(),
-                                            vector: v.as_slice(),
-                                        })
-                                    })
-                                    .collect();
-                                let retrieved = retrieve_passages_for_feed(
-                                    profile_ref,
-                                    &passages,
-                                    &vec_refs,
-                                    max_passages,
-                                );
-                                let res = laya
-                                    .adjudicate_article_adaptive(
-                                        feed_ref,
-                                        snap,
-                                        &retrieved,
-                                        passages.len(),
-                                        source_kind,
-                                    )
-                                    .await;
-                                return (idx, Some(res));
-                            }
-
-                            let res =
-                                adjudicate_with_llm(llm_ref.as_ref(), feed_ref, snap, source_kind)
-                                    .await;
-                            (idx, Some(res))
-                        });
-                    }
-                    let settled: Vec<(
-                        usize,
-                        Option<std::result::Result<DecisionOutput, LlmAdjudicationError>>,
-                    )> = stream::iter(futs)
-                        .buffer_unordered(MAX_LLM_CONCURRENCY)
-                        .collect()
-                        .await;
+                                let res = adjudicate_with_llm(
+                                    llm_ref.as_ref(),
+                                    feed_ref,
+                                    snap,
+                                    source_kind,
+                                )
+                                .await;
+                                (idx, Some(res))
+                            });
+                        }
+                        stream::iter(futs)
+                            .buffer_unordered(MAX_LLM_CONCURRENCY)
+                            .collect()
+                            .await
+                    };
 
                     for (idx, maybe_res) in settled {
                         let Some(res) = maybe_res else {
@@ -1444,6 +1694,8 @@ pub async fn evaluate_articles_for_enabled_feeds(
                 ai_config: ai_config.clone(),
                 strict_local_only,
                 laya_config: worker_state.and_then(|w| w.runtime_config().laya_config),
+                decision_config: worker_state.and_then(|w| w.runtime_config().decision_config),
+                decision_api_key: None,
             },
             None,
             None,
@@ -1573,6 +1825,8 @@ pub async fn apply_smart_feed_feedback(
                     ai_config: None,
                     strict_local_only,
                     laya_config: None,
+                    decision_config: None,
+                    decision_api_key: None,
                 },
                 Some(backend),
                 None,

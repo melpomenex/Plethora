@@ -827,6 +827,8 @@ pub struct ExistingMatchState {
     pub evaluation_status: EvaluationStatus,
     pub is_user_override: bool,
     pub decision: MatchDecision,
+    pub decision_source: DecisionSource,
+    pub diagnostics_model_id: Option<String>,
 }
 
 pub async fn get_existing_match_states(
@@ -836,7 +838,8 @@ pub async fn get_existing_match_states(
     let rows = sqlx::query(
         r#"
         SELECT article_id, content_hash, definition_revision, classifier_version,
-               embedding_provider, embedding_model, evaluation_status, is_user_override, decision
+               embedding_provider, embedding_model, evaluation_status, is_user_override,
+               decision, decision_source, diagnostics_json
         FROM rss_smart_feed_matches
         WHERE smart_feed_id = ?1
         "#,
@@ -848,6 +851,12 @@ pub async fn get_existing_match_states(
     let mut out = HashMap::with_capacity(rows.len());
     for row in rows {
         let article_id: String = row.try_get("article_id")?;
+        let diagnostics_model_id = row
+            .try_get::<Option<String>, _>("diagnostics_json")
+            .ok()
+            .flatten()
+            .and_then(|json| serde_json::from_str::<SmartFeedMatchDiagnostics>(&json).ok())
+            .and_then(|d| d.model_id);
         out.insert(
             article_id,
             ExistingMatchState {
@@ -865,6 +874,13 @@ pub async fn get_existing_match_states(
                 ),
                 is_user_override: row.try_get::<i64, _>("is_user_override")? != 0,
                 decision: MatchDecision::from_str(&row.try_get::<String, _>("decision")?),
+                decision_source: DecisionSource::from_str(
+                    &row.try_get::<Option<String>, _>("decision_source")
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default(),
+                ),
+                diagnostics_model_id,
             },
         );
     }

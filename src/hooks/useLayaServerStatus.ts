@@ -54,7 +54,7 @@ export function useLayaServerStatus(enabled = true, variant?: LayaServerVariant)
     void listen<LayaServerStatus>("laya://server-status", (event) => {
       if (!mounted || (event.payload.variant ?? "classic") !== (variant ?? "classic")) return;
       setStatus(event.payload);
-      if ((variant ?? "classic") === "classic" && (event.payload.phase === "running" || event.payload.phase === "stopped")) {
+      if (event.payload.phase === "running" || event.payload.phase === "stopped") {
         void useSmartFeedsStore.getState().loadCapabilities();
       }
     })
@@ -95,9 +95,7 @@ export function useLayaServerStatus(enabled = true, variant?: LayaServerVariant)
             },
           });
         }
-        if ((variant ?? "classic") === "classic") {
-          await useSmartFeedsStore.getState().loadCapabilities();
-        }
+        await useSmartFeedsStore.getState().loadCapabilities();
         return next;
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
@@ -116,7 +114,7 @@ export function useLayaServerStatus(enabled = true, variant?: LayaServerVariant)
     try {
       const next = await stopLayaServer(variant);
       setStatus(next);
-      if ((variant ?? "classic") === "classic") await useSmartFeedsStore.getState().loadCapabilities();
+      await useSmartFeedsStore.getState().loadCapabilities();
       return next;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

@@ -717,6 +717,13 @@ export function SmartFeedDialog({
                             {capabilities.local_llm_model}
                           </span>
                         )}
+                      {(value === "cloud" || value === "hybrid") &&
+                        !disabled &&
+                        capabilities?.cloud_llm_model && (
+                          <span className="ml-auto rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+                            {capabilities.cloud_llm_model}
+                          </span>
+                        )}
                     </div>
                     <span className="text-[11px] leading-snug text-muted-foreground pl-5">
                       {blockedReason ?? desc}

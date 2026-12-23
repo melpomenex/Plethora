@@ -31,7 +31,7 @@ use crate::algorithms::daqe::ranker::rank_with_top_n;
 use crate::algorithms::daqe::{ItemSignals, RankContext, RecentItem};
 use crate::commands::ai_key_store::AIKeyStore;
 use crate::commands::daqe_probe::{
-    key_slot, resolve_provider_url, DecisionConfig, DecisionProvider,
+    resolve_auth_key, resolve_provider_url, DecisionConfig, DecisionProvider,
 };
 use crate::database::daqe_model_cache_repository::{content_hash_for, DaqeModelCacheRepository};
 use crate::database::repository::Repository;
@@ -111,16 +111,9 @@ pub async fn rank_queue_with_decision(
         .timeout_ms
         .unwrap_or(ProviderRegistry::DEFAULT_TIMEOUT_MS);
 
-    // The credential comes from the OS keychain here, at the start of the pass, and
-    // is never read from settings — which hold only `decisionApiKeySet`.
-    let api_key = if let Some(key) = crate::laya_runtime::vega::managed_key(&url)? {
-        Some(key)
-    } else {
-        match key_slot(*provider_id) {
-            Some(slot) => key_store.get_key(slot).await.ok().flatten(),
-            None => None,
-        }
-    };
+    // The credential comes from the OS keychain here (or Vega's ephemeral key),
+    // and is never read from settings — which hold only `decisionApiKeySet`.
+    let api_key = resolve_auth_key(*provider_id, &url, key_store.inner()).await?;
     let provider = HttpDecisionProvider::new(
         *provider_id,
         url,

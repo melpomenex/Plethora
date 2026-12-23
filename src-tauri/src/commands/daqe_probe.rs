@@ -109,6 +109,81 @@ impl DecisionProvider {
             DecisionProvider::SystemOne => "system-one",
         }
     }
+
+    /// Human-readable provider label shared across Queue ranking, Smart Feeds, and diagnostics.
+    pub fn display_name(&self) -> &'static str {
+        match self {
+            DecisionProvider::Jev => "Jev",
+            DecisionProvider::Clef => "Cloudflare Clef",
+            DecisionProvider::OpenRouterDecisions => "OpenRouter Decisions",
+            DecisionProvider::OpenAiDecisions => "OpenAI Decisions",
+            DecisionProvider::GeminiDecisions => "Gemini Decisions",
+            DecisionProvider::SystemOne => "System One",
+        }
+    }
+
+    /// Whether this provider variant is local/on-device (as opposed to a hosted cloud API).
+    pub fn is_local_provider(&self) -> bool {
+        matches!(self, DecisionProvider::SystemOne)
+    }
+}
+
+/// Display label for a configured decision model (distinguishing managed Qwen,
+/// Vega, and Laya Classic when `provider == SystemOne`).
+pub(crate) fn display_label_for(provider: DecisionProvider, model: Option<&str>) -> &'static str {
+    if provider == DecisionProvider::SystemOne {
+        return match model.map(str::trim) {
+            Some("qwen") => "Qwen",
+            Some("vega") => "Laya Vega",
+            Some("typed-decisions") => "Laya",
+            _ => "System One",
+        };
+    }
+    provider.display_name()
+}
+
+/// Whether `config` points at a local/loopback decision endpoint that does not send
+/// data off-device. Remote providers and non-loopback custom URLs return `false`.
+pub(crate) fn is_local_decision_config(config: &DecisionConfig) -> bool {
+    let Some(provider) = config.provider else {
+        return false;
+    };
+    if !provider.is_local_provider() {
+        return false;
+    }
+    match resolve_provider_url(config) {
+        Ok(url) => reqwest::Url::parse(&url).is_ok_and(|u| {
+            crate::algorithms::daqe::decision_model::http_provider::is_loopback_endpoint(&u)
+        }),
+        Err(_) => false,
+    }
+}
+
+/// Stable cache/identity key for a configured decision model (`provider:model`).
+pub(crate) fn decision_model_key(config: &DecisionConfig) -> Option<String> {
+    let provider = config.provider?;
+    let model = body_model_for(provider, config.model.as_deref()).unwrap_or_default();
+    if model.is_empty() {
+        Some(provider.id().to_string())
+    } else {
+        Some(format!("{}:{model}", provider.id()))
+    }
+}
+
+/// Resolve the bearer or API key for a decision provider call:
+/// managed Vega ephemeral key first, otherwise the OS keychain slot for `provider`.
+pub(crate) async fn resolve_auth_key(
+    provider: DecisionProvider,
+    url: &str,
+    key_store: &AIKeyStore,
+) -> Result<Option<String>> {
+    if let Some(key) = crate::laya_runtime::vega::managed_key(url)? {
+        return Ok(Some(key));
+    }
+    Ok(match key_slot(provider) {
+        Some(slot) => key_store.get_key(slot).await.ok().flatten(),
+        None => None,
+    })
 }
 
 /// Which keychain slot a provider's bearer token lives in, or `None`.
@@ -978,5 +1053,63 @@ mod ranking_transport_tests {
     fn a_local_system_one_endpoint_needs_an_address_from_the_ranking_config() {
         let cfg = config(DecisionProvider::SystemOne);
         assert!(resolve_provider_url(&cfg).is_err());
+    }
+
+    #[test]
+    fn display_labels_distinguish_managed_local_variants_and_cloud_providers() {
+        assert_eq!(
+            display_label_for(DecisionProvider::SystemOne, Some("qwen")),
+            "Qwen"
+        );
+        assert_eq!(
+            display_label_for(DecisionProvider::SystemOne, Some("vega")),
+            "Laya Vega"
+        );
+        assert_eq!(
+            display_label_for(DecisionProvider::SystemOne, Some("typed-decisions")),
+            "Laya"
+        );
+        assert_eq!(
+            display_label_for(DecisionProvider::SystemOne, None),
+            "System One"
+        );
+        assert_eq!(display_label_for(DecisionProvider::Jev, None), "Jev");
+        assert_eq!(
+            display_label_for(DecisionProvider::Clef, Some("@cf/cloudflare/clef-flash")),
+            "Cloudflare Clef"
+        );
+        assert_eq!(
+            display_label_for(DecisionProvider::GeminiDecisions, None),
+            "Gemini Decisions"
+        );
+    }
+
+    #[test]
+    fn local_decision_config_requires_system_one_and_loopback() {
+        let mut local = config(DecisionProvider::SystemOne);
+        local.base_url = Some("http://127.0.0.1:8002".to_string());
+        local.model = Some("qwen".to_string());
+        assert!(is_local_decision_config(&local));
+
+        let mut remote_lan = config(DecisionProvider::SystemOne);
+        remote_lan.base_url = Some("http://192.168.1.50:8000".to_string());
+        assert!(!is_local_decision_config(&remote_lan));
+
+        let cloud = config(DecisionProvider::Jev);
+        assert!(!is_local_decision_config(&cloud));
+    }
+
+    #[test]
+    fn decision_model_key_normalizes_provider_and_model() {
+        let mut qwen = config(DecisionProvider::SystemOne);
+        qwen.model = Some("qwen".to_string());
+        assert_eq!(decision_model_key(&qwen).as_deref(), Some("system-one:qwen"));
+
+        let mut clef = config(DecisionProvider::Clef);
+        clef.model = Some("@cf/cloudflare/clef-flash".to_string());
+        assert_eq!(decision_model_key(&clef).as_deref(), Some("clef:clef-flash"));
+
+        let empty = DecisionConfig::default();
+        assert_eq!(decision_model_key(&empty), None);
     }
 }

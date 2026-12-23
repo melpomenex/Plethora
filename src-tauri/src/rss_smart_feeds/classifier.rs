@@ -18,6 +18,8 @@ use crate::ai::{
     provider_wrapper::AIProvider,
     providers::{ChatCompletionRequest, LLMProviderType, Message},
 };
+use crate::algorithms::daqe::decision_model::http_provider::is_loopback_endpoint;
+use crate::commands::daqe_probe::{body_model_for, display_label_for, DecisionProvider};
 use async_trait::async_trait;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -403,13 +405,24 @@ pub trait SmartFeedDecisionLlm: Send + Sync {
     }
 }
 
+/// Provider-aware HTTP decision-model adapter supporting Laya Classic, Laya Vega,
+/// custom System One servers, Jev, Clef, OpenRouter Decisions, OpenAI Decisions,
+/// and Gemini Decisions.
 pub struct LayaSystemOneLlm {
+    provider: DecisionProvider,
     base_url: String,
+    endpoint_url: String,
+    model: Option<String>,
+    api_key: Option<String>,
+    display_label: String,
+    use_laya_classic_options: bool,
     timeout: Duration,
     client: reqwest::Client,
     tokenizer: LayaTokenizer,
     budget: LayaBudgetConfig,
 }
+
+pub type DecisionModelHttpLlm = LayaSystemOneLlm;
 
 #[derive(Debug, Clone)]
 pub struct LayaPassageJudgment {
@@ -435,18 +448,159 @@ impl LayaSystemOneLlm {
         timeout_ms: Option<u64>,
         tokenizer: LayaTokenizer,
     ) -> Self {
+        let trimmed = base_url.trim().trim_end_matches('/').to_string();
+        let endpoint_url = format!("{trimmed}/v1/systemone");
+        Self::build_internal(
+            DecisionProvider::SystemOne,
+            trimmed,
+            endpoint_url,
+            Some(LAYA_DEFAULT_MODEL_NAME.to_string()),
+            None,
+            "Laya".to_string(),
+            true,
+            timeout_ms,
+            tokenizer,
+        )
+    }
+
+    /// Construct an adapter for any configured [`DecisionProvider`] using an
+    /// already-resolved URL from `daqe_probe::resolve_provider_url` and an
+    /// optional auth token from `daqe_probe::resolve_auth_key`.
+    pub fn for_decision_provider(
+        provider: DecisionProvider,
+        resolved_url: String,
+        model: Option<String>,
+        api_key: Option<String>,
+        timeout_ms: Option<u64>,
+    ) -> Self {
+        let normalized_model = body_model_for(provider, model.as_deref());
+        let label = display_label_for(provider, normalized_model.as_deref()).to_string();
+        let is_classic_laya = provider == DecisionProvider::SystemOne
+            && matches!(normalized_model.as_deref(), Some("typed-decisions") | None)
+            && !crate::laya_runtime::vega::is_managed_route(&resolved_url);
+        let base_url = resolved_url
+            .trim()
+            .trim_end_matches('/')
+            .trim_end_matches("/v1/systemone")
+            .to_string();
+        let mut budget = LayaBudgetConfig::default();
+        if let Some(ref m) = normalized_model {
+            budget.model_name = m.clone();
+        }
+        let mut adapter = Self::build_internal(
+            provider,
+            base_url,
+            resolved_url.trim().to_string(),
+            normalized_model,
+            api_key,
+            label,
+            is_classic_laya,
+            timeout_ms,
+            LayaTokenizer::discover_global(),
+        );
+        adapter.budget = budget;
+        adapter
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_internal(
+        provider: DecisionProvider,
+        base_url: String,
+        endpoint_url: String,
+        model: Option<String>,
+        api_key: Option<String>,
+        display_label: String,
+        use_laya_classic_options: bool,
+        timeout_ms: Option<u64>,
+        tokenizer: LayaTokenizer,
+    ) -> Self {
         let timeout = Duration::from_millis(timeout_ms.unwrap_or(20_000).clamp(1_000, 120_000));
-        let client = reqwest::Client::builder()
+        let mut builder = reqwest::Client::builder()
             .timeout(timeout)
-            .user_agent("Plethora/3 (smart-feeds-laya)")
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
+            .user_agent("Plethora/3 (smart-feeds-decision-model)");
+        if reqwest::Url::parse(&endpoint_url).is_ok_and(|u| is_loopback_endpoint(&u)) {
+            builder = builder
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none());
+        }
+        let client = builder.build().unwrap_or_else(|_| reqwest::Client::new());
         Self {
-            base_url: base_url.trim().trim_end_matches('/').to_string(),
+            provider,
+            base_url,
+            endpoint_url,
+            model,
+            api_key,
+            display_label,
+            use_laya_classic_options,
             timeout,
             client,
             tokenizer,
             budget: LayaBudgetConfig::default(),
+        }
+    }
+
+    pub fn display_label(&self) -> &str {
+        &self.display_label
+    }
+
+    pub fn model_id(&self) -> Option<&str> {
+        self.model.as_deref()
+    }
+
+    pub fn supports_adaptive_laya(&self) -> bool {
+        self.use_laya_classic_options
+    }
+
+    /// Shape a decision-model request body for the configured provider.
+    ///
+    /// - Gemini Decisions API uses `"input"` (string) instead of `"state"` (JSON).
+    /// - Laya-specific `"max_len"` / `"head_max_len"` fields are only emitted for
+    ///   local Laya Classic endpoints.
+    /// - `"model"` is omitted only when absent (e.g. generic System One server).
+    pub fn shape_provider_body(
+        provider: DecisionProvider,
+        model: Option<&str>,
+        state: serde_json::Value,
+        questions: serde_json::Value,
+        laya_budget: Option<&LayaBudgetConfig>,
+    ) -> serde_json::Value {
+        let mut body = if provider == DecisionProvider::GeminiDecisions {
+            let input = match state {
+                serde_json::Value::String(s) => serde_json::Value::String(s),
+                other => serde_json::Value::String(other.to_string()),
+            };
+            serde_json::json!({
+                "input": input,
+                "questions": questions,
+            })
+        } else {
+            serde_json::json!({
+                "state": state,
+                "questions": questions,
+            })
+        };
+        if let Some(m) = model.filter(|m| !m.trim().is_empty()) {
+            body["model"] = serde_json::Value::String(m.to_string());
+        }
+        if let Some(cfg) = laya_budget {
+            body["max_len"] = serde_json::json!(cfg.max_len);
+            body["head_max_len"] = serde_json::json!(cfg.head_max_len);
+        }
+        body
+    }
+
+    /// Apply the provider's authentication header to an outbound request builder.
+    pub fn apply_auth_header(
+        provider: DecisionProvider,
+        builder: reqwest::RequestBuilder,
+        api_key: Option<&str>,
+    ) -> reqwest::RequestBuilder {
+        match api_key.filter(|k| !k.trim().is_empty()) {
+            Some(key) if provider == DecisionProvider::GeminiDecisions => {
+                builder.header("x-goog-api-key", key)
+            }
+            Some(key) => builder.bearer_auth(key),
+            None => builder,
         }
     }
 
@@ -642,8 +796,25 @@ impl LayaSystemOneLlm {
         raw_body: &serde_json::Value,
         source_kind: DecisionSource,
     ) -> Result<DecisionOutput, LlmAdjudicationError> {
+        Self::parse_response_with_label(
+            feed,
+            raw_body,
+            source_kind,
+            "Laya",
+            Some(LAYA_DEFAULT_MODEL_NAME),
+        )
+    }
+
+    pub fn parse_response_with_label(
+        feed: &SmartFeed,
+        raw_body: &serde_json::Value,
+        source_kind: DecisionSource,
+        label: &str,
+        model_id: Option<&str>,
+    ) -> Result<DecisionOutput, LlmAdjudicationError> {
         let j = Self::parse_raw_judgment(raw_body)?;
-        let mut evidence = vec![format!("laya: {}", j.decision.as_str())];
+        let tag = label.to_lowercase().replace(' ', "-");
+        let mut evidence = vec![format!("{tag}: {}", j.decision.as_str())];
         evidence.push(format!("relevance: {:.2}", j.relevance_score));
         evidence.push(format!("match probability: {:.0}%", j.noul_prob * 100.0));
         if j.truncated {
@@ -654,7 +825,7 @@ impl LayaSystemOneLlm {
         }
 
         let decision_reason = format!(
-            "Laya classified this article as {} for {} (relevance {:.2}, match probability {:.0}%{}).",
+            "{label} classified this article as {} for {} (relevance {:.2}, match probability {:.0}%{}).",
             j.decision.as_str(),
             feed.name,
             j.relevance_score,
@@ -685,7 +856,7 @@ impl LayaSystemOneLlm {
                 token_usage: j.input_tokens,
                 unexpected_truncation: j.truncated,
                 state_tokens_dropped: j.state_tokens_dropped,
-                model_id: Some(LAYA_DEFAULT_MODEL_NAME.to_string()),
+                model_id: model_id.map(str::to_string),
                 pipeline_version: CLASSIFIER_VERSION.to_string(),
                 primary_centrality: Some(j.centrality),
                 ..Default::default()
@@ -697,43 +868,48 @@ impl LayaSystemOneLlm {
         &self,
         body: &serde_json::Value,
     ) -> Result<serde_json::Value, LlmAdjudicationError> {
-        let url = format!("{}/v1/systemone", self.base_url);
-        let send_fut = self.client.post(&url).json(body).send();
+        let label = &self.display_label;
+        let builder = Self::apply_auth_header(
+            self.provider,
+            self.client.post(&self.endpoint_url).json(body),
+            self.api_key.as_deref(),
+        );
+        let send_fut = builder.send();
         let resp = match tokio::time::timeout(self.timeout, send_fut).await {
             Ok(Ok(r)) => r,
             Ok(Err(err)) => {
                 return Err(if err.is_timeout() {
-                    LlmAdjudicationError::Timeout(format!("Laya request timed out: {err}"))
+                    LlmAdjudicationError::Timeout(format!("{label} request timed out: {err}"))
                 } else {
                     LlmAdjudicationError::Unavailable(format!(
-                        "Laya endpoint unavailable at {}: {err}",
+                        "{label} endpoint unavailable at {}: {err}",
                         self.base_url
                     ))
                 });
             }
             Err(_) => {
-                return Err(LlmAdjudicationError::Timeout(
-                    "Laya adjudication timed out".to_string(),
-                ));
+                return Err(LlmAdjudicationError::Timeout(format!(
+                    "{label} adjudication timed out"
+                )));
             }
         };
 
         let status = resp.status();
         if status.as_u16() == 429 {
-            return Err(LlmAdjudicationError::RateLimited(
-                "Laya returned 429 Too Many Requests".to_string(),
-            ));
+            return Err(LlmAdjudicationError::RateLimited(format!(
+                "{label} returned 429 Too Many Requests"
+            )));
         }
         if !status.is_success() {
             let text = resp.text().await.unwrap_or_default();
             let snippet: String = text.chars().take(200).collect();
             return Err(LlmAdjudicationError::Unavailable(format!(
-                "Laya returned HTTP {status}: {snippet}"
+                "{label} returned HTTP {status}: {snippet}"
             )));
         }
 
         resp.json().await.map_err(|err| {
-            LlmAdjudicationError::InvalidOutput(format!("Invalid JSON from Laya: {err}"))
+            LlmAdjudicationError::InvalidOutput(format!("Invalid JSON from {label}: {err}"))
         })
     }
 
@@ -1211,13 +1387,17 @@ impl SmartFeedDecisionLlm for LayaSystemOneLlm {
         &self,
         _request: LlmDecisionRequest,
     ) -> Result<LlmRawResponse, LlmAdjudicationError> {
-        Err(LlmAdjudicationError::Unavailable(
-            "Laya uses structured System One adjudication rather than chat completions".to_string(),
-        ))
+        Err(LlmAdjudicationError::Unavailable(format!(
+            "{} uses structured decision adjudication rather than chat completions",
+            self.display_label
+        )))
     }
 
     fn provider_label(&self) -> String {
-        format!("laya:{}", self.base_url)
+        match &self.model {
+            Some(m) => format!("{}:{}", self.provider.id(), m),
+            None => format!("{}:{}", self.provider.id(), self.base_url),
+        }
     }
 
     async fn adjudicate_article(
@@ -1226,18 +1406,257 @@ impl SmartFeedDecisionLlm for LayaSystemOneLlm {
         snapshot: &ArticleSnapshot,
         source_kind: DecisionSource,
     ) -> Option<Result<DecisionOutput, LlmAdjudicationError>> {
-        let (body, _) = Self::build_token_aware_request_with(
+        let qset =
+            build_compact_question_heads(&self.tokenizer, feed, &self.budget, false);
+        let primary_content = if !snapshot.best_text.is_empty() {
+            snapshot.best_text.as_str()
+        } else {
+            snapshot.summary_text.as_str()
+        };
+        let summary_opt =
+            if !snapshot.summary_text.is_empty() && snapshot.summary_text != primary_content {
+                Some(snapshot.summary_text.as_str())
+            } else {
+                None
+            };
+        let budgeted = build_token_safe_state(
             &self.tokenizer,
-            &self.budget,
-            feed,
-            snapshot,
+            &qset,
+            &snapshot.title,
+            primary_content,
+            summary_opt,
+            &snapshot.categories,
+            &snapshot.feed_title,
             None,
-            false,
+        );
+        let body = Self::shape_provider_body(
+            self.provider,
+            self.model.as_deref(),
+            budgeted.state_json,
+            qset.questions_json,
+            self.use_laya_classic_options.then_some(&self.budget),
         );
         match self.post_systemone(&body).await {
-            Ok(json_body) => Some(Self::parse_response(feed, &json_body, source_kind)),
+            Ok(json_body) => Some(Self::parse_response_with_label(
+                feed,
+                &json_body,
+                source_kind,
+                &self.display_label,
+                self.model.as_deref(),
+            )),
             Err(err) => Some(Err(err)),
         }
+    }
+}
+
+/// Managed local Qwen3-Reranker adapter backed by `laya_runtime::qwen::rerank`.
+///
+/// Qwen speaks `POST /v1/rerank` (calibrated `[0.0, 1.0]` relevance scores per
+/// document) rather than `/v1/systemone`.
+pub struct QwenRerankLlm;
+
+impl QwenRerankLlm {
+    pub fn build_goal(feed: &SmartFeed) -> String {
+        let mut parts = Vec::new();
+        let name = sanitize_untrusted_for_prompt(&feed.name, 120);
+        if !name.is_empty() {
+            parts.push(format!("Topic: {name}"));
+        }
+        let desc = sanitize_untrusted_for_prompt(&feed.description, 400);
+        if !desc.is_empty() {
+            parts.push(desc);
+        }
+        let incl = sanitize_untrusted_for_prompt(&feed.inclusion_criteria, 240);
+        if !incl.is_empty() {
+            parts.push(format!("Include: {incl}"));
+        }
+        let excl = sanitize_untrusted_for_prompt(&feed.exclusion_criteria, 200);
+        if !excl.is_empty() {
+            parts.push(format!("Exclude: {excl}"));
+        }
+        let joined = parts.join(". ");
+        // server.py enforces 0 < len(goal) <= 1024; stay safely below that ceiling.
+        let capped: String = joined.chars().take(960).collect();
+        if capped.trim().is_empty() {
+            "Relevant news article".to_string()
+        } else {
+            capped
+        }
+    }
+
+    pub fn build_document(snapshot: &ArticleSnapshot) -> String {
+        let title = sanitize_untrusted_for_prompt(&snapshot.title, 200);
+        let source = sanitize_untrusted_for_prompt(&snapshot.feed_title, 100);
+        let body_src = if !snapshot.best_text.is_empty() {
+            snapshot.best_text.as_str()
+        } else {
+            snapshot.summary_text.as_str()
+        };
+        let body = sanitize_untrusted_for_prompt(body_src, 1_400);
+        let mut parts = Vec::new();
+        if !title.is_empty() {
+            parts.push(title);
+        }
+        if !source.is_empty() {
+            parts.push(format!("Source: {source}"));
+        }
+        if !snapshot.categories.is_empty() {
+            parts.push(format!("Tags: {}", snapshot.categories.join(", ")));
+        }
+        if !body.is_empty() {
+            parts.push(body);
+        }
+        let joined = parts.join("\n");
+        // server.py enforces 0 < len(doc) <= 4096; guarantee non-empty and bounded.
+        let capped: String = joined.chars().take(4000).collect();
+        if capped.trim().is_empty() {
+            "Untitled article".to_string()
+        } else {
+            capped
+        }
+    }
+
+    pub fn map_score_to_decision(
+        feed: &SmartFeed,
+        snapshot: &ArticleSnapshot,
+        raw_score: f64,
+        source_kind: DecisionSource,
+    ) -> DecisionOutput {
+        let score = raw_score.clamp(0.0, 1.0);
+        let thresholds = thresholds_for(feed.curation_strictness, true, feed.minimum_relevance);
+        let decision = if score >= thresholds.include_floor {
+            MatchDecision::INCLUDE
+        } else if score >= thresholds.uncertain_floor {
+            MatchDecision::UNCERTAIN
+        } else {
+            MatchDecision::EXCLUDE
+        };
+        let evidence = vec![
+            format!("qwen: {}", decision.as_str()),
+            format!("relevance: {:.2}", score),
+        ];
+        let decision_reason = format!(
+            "Qwen classified this article as {} for {} (relevance {:.2}).",
+            decision.as_str(),
+            feed.name,
+            score
+        );
+        DecisionOutput {
+            decision,
+            relevance_score: score,
+            decision_reason,
+            matched_evidence: evidence,
+            decision_source: source_kind,
+            evaluation_status: EvaluationStatus::Completed,
+            error_message: None,
+            estimated_tokens: 0,
+            evaluation_depth: feed.evaluation_depth,
+            content_provenance: snapshot.content_provenance,
+            passages_evaluated: 1,
+            passages_total: 1,
+            inference_calls: 1,
+            unexpected_truncation: false,
+            diagnostics: Some(SmartFeedMatchDiagnostics {
+                evaluation_depth: feed.evaluation_depth,
+                content_provenance: snapshot.content_provenance,
+                passages_evaluated: 1,
+                passages_total: 1,
+                inference_calls: 1,
+                model_id: Some("qwen".to_string()),
+                pipeline_version: CLASSIFIER_VERSION.to_string(),
+                ..Default::default()
+            }),
+        }
+    }
+
+    /// Rerank a slice of snapshots in chunks bounded by `qwen::candidate_limit()`.
+    pub async fn adjudicate_batch(
+        feed: &SmartFeed,
+        snapshots: &[&ArticleSnapshot],
+        source_kind: DecisionSource,
+    ) -> Vec<Result<DecisionOutput, LlmAdjudicationError>> {
+        if snapshots.is_empty() {
+            return Vec::new();
+        }
+        let Some(limit) = crate::laya_runtime::qwen::candidate_limit() else {
+            return snapshots
+                .iter()
+                .map(|_| {
+                    Err(LlmAdjudicationError::Unavailable(
+                        "Managed Qwen is not running. Start Qwen in Smart Queues or the decision model picker."
+                            .to_string(),
+                    ))
+                })
+                .collect();
+        };
+        let goal = Self::build_goal(feed);
+        // Serialize concurrent Smart Feed jobs (e.g. Iran War + AI News running at
+        // the same time) so they wait their turn instead of tripping Qwen's
+        // single-flight lock and failing with "unavailable or busy".
+        static SMART_FEED_QWEN_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let mut out = Vec::with_capacity(snapshots.len());
+        for chunk in snapshots.chunks(limit.max(1)) {
+            let _gate = SMART_FEED_QWEN_GATE.lock().await;
+            let docs: Vec<String> = chunk.iter().map(|s| Self::build_document(s)).collect();
+            let mut scores = None;
+            // Retry briefly if a Queue rerank is holding Qwen's worker lock.
+            for attempt in 0..8u64 {
+                if let Some(s) = crate::laya_runtime::qwen::rerank(&goal, &docs).await {
+                    scores = Some(s);
+                    break;
+                }
+                if attempt < 7 {
+                    let wait_ms = (300 * (attempt + 1)).min(1_500);
+                    tokio::time::sleep(Duration::from_millis(wait_ms)).await;
+                }
+            }
+            match scores {
+                Some(s) if s.len() == chunk.len() => {
+                    for (snap, score) in chunk.iter().zip(s.into_iter()) {
+                        out.push(Ok(Self::map_score_to_decision(
+                            feed,
+                            snap,
+                            score,
+                            source_kind,
+                        )));
+                    }
+                }
+                _ => {
+                    for _ in chunk {
+                        out.push(Err(LlmAdjudicationError::Unavailable(
+                            "Qwen rerank endpoint unavailable or busy".to_string(),
+                        )));
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+#[async_trait]
+impl SmartFeedDecisionLlm for QwenRerankLlm {
+    async fn decide(
+        &self,
+        _request: LlmDecisionRequest,
+    ) -> Result<LlmRawResponse, LlmAdjudicationError> {
+        Err(LlmAdjudicationError::Unavailable(
+            "Qwen uses structured reranking rather than chat completions".to_string(),
+        ))
+    }
+
+    fn provider_label(&self) -> String {
+        "system-one:qwen".to_string()
+    }
+
+    async fn adjudicate_article(
+        &self,
+        feed: &SmartFeed,
+        snapshot: &ArticleSnapshot,
+        source_kind: DecisionSource,
+    ) -> Option<Result<DecisionOutput, LlmAdjudicationError>> {
+        let mut results = Self::adjudicate_batch(feed, &[snapshot], source_kind).await;
+        results.pop()
     }
 }
 

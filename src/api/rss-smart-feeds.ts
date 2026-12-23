@@ -11,6 +11,8 @@ import {
   LAYA_PROVIDER_ID,
   LOCAL_DECISION_ENGINE_PROVIDER_ID,
 } from "../lib/daqe/decisionModelOptions";
+import { queueDecisionConfig } from "../lib/daqe/queueDecisionContext";
+import type { DecisionProviderConfig } from "../stores/daqeRankingClient";
 import { useLLMProvidersStore } from "../stores/llmProvidersStore";
 import { useSettingsStore } from "../stores/settingsStore";
 import { buildEmbeddingConfig, paidEmbeddingsConsentFlag, type EmbeddingConfig } from "./ai-learning";
@@ -325,12 +327,17 @@ function resolveRuntimeFlags(): {
   paidEmbeddingsEnabled: boolean;
   strictLocalOnly: boolean;
   layaConfig: SmartFeedLayaConfig | null;
+  decisionConfig: DecisionProviderConfig | null;
 } {
   const settings = useSettingsStore.getState().settings;
   const paidEmbeddingsEnabled = paidEmbeddingsConsentFlag();
   const strictLocalOnly = settings.ai?.strictLocalOnly === true;
   const daqe = settings.daqe;
   const daqeProvider = daqe?.decisionModelProviderId;
+  const rawDecision = daqe ? queueDecisionConfig(daqe) : null;
+  const decisionConfig: DecisionProviderConfig | null = rawDecision
+    ? { ...rawDecision, cloudflareAccountId: rawDecision.cloudflareAccountId ?? null }
+    : null;
   const layaConfig: SmartFeedLayaConfig | null =
     daqeProvider === LAYA_PROVIDER_ID || daqeProvider === LOCAL_DECISION_ENGINE_PROVIDER_ID
       ? {
@@ -343,7 +350,13 @@ function resolveRuntimeFlags(): {
       : null;
   const emb = settings.embedding;
   if (!emb) {
-    return { embeddingConfig: null, paidEmbeddingsEnabled, strictLocalOnly, layaConfig };
+    return {
+      embeddingConfig: null,
+      paidEmbeddingsEnabled,
+      strictLocalOnly,
+      layaConfig,
+      decisionConfig,
+    };
   }
   const keys = {
     openai: keyForProviderType("openai") ?? (settings.ai?.provider === "openai" ? settings.ai.apiKey : undefined),
@@ -355,16 +368,29 @@ function resolveRuntimeFlags(): {
   const cfg = buildEmbeddingConfig(emb, keys);
   // Only pass cloud embedding config if consent is explicitly enabled; Ollama passes freely.
   if (cfg.provider !== "Ollama" && (!paidEmbeddingsEnabled || strictLocalOnly)) {
-    return { embeddingConfig: null, paidEmbeddingsEnabled, strictLocalOnly, layaConfig };
+    return {
+      embeddingConfig: null,
+      paidEmbeddingsEnabled,
+      strictLocalOnly,
+      layaConfig,
+      decisionConfig,
+    };
   }
-  return { embeddingConfig: cfg, paidEmbeddingsEnabled, strictLocalOnly, layaConfig };
+  return {
+    embeddingConfig: cfg,
+    paidEmbeddingsEnabled,
+    strictLocalOnly,
+    layaConfig,
+    decisionConfig,
+  };
 }
 
 export async function createSmartFeed(
   input: CreateSmartFeedInput,
   evaluateNow = true,
 ): Promise<SmartFeedWithStats> {
-  const { embeddingConfig, paidEmbeddingsEnabled, strictLocalOnly, layaConfig } = resolveRuntimeFlags();
+  const { embeddingConfig, paidEmbeddingsEnabled, strictLocalOnly, layaConfig, decisionConfig } =
+    resolveRuntimeFlags();
   return invokeCommand<SmartFeedWithStats>("create_rss_smart_feed", {
     input,
     evaluateNow,
@@ -372,6 +398,7 @@ export async function createSmartFeed(
     paidEmbeddingsEnabled,
     strictLocalOnly,
     layaConfig,
+    decisionConfig,
   });
 }
 
@@ -388,7 +415,8 @@ export async function updateSmartFeed(
   input: UpdateSmartFeedInput,
   reevaluateNow?: boolean,
 ): Promise<SmartFeedWithStats> {
-  const { embeddingConfig, paidEmbeddingsEnabled, strictLocalOnly, layaConfig } = resolveRuntimeFlags();
+  const { embeddingConfig, paidEmbeddingsEnabled, strictLocalOnly, layaConfig, decisionConfig } =
+    resolveRuntimeFlags();
   return invokeCommand<SmartFeedWithStats>("update_rss_smart_feed", {
     id,
     input,
@@ -397,6 +425,7 @@ export async function updateSmartFeed(
     paidEmbeddingsEnabled,
     strictLocalOnly,
     layaConfig,
+    decisionConfig,
   });
 }
 
@@ -418,7 +447,8 @@ export async function evaluateSmartFeed(
   smartFeedId: string,
   options: { forceReevaluate?: boolean; waitForCompletion?: boolean } = {},
 ): Promise<SmartFeedRunMetrics> {
-  const { embeddingConfig, paidEmbeddingsEnabled, strictLocalOnly, layaConfig } = resolveRuntimeFlags();
+  const { embeddingConfig, paidEmbeddingsEnabled, strictLocalOnly, layaConfig, decisionConfig } =
+    resolveRuntimeFlags();
   return invokeCommand<SmartFeedRunMetrics>("evaluate_rss_smart_feed", {
     smartFeedId,
     forceReevaluate: options.forceReevaluate ?? false,
@@ -427,6 +457,7 @@ export async function evaluateSmartFeed(
     paidEmbeddingsEnabled,
     strictLocalOnly,
     layaConfig,
+    decisionConfig,
   });
 }
 
@@ -444,7 +475,8 @@ export async function submitSmartFeedFeedback(
   feedbackType: SmartFeedFeedbackType,
   note?: string,
 ): Promise<SmartFeedFeedbackResult> {
-  const { embeddingConfig, paidEmbeddingsEnabled, strictLocalOnly, layaConfig } = resolveRuntimeFlags();
+  const { embeddingConfig, paidEmbeddingsEnabled, strictLocalOnly, layaConfig, decisionConfig } =
+    resolveRuntimeFlags();
   return invokeCommand<SmartFeedFeedbackResult>("submit_rss_smart_feed_feedback", {
     smartFeedId,
     articleId,
@@ -454,16 +486,19 @@ export async function submitSmartFeedFeedback(
     paidEmbeddingsEnabled,
     strictLocalOnly,
     layaConfig,
+    decisionConfig,
   });
 }
 
 export async function getSmartFeedCapabilities(): Promise<SmartFeedCapabilities> {
-  const { embeddingConfig, paidEmbeddingsEnabled, strictLocalOnly, layaConfig } = resolveRuntimeFlags();
+  const { embeddingConfig, paidEmbeddingsEnabled, strictLocalOnly, layaConfig, decisionConfig } =
+    resolveRuntimeFlags();
   return invokeCommand<SmartFeedCapabilities>("get_rss_smart_feed_capabilities", {
     embeddingConfig,
     paidEmbeddingsEnabled,
     strictLocalOnly,
     layaConfig,
+    decisionConfig,
   });
 }
 

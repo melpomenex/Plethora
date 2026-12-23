@@ -3,10 +3,13 @@ import { Cpu, Play, SlidersHorizontal, Stop } from "@phosphor-icons/react";
 import { useI18n } from "../../../lib/i18n";
 import {
   LAYA_PROVIDER_ID,
+  LAYA_VEGA_PROVIDER_ID,
   LOCAL_DECISION_ENGINE_PROVIDER_ID,
   NO_DECISION_MODEL_ID,
+  QWEN_RERANK_PROVIDER_ID,
   getDecisionModelOption,
 } from "../../../lib/daqe/decisionModelOptions";
+import type { LayaServerVariant } from "../../../api/layaRuntime";
 import { useSettingsStore } from "../../../stores/settingsStore";
 import { useLayaServerStatus } from "../../../hooks/useLayaServerStatus";
 import { DecisionModelModal } from "../../queue/DecisionModelModal";
@@ -31,7 +34,15 @@ export function SmartFeedsDecisionModelControl({
 
   const providerId =
     useSettingsStore((s) => s.settings.daqe?.decisionModelProviderId) ?? NO_DECISION_MODEL_ID;
-  const isLaya = providerId === LAYA_PROVIDER_ID;
+  const managedVariant: LayaServerVariant | undefined =
+    providerId === LAYA_PROVIDER_ID
+      ? "classic"
+      : providerId === LAYA_VEGA_PROVIDER_ID
+        ? "vega"
+        : providerId === QWEN_RERANK_PROVIDER_ID
+          ? "qwen"
+          : undefined;
+  const isManagedLocal = Boolean(managedVariant);
   const isLocalEngine = providerId === LOCAL_DECISION_ENGINE_PROVIDER_ID;
 
   const {
@@ -42,13 +53,13 @@ export function SmartFeedsDecisionModelControl({
     supported: layaSupported,
     start: startLaya,
     stop: stopLaya,
-  } = useLayaServerStatus(isLaya || variant === "inline");
+  } = useLayaServerStatus(isManagedLocal || variant === "inline", managedVariant);
 
   const option = getDecisionModelOption(providerId);
   const providerLabel = option ? t(option.labelKey) : t("daqeModel.none");
   const layaRunning = Boolean(layaStatus?.running);
 
-  const statusTone = isLaya
+  const statusTone = isManagedLocal
     ? layaRunning
       ? "bg-emerald-500"
       : layaStarting
@@ -96,7 +107,7 @@ export function SmartFeedsDecisionModelControl({
             <span className="font-medium text-foreground truncate">
               {t("daqeModel.title")}: {providerLabel}
             </span>
-            {isLaya && layaSupported && (
+            {isManagedLocal && layaSupported && (
               <span className="text-[11px] text-muted-foreground">
                 ·{" "}
                 {layaRunning
@@ -109,7 +120,7 @@ export function SmartFeedsDecisionModelControl({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {layaSupported && (isLaya || isLocalEngine || providerId === NO_DECISION_MODEL_ID) && (
+            {layaSupported && (isManagedLocal || isLocalEngine || providerId === NO_DECISION_MODEL_ID) && (
               layaRunning ? (
                 layaStatus?.managed ? (
                   <button
@@ -125,7 +136,7 @@ export function SmartFeedsDecisionModelControl({
               ) : (
                 <button
                   type="button"
-                  onClick={() => void startLaya({ selectProvider: true })}
+                  onClick={() => void startLaya({ selectProvider: !managedVariant || managedVariant === "classic" })}
                   disabled={layaStarting}
                   className="inline-flex items-center gap-1 rounded border border-primary/40 bg-primary/10 px-2 py-1 text-[11px] font-medium text-primary hover:bg-primary/20 disabled:opacity-50"
                 >
@@ -167,7 +178,7 @@ export function SmartFeedsDecisionModelControl({
           <span className={cn("w-2 h-2 rounded-full shrink-0", statusTone)} aria-hidden="true" />
           <Cpu className="w-3.5 h-3.5 text-muted-foreground" aria-hidden="true" />
           <span className="max-w-[11rem] truncate">{providerLabel}</span>
-          {isLaya && layaSupported && (
+          {isManagedLocal && layaSupported && (
             <span className="text-[10px] text-muted-foreground">
               ({layaRunning
                 ? t("smartFeeds.layaStatusRunning")
@@ -178,10 +189,10 @@ export function SmartFeedsDecisionModelControl({
           )}
         </button>
 
-        {isLaya && layaSupported && !layaRunning && (
+        {isManagedLocal && layaSupported && !layaRunning && (
           <button
             type="button"
-            onClick={() => void startLaya({ selectProvider: true })}
+            onClick={() => void startLaya({ selectProvider: managedVariant === "classic" })}
             disabled={layaStarting}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-semibold transition-colors disabled:opacity-50"
             title={t("smartFeeds.startLayaAction")}
@@ -191,7 +202,7 @@ export function SmartFeedsDecisionModelControl({
           </button>
         )}
 
-        {isLaya && layaSupported && layaRunning && layaStatus?.managed && (
+        {isManagedLocal && layaSupported && layaRunning && layaStatus?.managed && (
           <button
             type="button"
             onClick={() => void stopLaya()}

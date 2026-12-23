@@ -3,6 +3,10 @@
 use crate::ai::providers::LLMProviderType;
 use crate::commands::ai::AIState;
 use crate::commands::ai_key_store::AIKeyStore;
+use crate::commands::daqe_probe::{
+    display_label_for, is_local_decision_config, resolve_auth_key, resolve_provider_url,
+    DecisionConfig, DecisionProvider,
+};
 use crate::commands::semantic_graph::EmbeddingConfigInput;
 use crate::database::Repository;
 use crate::error::Result;
@@ -11,10 +15,24 @@ use crate::rss_smart_feeds::models::*;
 use crate::rss_smart_feeds::repository;
 use crate::rss_smart_feeds::worker::{
     apply_smart_feed_feedback, evaluate_smart_feed_with_deps, is_loopback_url,
-    resolve_smart_feed_embedding_backend, EvaluationOptions, SmartFeedWorkerState,
+    is_qwen_decision_config, resolve_smart_feed_embedding_backend, EvaluationOptions,
+    SmartFeedWorkerState,
 };
 use std::collections::HashMap;
 use tauri::{AppHandle, Emitter, State};
+
+async fn resolve_decision_key_for_config(
+    decision_config: Option<&DecisionConfig>,
+    key_store: &AIKeyStore,
+) -> Option<String> {
+    let cfg = decision_config?;
+    let provider = cfg.provider?;
+    let url = resolve_provider_url(cfg).ok()?;
+    resolve_auth_key(provider, &url, key_store)
+        .await
+        .ok()
+        .flatten()
+}
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -25,9 +43,11 @@ pub async fn create_rss_smart_feed(
     paid_embeddings_enabled: Option<bool>,
     strict_local_only: Option<bool>,
     laya_config: Option<SmartFeedLayaConfig>,
+    decision_config: Option<DecisionConfig>,
     app: AppHandle,
     repo: State<'_, Repository>,
     ai_state: State<'_, AIState>,
+    key_store: State<'_, AIKeyStore>,
     worker: State<'_, SmartFeedWorkerState>,
 ) -> Result<SmartFeedWithStats> {
     worker.update_runtime_config(
@@ -36,6 +56,7 @@ pub async fn create_rss_smart_feed(
         strict_local_only,
         laya_config.clone(),
     );
+    worker.update_decision_config(decision_config.clone());
     let created = repository::create_feed(repo.pool(), input).await?;
     let stats = repository::get_feed_with_stats(repo.pool(), &created.id).await?;
 
@@ -46,6 +67,8 @@ pub async fn create_rss_smart_feed(
         let feed_id = created.id.clone();
         let ai_cfg = ai_state.config.lock().ok().and_then(|g| g.clone());
         let strict = strict_local_only.unwrap_or(false);
+        let decision_api_key =
+            resolve_decision_key_for_config(decision_config.as_ref(), key_store.inner()).await;
         tauri::async_runtime::spawn(async move {
             let _ = evaluate_smart_feed_with_deps(
                 &pool,
@@ -60,6 +83,8 @@ pub async fn create_rss_smart_feed(
                     ai_config: ai_cfg,
                     strict_local_only: strict,
                     laya_config,
+                    decision_config,
+                    decision_api_key,
                 },
                 None,
                 None,
@@ -94,9 +119,11 @@ pub async fn update_rss_smart_feed(
     paid_embeddings_enabled: Option<bool>,
     strict_local_only: Option<bool>,
     laya_config: Option<SmartFeedLayaConfig>,
+    decision_config: Option<DecisionConfig>,
     app: AppHandle,
     repo: State<'_, Repository>,
     ai_state: State<'_, AIState>,
+    key_store: State<'_, AIKeyStore>,
     worker: State<'_, SmartFeedWorkerState>,
 ) -> Result<SmartFeedWithStats> {
     worker.update_runtime_config(
@@ -105,6 +132,7 @@ pub async fn update_rss_smart_feed(
         strict_local_only,
         laya_config.clone(),
     );
+    worker.update_decision_config(decision_config.clone());
     let (updated, policy_changed) = repository::update_feed(repo.pool(), &id, input).await?;
     let stats = repository::get_feed_with_stats(repo.pool(), &updated.id).await?;
 
@@ -119,6 +147,8 @@ pub async fn update_rss_smart_feed(
         let feed_id = updated.id.clone();
         let ai_cfg = ai_state.config.lock().ok().and_then(|g| g.clone());
         let strict = strict_local_only.unwrap_or(false);
+        let decision_api_key =
+            resolve_decision_key_for_config(decision_config.as_ref(), key_store.inner()).await;
         tauri::async_runtime::spawn(async move {
             let _ = evaluate_smart_feed_with_deps(
                 &pool,
@@ -133,6 +163,8 @@ pub async fn update_rss_smart_feed(
                     ai_config: ai_cfg,
                     strict_local_only: strict,
                     laya_config,
+                    decision_config,
+                    decision_api_key,
                 },
                 None,
                 None,
@@ -224,9 +256,11 @@ pub async fn evaluate_rss_smart_feed(
     paid_embeddings_enabled: Option<bool>,
     strict_local_only: Option<bool>,
     laya_config: Option<SmartFeedLayaConfig>,
+    decision_config: Option<DecisionConfig>,
     app: AppHandle,
     repo: State<'_, Repository>,
     ai_state: State<'_, AIState>,
+    key_store: State<'_, AIKeyStore>,
     worker: State<'_, SmartFeedWorkerState>,
 ) -> Result<SmartFeedRunMetrics> {
     worker.update_runtime_config(
@@ -235,9 +269,12 @@ pub async fn evaluate_rss_smart_feed(
         strict_local_only,
         laya_config.clone(),
     );
+    worker.update_decision_config(decision_config.clone());
     let ai_cfg = ai_state.config.lock().ok().and_then(|g| g.clone());
     let strict = strict_local_only.unwrap_or(false);
     let force = force_reevaluate.unwrap_or(false);
+    let decision_api_key =
+        resolve_decision_key_for_config(decision_config.as_ref(), key_store.inner()).await;
 
     if wait_for_completion.unwrap_or(true) {
         evaluate_smart_feed_with_deps(
@@ -253,6 +290,8 @@ pub async fn evaluate_rss_smart_feed(
                 ai_config: ai_cfg,
                 strict_local_only: strict,
                 laya_config,
+                decision_config,
+                decision_api_key,
             },
             None,
             None,
@@ -277,6 +316,8 @@ pub async fn evaluate_rss_smart_feed(
                     ai_config: ai_cfg,
                     strict_local_only: strict,
                     laya_config,
+                    decision_config,
+                    decision_api_key,
                 },
                 None,
                 None,
@@ -317,6 +358,7 @@ pub async fn submit_rss_smart_feed_feedback(
     paid_embeddings_enabled: Option<bool>,
     strict_local_only: Option<bool>,
     laya_config: Option<SmartFeedLayaConfig>,
+    decision_config: Option<DecisionConfig>,
     app: AppHandle,
     repo: State<'_, Repository>,
     worker: State<'_, SmartFeedWorkerState>,
@@ -327,6 +369,7 @@ pub async fn submit_rss_smart_feed_feedback(
         strict_local_only,
         laya_config,
     );
+    worker.update_decision_config(decision_config);
     let result = apply_smart_feed_feedback(
         repo.pool(),
         &smart_feed_id,
@@ -348,6 +391,7 @@ pub async fn get_rss_smart_feed_capabilities(
     paid_embeddings_enabled: Option<bool>,
     strict_local_only: Option<bool>,
     laya_config: Option<SmartFeedLayaConfig>,
+    decision_config: Option<DecisionConfig>,
     ai_state: State<'_, AIState>,
     key_store: State<'_, AIKeyStore>,
     worker: State<'_, SmartFeedWorkerState>,
@@ -358,6 +402,7 @@ pub async fn get_rss_smart_feed_capabilities(
         strict_local_only,
         laya_config.clone(),
     );
+    worker.update_decision_config(decision_config.clone());
     let strict = strict_local_only.unwrap_or(false);
     let paid_ok = paid_embeddings_enabled.unwrap_or(false);
 
@@ -379,6 +424,19 @@ pub async fn get_rss_smart_feed_capabilities(
     };
 
     let ai_cfg = ai_state.config.lock().ok().and_then(|g| g.clone());
+    let configured_local_decision = decision_config
+        .as_ref()
+        .filter(|c| c.provider.is_some() && is_local_decision_config(c))
+        .map(|cfg| {
+            let provider = cfg.provider.unwrap();
+            let label = display_label_for(provider, cfg.model.as_deref());
+            let display = match cfg.model.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(m) => format!("{label} ({m})"),
+                None => label.to_string(),
+            };
+            let _ = is_qwen_decision_config(Some(cfg));
+            display
+        });
     let laya_configured = laya_config.as_ref().filter(|c| c.enabled).and_then(|cfg| {
         let base_url = cfg
             .base_url
@@ -400,34 +458,66 @@ pub async fn get_rss_smart_feed_capabilities(
         }
     });
 
-    let (intelligent_local_available, local_llm_model) = if let Some(label) = laya_configured {
-        (true, Some(label))
-    } else if crate::laya_runtime::is_managed_running()
-        || crate::laya_runtime::is_laya_endpoint_healthy(crate::laya_runtime::LAYA_ENDPOINT).await
-    {
-        (true, Some("Laya (typed-decisions)".to_string()))
-    } else {
-        match ai_cfg.as_ref() {
-            Some(cfg) => {
-                let ok = is_loopback_url(&cfg.local_settings.ollama_base_url)
-                    && !cfg.models.ollama_model.trim().is_empty();
-                (
-                    ok,
-                    if ok {
-                        Some(cfg.models.ollama_model.clone())
-                    } else {
-                        None
-                    },
+    let (intelligent_local_available, local_llm_model) =
+        if let Some(label) = configured_local_decision {
+            (true, Some(label))
+        } else if let Some(label) = laya_configured {
+            (true, Some(label))
+        } else if decision_config.as_ref().and_then(|c| c.provider).is_none()
+            && (crate::laya_runtime::is_managed_running()
+                || crate::laya_runtime::is_laya_endpoint_healthy(
+                    crate::laya_runtime::LAYA_ENDPOINT,
                 )
+                .await)
+        {
+            (true, Some("Laya (typed-decisions)".to_string()))
+        } else {
+            match ai_cfg.as_ref() {
+                Some(cfg) => {
+                    let ok = is_loopback_url(&cfg.local_settings.ollama_base_url)
+                        && !cfg.models.ollama_model.trim().is_empty();
+                    (
+                        ok,
+                        if ok {
+                            Some(cfg.models.ollama_model.clone())
+                        } else {
+                            None
+                        },
+                    )
+                }
+                None => (false, None),
             }
-            None => (false, None),
-        }
-    };
+        };
 
     let mut cloud_llm_provider: Option<String> = None;
     let mut cloud_llm_model: Option<String> = None;
     if !strict {
-        if let Some(ref cfg) = ai_cfg {
+        if let Some(cfg) = decision_config
+            .as_ref()
+            .filter(|c| c.provider.is_some() && !is_local_decision_config(c) && c.allow_remote)
+        {
+            let provider = cfg.provider.unwrap();
+            if provider != DecisionProvider::SystemOne {
+                let label = display_label_for(provider, cfg.model.as_deref());
+                let key_present =
+                    resolve_decision_key_for_config(Some(cfg), key_store.inner())
+                        .await
+                        .is_some_and(|k| !k.trim().is_empty());
+                if key_present {
+                    cloud_llm_provider = Some(provider.id().to_string());
+                    cloud_llm_model = Some(
+                        cfg.model
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|m| !m.is_empty())
+                            .map(|m| format!("{label} ({m})"))
+                            .unwrap_or_else(|| label.to_string()),
+                    );
+                }
+            }
+        }
+        if cloud_llm_provider.is_none() {
+            if let Some(ref cfg) = ai_cfg {
             match cfg.default_provider {
                 LLMProviderType::OpenAI
                     if cfg.api_keys.openai.as_ref().is_some_and(|k| !k.is_empty()) =>
@@ -467,6 +557,7 @@ pub async fn get_rss_smart_feed_capabilities(
                 }
                 _ => {}
             }
+        }
         }
         if cloud_llm_provider.is_none() {
             for (name, default_model) in [

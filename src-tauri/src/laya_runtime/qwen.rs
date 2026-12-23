@@ -109,25 +109,47 @@ fn parse_scores(value: Value, count: usize) -> Option<Vec<f64>> {
 pub(crate) async fn rerank(goal: &str, documents: &[String]) -> Option<Vec<f64>> {
     let limit = candidate_limit()?;
     if documents.is_empty() || documents.len() > limit {
+        tracing::warn!(
+            "Qwen rerank skipped: doc count {} outside 1..={}",
+            documents.len(),
+            limit
+        );
         return None;
     }
     // Only one active batch per app. The worker also independently rejects
     // overlaps, including after cancellations on the Rust side.
     static CALL: TokioMutex<()> = TokioMutex::const_new(());
-    let _guard = CALL.try_lock().ok()?;
+    let Ok(_guard) = CALL.try_lock() else {
+        tracing::debug!("Qwen rerank skipped: another rerank call is in flight");
+        return None;
+    };
     let key = state().lock().ok()?.key.clone()?;
     let client = local_client()
         .timeout(Duration::from_secs(30))
         .build()
         .ok()?;
-    let response = client
+    let response = match client
         .post(format!("{ENDPOINT}/v1/rerank"))
         .bearer_auth(key)
         .json(&json!({"goal":goal,"documents":documents}))
         .send()
         .await
-        .ok()?;
-    if !response.status().is_success() || response.content_length().unwrap_or(8193) > 8192 {
+    {
+        Ok(r) => r,
+        Err(err) => {
+            tracing::warn!("Qwen rerank request failed: {err}");
+            return None;
+        }
+    };
+    let status = response.status();
+    if !status.is_success() || response.content_length().unwrap_or(8193) > 8192 {
+        tracing::warn!(
+            "Qwen rerank returned HTTP {} (content_length={:?}, goal_len={}, docs={})",
+            status,
+            response.content_length(),
+            goal.chars().count(),
+            documents.len()
+        );
         return None;
     }
     parse_scores(response.json::<Value>().await.ok()?, documents.len())
