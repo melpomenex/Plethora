@@ -22,8 +22,9 @@ pub mod wav;
 pub use chatterbox::{
     chatterbox_cancel_download, chatterbox_clone_voice, chatterbox_create_voice_profile,
     chatterbox_delete_model, chatterbox_delete_voice_profile, chatterbox_download_model,
-    chatterbox_list_voice_profiles, chatterbox_start, chatterbox_status, chatterbox_stop,
-    ChatterboxSupervisor,
+    chatterbox_install, chatterbox_list_voice_profiles, chatterbox_preflight, chatterbox_repair,
+    chatterbox_set_variant, chatterbox_start, chatterbox_status, chatterbox_stop,
+    chatterbox_uninstall, ChatterboxSupervisor,
 };
 pub use commands::{
     sherpa_tts_cancel, sherpa_tts_load, sherpa_tts_status, sherpa_tts_synthesize,

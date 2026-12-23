@@ -55,6 +55,7 @@ export type SettingsSearchAvailabilityId =
   | "tts-language"
   | "tts-speed"
   | "tts-pocket"
+  | "tts-chatterbox"
   | "tts-presets";
 
 export interface SettingsSearchEntry {
@@ -175,6 +176,8 @@ export function isSettingsSearchEntryAvailable(
       return snapshot.ttsProvider === "pocket";
     case "tts-pocket":
       return snapshot.platform === "desktop" && snapshot.ttsProvider === "pocket";
+    case "tts-chatterbox":
+      return snapshot.platform === "desktop" && snapshot.ttsProvider === "chatterbox";
     case "tts-presets":
       return !["groq", "system"].includes(snapshot.ttsProvider);
     default:
@@ -2051,6 +2054,48 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     keywords: ["pocket", "voice", "clone", "import", "custom"],
     targetId: "tts.pocketCustomVoices",
     availability: "tts-pocket",
+  },
+  {
+    id: "tts.chatterboxSetup",
+    kind: "group",
+    section: SettingsTab.TTS,
+    label: lit("Chatterbox Local TTS Setup"),
+    description: lit("One-click local installation, model download, and daemon lifecycle controls."),
+    aliases: [lit("chatterbox"), lit("one click chatterbox"), lit("local chatterbox")],
+    keywords: ["chatterbox", "local", "tts", "install", "setup", "daemon", "voice cloning"],
+    targetId: "tts.chatterboxSetup",
+    availability: "tts-chatterbox",
+  },
+  {
+    id: "tts.chatterboxVariant",
+    kind: "control",
+    section: SettingsTab.TTS,
+    label: lit("Chatterbox Model Variant"),
+    description: lit("Choose between Chatterbox Nano (110M, lightweight) and Chatterbox Turbo."),
+    aliases: [lit("chatterbox nano"), lit("chatterbox turbo"), lit("chatterbox model")],
+    keywords: ["chatterbox", "nano", "turbo", "110m", "variant", "model"],
+    targetId: "tts.chatterboxVariant",
+    availability: "tts-chatterbox",
+  },
+  {
+    id: "tts.chatterboxAutoStart",
+    kind: "control",
+    section: SettingsTab.TTS,
+    label: lit("Chatterbox Auto-start"),
+    aliases: [lit("auto start chatterbox"), lit("chatterbox daemon autostart")],
+    keywords: ["chatterbox", "auto-start", "autostart", "daemon", "background"],
+    targetId: "tts.chatterboxAutoStart",
+    availability: "tts-chatterbox",
+  },
+  {
+    id: "tts.chatterboxLifecycle",
+    kind: "group",
+    section: SettingsTab.TTS,
+    label: lit("Chatterbox Runtime & Storage"),
+    aliases: [lit("remove chatterbox"), lit("repair chatterbox"), lit("chatterbox disk usage")],
+    keywords: ["chatterbox", "start", "stop", "restart", "repair", "uninstall", "storage"],
+    targetId: "tts.chatterboxLifecycle",
+    availability: "tts-chatterbox",
   },
   {
     id: "tts.voiceProfiles",

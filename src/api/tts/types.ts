@@ -9,6 +9,7 @@ export type TTSProviderId =
   | "groq"
   | "pocket"
   | "kokoro"
+  | "chatterbox"
   | "system"
   | "openrouter"
   | "elevenlabs"

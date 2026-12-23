@@ -1,0 +1,51 @@
+Plethora
+Copyright (c) 2025-2026 Plethora contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes or bundles third-party software under separate licenses.
+See docs/THIRD_PARTY_NOTICES.md for the full component inventory, attribution
+notices, and license terms.
+
+-------------------------------------------------------------------------------
+Bundled Copyleft (GPL / LGPL) Components — Written Offer for Source Code
+-------------------------------------------------------------------------------
+
+Desktop release bundles may include separately executable FFmpeg binaries and
+(on Linux AppImage) GStreamer media plugins (`gstreamer1.0-plugins-ugly`,
+`libgstlibav`, `libgstde265`, `libavcodec`, `libavformat`, `libpostproc`,
+`libde265`, `libdca`) licensed under the GNU General Public License v3.0
+(GPL-3.0) or GNU Lesser General Public License v2.1+/v3.0 (LGPL-2.1+/3.0).
+
+These components are distributed as separate binaries/shared libraries alongside
+Plethora and are NOT statically linked into the Apache-2.0 Plethora binary.
+
+Corresponding upstream sources:
+- FFmpeg: https://ffmpeg.org/download.html
+  - Linux static builds: https://github.com/BtbN/FFmpeg-Builds & https://johnvansickle.com/ffmpeg/
+  - Windows static builds: https://github.com/BtbN/FFmpeg-Builds & https://www.gyan.dev/ffmpeg/builds/
+- GStreamer & plugins: https://gstreamer.freedesktop.org/src/
+- libde265: https://github.com/strukturag/libde265
+- libdca: https://www.videolan.org/developers/libdca.html
+
+For at least three (3) years from the date of distribution of any Plethora
+release containing these binaries, you may obtain the complete corresponding
+source code for any GPL/LGPL component distributed with that release by opening
+an issue at https://github.com/melpomenex/plethora/issues requesting the
+corresponding source for the specific release tag and platform artifact.
+
+-------------------------------------------------------------------------------
+Key Vendored & Bundled Third-Party Components
+-------------------------------------------------------------------------------
+
+- fsrs-rs (BSD-3-Clause) — https://github.com/open-spaced-repetition/fsrs-rs
+- burn-ndarray (MIT OR Apache-2.0) — https://github.com/tracel-ai/burn
+- macerator (MIT OR Apache-2.0) — https://github.com/tracel-ai/macerator
+- tauri-codegen / wry (Apache-2.0 OR MIT) — https://github.com/tauri-apps/tauri
+- whisper.cpp (MIT) — https://github.com/ggml-org/whisper.cpp
+- sherpa-onnx (Apache-2.0) — https://github.com/k2-fsa/sherpa-onnx
+- onnxruntime (MIT) — https://github.com/microsoft/onnxruntime
+- gif (Apache-2.0 OR MIT) — https://github.com/image-rs/image-gif
+- @storyteller-platform/align (MIT) — see src/lib/ebookAudiobookAlignment/ATTRIBUTION.md
+- ambientCG Paper006 (CC0-1.0) — see public/theme-materials/legal-pad/v1/LICENSE.txt
+- @fontsource/* fonts — see individual package licenses (primarily SIL OFL 1.1)

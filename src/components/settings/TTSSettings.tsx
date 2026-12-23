@@ -80,6 +80,7 @@ import type { TTSModelInfo, TTSVoiceInfo, TTSProviderId } from "../../api/tts/ty
 import type { PocketCustomVoice, PocketTTSStatus } from "../../api/pocketTts";
 import { getPocketModel, getPocketPreviewText, getPocketVoice } from "../../api/tts/pocketCatalog";
 import { getKokoroPreviewPhrase } from "../../api/tts/kokoroCatalog";
+import { CHATTERBOX_PREVIEW_PHRASE, CHATTERBOX_STARTER_VOICES } from "../../api/tts/chatterboxCatalog";
 import { getCatalog } from "../../api/tts/catalog";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { NumericInput } from "../common";
@@ -382,6 +383,8 @@ export function TTSSettings() {
   const [showAllSystemVoices, setShowAllSystemVoices] = useState(false);
   const [systemPreviewingId, setSystemPreviewingId] = useState<string | null>(null);
   const [kokoroPreviewingId, setKokoroPreviewingId] = useState<string | null>(null);
+  const [chatterboxPreviewingId, setChatterboxPreviewingId] = useState<string | null>(null);
+  const [chatterboxPreviewError, setChatterboxPreviewError] = useState<string | null>(null);
   const [newPronunciationWord, setNewPronunciationWord] = useState("");
   const [newPronunciationReplacement, setNewPronunciationReplacement] = useState("");
 
@@ -417,6 +420,24 @@ export function TTSSettings() {
     // list from the WebView's speech engine.
     if (tts.provider === "system") {
       return systemVoices.length > 0 ? systemVoices : persisted;
+    }
+    if (tts.provider === "chatterbox") {
+      const merged = new Map<string, TTSVoiceProfile>();
+      for (const v of CHATTERBOX_STARTER_VOICES) {
+        merged.set(v.id, {
+          id: v.id,
+          provider: "chatterbox",
+          name: v.name,
+          kind: "builtin",
+          voice: v.id,
+          vendor: "Chatterbox",
+          createdAt: new Date(0).toISOString(),
+        });
+      }
+      for (const p of persisted) {
+        merged.set(p.id, p);
+      }
+      return Array.from(merged.values());
     }
     return persisted;
   }, [tts, systemVoices]);
@@ -896,6 +917,45 @@ export function TTSSettings() {
     }
   };
 
+  const toggleChatterboxPreview = async (voice: TTSVoiceProfile) => {
+    const id = voice.voice || voice.id;
+    if (chatterboxPreviewingId === id) {
+      browserPreviewController.current?.abort();
+      setChatterboxPreviewingId(null);
+      return;
+    }
+    browserPreviewController.current?.abort();
+    const controller = new AbortController();
+    browserPreviewController.current = controller;
+    setChatterboxPreviewingId(id);
+    setChatterboxPreviewError(null);
+    try {
+      const config = getProviderSettings(tts, "chatterbox");
+      const result = await generateSpeech({
+        settings,
+        text: CHATTERBOX_PREVIEW_PHRASE,
+        provider: "chatterbox",
+        model: config.modelId || "chatterbox-nano",
+        voice: id,
+        responseFormat: "wav",
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      const audio = new Audio(result.audioUrl);
+      audio.onended = () => setChatterboxPreviewingId(null);
+      audio.onerror = () => {
+        setChatterboxPreviewError("Generated audio could not be played.");
+        setChatterboxPreviewingId(null);
+      };
+      await audio.play();
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setChatterboxPreviewError(err instanceof Error ? err.message : String(err));
+      }
+      setChatterboxPreviewingId(null);
+    }
+  };
+
   const toggleKokoroPreview = (voice: TTSVoiceProfile) => {
     const id = voice.voice || voice.id;
     if (kokoroPreviewingId === id) {
@@ -1346,13 +1406,66 @@ export function TTSSettings() {
             </div>
           )}
 
-        {activeAdapter.id === "openai-compatible" && (
+        {activeAdapter.id === "chatterbox" && (
           <div className="space-y-4">
-            <ChatterboxModelManager />
+            <ChatterboxModelManager
+              selectedVariant={
+                activeProviderConfig.modelId === "chatterbox-turbo"
+                  ? "chatterbox-turbo"
+                  : "chatterbox-nano"
+              }
+              onVariantChange={(variant) =>
+                updateTTS({
+                  providers: {
+                    ...tts.providers,
+                    chatterbox: { ...activeProviderConfig, modelId: variant },
+                  },
+                })
+              }
+              autoStart={activeProviderConfig.autoStart !== false}
+              onAutoStartChange={(autoStart) =>
+                updateTTS({
+                  providers: {
+                    ...tts.providers,
+                    chatterbox: { ...activeProviderConfig, autoStart },
+                  },
+                })
+              }
+              onActivated={(variant) =>
+                updateTTS({
+                  enabled: true,
+                  provider: "chatterbox",
+                  providers: {
+                    ...tts.providers,
+                    chatterbox: { ...activeProviderConfig, modelId: variant },
+                  },
+                })
+              }
+            />
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3">
               <div>
                 <span className="text-sm font-medium text-foreground">Local Voice Cloning</span>
                 <p className="text-xs text-muted-foreground">Record or import audio to create a custom cloned voice.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsVoiceCloningModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+              >
+                <Microphone size={14} /> Open Voice Studio
+              </button>
+            </div>
+          </div>
+        )}
+
+        {activeAdapter.id === "openai-compatible" && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3">
+              <div>
+                <span className="text-sm font-medium text-foreground">External OpenAI-Compatible Endpoint</span>
+                <p className="text-xs text-muted-foreground">
+                  Connect to a self-hosted server (e.g. systemd Chatterbox, Kokoro, or vLLM TTS). For one-click local setup, select <span className="font-medium text-foreground">Chatterbox (Local)</span>.
+                </p>
               </div>
               <button
                 type="button"
@@ -1508,6 +1621,13 @@ export function TTSSettings() {
           </button>
         )}
 
+        {tts.provider === "chatterbox" && chatterboxPreviewError && (
+          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 p-3 text-xs text-destructive">
+            <WarningCircle size={16} className="mt-0.5 shrink-0" />
+            <span>{chatterboxPreviewError}</span>
+          </div>
+        )}
+
         {isPocketProvider && showPocketOption && <PocketTtsVoiceProfiles
           modelId={activeProviderConfig.modelId}
           nativeReady={pocketRuntime.source === "native" && pocketRuntime.state === "installed"}
@@ -1560,6 +1680,15 @@ export function TTSSettings() {
                         className="rounded-md border border-border px-2 py-1 text-xs hover:bg-muted/50"
                       >
                         {kokoroPreviewingId === (voice.voice || voice.id) ? t("settings.ttsSystemStop") : t("settings.ttsSystemPreview")}
+                      </button>
+                    )}
+                    {tts.provider === "chatterbox" && (
+                      <button
+                        type="button"
+                        onClick={() => void toggleChatterboxPreview(voice)}
+                        className="rounded-md border border-border px-2 py-1 text-xs hover:bg-muted/50"
+                      >
+                        {chatterboxPreviewingId === (voice.voice || voice.id) ? t("settings.ttsSystemStop") : t("settings.ttsSystemPreview")}
                       </button>
                     )}
                     <button
@@ -2229,6 +2358,53 @@ export function TTSSettings() {
           isOpen={isVoiceCloningModalOpen}
           onClose={() => setIsVoiceCloningModalOpen(false)}
           localDaemonUrl={activeProviderConfig.baseUrl || "http://127.0.0.1:42929/v1"}
+          onVoiceCreated={(voiceId) => {
+            const targetProvider = tts.provider === "openai-compatible" ? "openai-compatible" : "chatterbox";
+            const latest = useSettingsStore.getState().settings.tts ?? createDefaultTTSSettings();
+            const existing = latest.voiceProfiles.some((v) => v.id === voiceId);
+            const updatedProfiles = existing
+              ? latest.voiceProfiles
+              : [
+                  {
+                    id: voiceId,
+                    provider: targetProvider as TTSProvider,
+                    name: voiceId,
+                    kind: "cloned" as const,
+                    voice: voiceId,
+                    vendor: "Local Daemon",
+                    createdAt: new Date().toISOString(),
+                  },
+                  ...latest.voiceProfiles,
+                ];
+            const prevCfg = getProviderSettings(latest, targetProvider);
+            updateTTS({
+              defaultVoiceId: voiceId,
+              voiceProfiles: updatedProfiles,
+              providers: {
+                ...latest.providers,
+                [targetProvider]: { ...prevCfg, voiceId },
+              },
+            });
+            const ctxConfig = getProviderSettings(
+              { ...latest, defaultVoiceId: voiceId, voiceProfiles: updatedProfiles },
+              targetProvider,
+            );
+            void getAdapter(targetProvider)
+              .listVoices({ settings, tts: latest, config: ctxConfig }, ctxConfig.modelId)
+              .then((voices) => {
+                setBrowserVoices(voices);
+                const match = voices.find((v) => v.id === voiceId);
+                if (match) {
+                  const cur = useSettingsStore.getState().settings.tts ?? createDefaultTTSSettings();
+                  updateTTS({
+                    voiceProfiles: cur.voiceProfiles.map((p) =>
+                      p.id === voiceId ? { ...p, name: match.name } : p,
+                    ),
+                  });
+                }
+              })
+              .catch(() => undefined);
+          }}
         />
       )}
     </div>

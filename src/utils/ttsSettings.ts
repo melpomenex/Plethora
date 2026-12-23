@@ -8,6 +8,7 @@ import {
   type PocketQuantization,
 } from "../api/tts/pocketCatalog";
 import { KOKORO_V1_0_MODEL_ID, KOKORO_V1_0_VOICES } from "../api/tts/kokoroCatalog";
+import { CHATTERBOX_STARTER_VOICES } from "../api/tts/chatterboxCatalog";
 
 export const TTS_SETTINGS_SCHEMA_VERSION = 6;
 
@@ -65,6 +66,7 @@ export type TTSProvider =
   | "groq"
   | "pocket"
   | "kokoro"
+  | "chatterbox"
   | "system"
   | "openrouter"
   | "elevenlabs"
@@ -80,6 +82,7 @@ export const TTS_PROVIDER_IDS: readonly TTSProvider[] = [
   "groq",
   "pocket",
   "kokoro",
+  "chatterbox",
   "system",
   "openrouter",
   "elevenlabs",
@@ -134,6 +137,7 @@ export interface TTSProviderSettings {
   pocketQuality?: PocketQualityPreset;
   pocketQuantization?: PocketQuantization;
   pocketThreads?: number;
+  autoStart?: boolean;
 }
 
 export type TTSProviderSettingsMap = Record<TTSProvider, TTSProviderSettings>;
@@ -258,6 +262,14 @@ function makeProviderSettings(): TTSProviderSettingsMap {
       speed: 1,
       language: "Auto",
     }),
+    chatterbox: defaultProviderSettings({
+      modelId: "chatterbox-nano",
+      voiceId: "chatterbox-default",
+      responseFormat: "wav",
+      speed: 1,
+      language: "Auto",
+      autoStart: true,
+    }),
     system: defaultProviderSettings({ modelId: "system", voiceId: "system-default" }),
     openrouter: defaultProviderSettings({ modelId: "hexgrad/kokoro-82m", voiceId: "af_bella" }),
     elevenlabs: defaultProviderSettings({ modelId: "eleven_multilingual_v2", voiceId: "Rachel" }),
@@ -314,7 +326,16 @@ export function makeDefaultTTSVoiceProfiles(): TTSVoiceProfile[] {
     style: voice.accent,
     createdAt: new Date(0).toISOString(),
   }));
-  return [...falVoices, ...groqVoices, ...pocketVoices, ...kokoroVoices];
+  const chatterboxVoices = CHATTERBOX_STARTER_VOICES.map((voice) => ({
+    id: voice.id,
+    provider: "chatterbox" as const,
+    name: voice.name,
+    kind: "builtin" as const,
+    voice: voice.id,
+    vendor: "Chatterbox",
+    createdAt: new Date(0).toISOString(),
+  }));
+  return [...falVoices, ...groqVoices, ...pocketVoices, ...kokoroVoices, ...chatterboxVoices];
 }
 
 export function defaultVoiceIdForProvider(provider: string): string {
@@ -325,6 +346,8 @@ export function defaultVoiceIdForProvider(provider: string): string {
       return "pocket-builtin-alba";
     case "kokoro":
       return "kokoro-builtin-af_heart";
+    case "chatterbox":
+      return "chatterbox-default";
     case "system":
       return "system-default";
     case "openrouter":
@@ -715,7 +738,7 @@ export function validateTTSConfiguration(settings: TTSSettings): {
 } {
   if (!settings.enabled) return { valid: true };
   const provider = String(settings.provider);
-  if (["pocket", "kokoro", "system", "android"].includes(provider)) return { valid: true };
+  if (["pocket", "kokoro", "chatterbox", "system", "android"].includes(provider)) return { valid: true };
   const config = getProviderSettings(settings, provider);
   if (provider === "fal" && config.requestMode === "proxy" && !config.proxyUrl.trim()) {
     return { valid: false, error: "Proxy URL is required for proxy mode." };

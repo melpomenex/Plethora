@@ -12,7 +12,9 @@ import type { Platform } from "../lib/tauri";
 import { getPlatform } from "../lib/tauri";
 
 export const CHATTERBOX_PROVIDER_ID = "openai-compatible";
+export const CHATTERBOX_LOCAL_PROVIDER_ID = "chatterbox";
 export const CHATTERBOX_MODEL_ID = "chatterbox-turbo";
+export const CHATTERBOX_NANO_MODEL_ID = "chatterbox-nano";
 export const CHATTERBOX_DEFAULT_VOICE = "default";
 /** Per-request character cap: bounds Turbo inference latency and VRAM.
  * 500, not 1000: the s3gen attention kernels segfaulted on a ~976-char

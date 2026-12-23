@@ -134,7 +134,7 @@ export const SETTINGS_SEARCH_COVERAGE: readonly SettingsSearchCoverageRow[] = [
   },
   {
     section: SettingsTab.TTS,
-    sources: ["TTSSettings.tsx", "HuggingFaceModelManager.tsx", "VoiceBrowser.tsx", "AndroidTtsModelManager.tsx"],
+    sources: ["TTSSettings.tsx", "ChatterboxModelManager.tsx", "HuggingFaceModelManager.tsx", "VoiceBrowser.tsx", "AndroidTtsModelManager.tsx"],
     catalogPrefixes: ["section.tts", "tts."],
     exclusions: [
       "API keys, proxy URLs, and generated audio are private/runtime values.",

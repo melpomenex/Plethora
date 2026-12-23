@@ -6,6 +6,7 @@ import { openAICompatibleAdapter } from "./providers/openai-compatible";
 import { openaiAdapter } from "./providers/openai";
 import { pocketAdapter } from "./providers/pocket";
 import { kokoroAdapter } from "./providers/kokoro";
+import { chatterboxAdapter } from "./providers/chatterbox";
 import { systemAdapter } from "./providers/system";
 import { androidAdapter } from "./providers/android";
 import type { TTSProviderAdapter, TTSProviderId } from "./types";
@@ -17,6 +18,7 @@ export const TTS_ADAPTERS: Readonly<Partial<Record<TTSProviderId, TTSProviderAda
   groq: groqAdapter,
   pocket: pocketAdapter,
   kokoro: kokoroAdapter,
+  chatterbox: chatterboxAdapter,
   system: systemAdapter,
   openrouter: openrouterAdapter,
   elevenlabs: elevenlabsAdapter,
