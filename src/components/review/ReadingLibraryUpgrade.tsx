@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../lib/i18n";
-import { invokeCommand, isTauri } from "../../lib/tauri";
-import { READING_LIBRARY_CHANGED } from "../../lib/readingContinuation/events";
-import { readingUpgradeCalendar, type ReadingUpgradeRange } from "../../lib/readingContinuation/hostCalendar";
-import { useQueueStore } from "../../stores/queueStore";
+import { isTauri } from "../../lib/tauri";
+import {
+  attemptAutoUpgradeReadingLibrary,
+  resetReadingLibraryAutoUpgradeForTests,
+  runReadingLibraryUpgrade,
+} from "../../lib/readingContinuation/autoUpgrade";
+import type { ReadingUpgradeRange } from "../../lib/readingContinuation/hostCalendar";
 
-let sessionAutoUpgradeAttempted = false;
-
-export function resetReadingLibraryAutoUpgradeForTests() {
-  sessionAutoUpgradeAttempted = false;
-}
+export { resetReadingLibraryAutoUpgradeForTests };
 
 export function ReadingLibraryUpgrade() {
   const { t } = useI18n();
@@ -24,16 +23,14 @@ export function ReadingLibraryUpgrade() {
     setBusy(true);
     setNote(null);
     try {
-      const { now, zone } = readingUpgradeCalendar(range);
-      await invokeCommand<number>("upgrade_reading_library_on_device", { now, zone });
-      setAvailable(null);
-      setNote("done");
-      const queue = useQueueStore.getState();
-      queue.invalidateQueueGeneration();
-      void queue.loadQueue().catch(() => {});
-      window.dispatchEvent(new Event(READING_LIBRARY_CHANGED));
-    } catch {
-      setNote("failed");
+      const result = await runReadingLibraryUpgrade(range);
+      if (result.status === "upgraded") {
+        setAvailable(null);
+        setNote("done");
+      } else if (result.status === "failed") {
+        setAvailable(result.range);
+        setNote("failed");
+      }
     } finally {
       setBusy(false);
       locked.current = false;
@@ -43,17 +40,16 @@ export function ReadingLibraryUpgrade() {
   useEffect(() => {
     if (!isTauri()) return;
     let mounted = true;
-    void invokeCommand<ReadingUpgradeRange | null>("reading_library_upgrade_available").then(
-      (range) => {
-        if (!mounted || !range) return;
-        setAvailable(range);
-        if (!sessionAutoUpgradeAttempted) {
-          sessionAutoUpgradeAttempted = true;
-          void runUpgrade(range);
-        }
-      },
-      () => {},
-    );
+    void attemptAutoUpgradeReadingLibrary().then((result) => {
+      if (!mounted) return;
+      if (result.status === "upgraded") {
+        setAvailable(null);
+        setNote("done");
+      } else if (result.status === "failed") {
+        setAvailable(result.range);
+        setNote("failed");
+      }
+    });
     return () => {
       mounted = false;
     };

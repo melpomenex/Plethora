@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { DocumentPosition } from "../../types/position";
 import type { DocumentInitialJump } from "../../types/extractNavigation";
+import { attemptAutoUpgradeReadingLibrary } from "./autoUpgrade";
 import { getReadingStopContext, submitReadingStopCommand } from "./commands";
 import { READING_LIBRARY_CHANGED } from "./events";
 import { readerCalendar } from "./hostCalendar";
@@ -53,6 +54,10 @@ export function useReaderStopSession(documentId: string | undefined) {
           const update = context && previous?.refresh(context);
           if (!context) {
             previous = null;
+            // Automatically migrate eligible unmigrated libraries even when the
+            // user opened a document directly without visiting the Reading queue tab.
+            // On success, READING_LIBRARY_CHANGED triggers a refresh above.
+            void attemptAutoUpgradeReadingLibrary();
           } else if (update === "busy") {
             // A local commit can overlap an invalidation. Keep its receipt and
             // reload on the next pass instead of applying a stale result.

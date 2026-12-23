@@ -1,9 +1,14 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { initial } from "./model";
+import { attemptAutoUpgradeReadingLibrary } from "./autoUpgrade";
 import { getReadingStopContext, submitReadingStopCommand } from "./commands";
 import type { ReaderContext } from "./storage";
 import { READING_LIBRARY_CHANGED, useReaderStopSession } from "./useReaderStopSession";
+
+vi.mock("./autoUpgrade", () => ({
+  attemptAutoUpgradeReadingLibrary: vi.fn(async () => ({ status: "unavailable" })),
+}));
 
 vi.mock("./commands", () => ({
   getReadingStopContext: vi.fn(),
@@ -68,5 +73,13 @@ describe("reader scheduling capability", () => {
       mutation: { Undo: "local" },
       expected: [[...localHead]],
     }));
+  });
+
+  it("triggers automatic library upgrade when opening a document on an unmigrated library", async () => {
+    vi.mocked(attemptAutoUpgradeReadingLibrary).mockClear();
+    vi.mocked(getReadingStopContext).mockResolvedValueOnce(null);
+    const { result } = renderHook(() => useReaderStopSession("legacy-doc"));
+    await waitFor(() => expect(result.current.legacyAllowed).toBe(true));
+    expect(attemptAutoUpgradeReadingLibrary).toHaveBeenCalledTimes(1);
   });
 });
