@@ -38,19 +38,29 @@ export function clampProvenanceSlider(value: number): number {
 
 export function resolveProvenanceSummary(info: QueueProvenanceInfo): {
   scheduleReason: string;
+  shortScheduleReason: string;
   priorityLabel: string;
+  shortPriorityLabel: string;
   lineageLabel: string;
+  compactText: string;
   fullText: string;
 } {
+  const shortScheduleReason =
+    info.orderingMode === "strict_manual"
+      ? "Manual"
+      : info.algorithmType
+        ? schedulerLabel(normalizeSchedulerId(info.algorithmType))
+        : "DAQE";
   const scheduleReason =
     info.orderingMode === "strict_manual"
       ? "Pinned: Strict Manual"
       : info.algorithmType
-        ? `Due via ${schedulerLabel(normalizeSchedulerId(info.algorithmType))}`
+        ? `Due via ${shortScheduleReason}`
         : "Adaptive DAQE";
 
   const clampedPriority = clampProvenanceSlider(info.prioritySlider);
   const priorityLabel = `Priority ${clampedPriority}`;
+  const shortPriorityLabel = `P${clampedPriority}`;
   const lineageLabel =
     !info.priorityExplicitlySet && info.parentDocumentTitle?.trim()
       ? `Inherited from ${info.parentDocumentTitle.trim()}`
@@ -58,8 +68,11 @@ export function resolveProvenanceSummary(info: QueueProvenanceInfo): {
 
   return {
     scheduleReason,
+    shortScheduleReason,
     priorityLabel,
+    shortPriorityLabel,
     lineageLabel,
+    compactText: `${shortScheduleReason} · ${shortPriorityLabel}`,
     fullText: `${scheduleReason} • ${priorityLabel} • ${lineageLabel}`,
   };
 }
@@ -168,13 +181,14 @@ export const QueueProvenancePill = React.memo(function QueueProvenancePill({
         onClick={() => setIsOpen((prev) => !prev)}
         className={cn(
           "inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/45 px-2.5 py-1.5 text-xs font-medium text-white/95 backdrop-blur-sm transition-colors hover:bg-black/65 max-w-[360px] min-w-0",
-          isMobile && "min-h-10 max-w-[230px]",
+          isMobile && "h-9 px-2 text-[11px] max-w-[148px]",
           isOpen && "bg-black/75 ring-1 ring-white/30"
         )}
         title={summary.fullText}
+        aria-label={summary.fullText}
       >
         <Compass className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
-        <span className="truncate">{summary.fullText}</span>
+        <span className="truncate">{isMobile ? summary.compactText : summary.fullText}</span>
         <CaretDown className="h-3 w-3 shrink-0 text-white/70" aria-hidden="true" />
       </button>
 

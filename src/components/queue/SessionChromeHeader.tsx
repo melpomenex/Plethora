@@ -61,6 +61,8 @@ export interface SessionChromeHeaderProps {
   detailsButton?: React.ReactNode;
   provenanceSlot?: React.ReactNode;
   timeboxRingSlot?: React.ReactNode;
+  /** Compact overflow menu trigger rendered on mobile in place of the crowded button strip. */
+  mobileMenuButton?: React.ReactNode;
   labels?: SessionChromeHeaderLabels;
   onExit: () => void;
   onExitNeural?: () => void;
@@ -98,6 +100,7 @@ export function SessionChromeHeader({
   detailsButton,
   provenanceSlot,
   timeboxRingSlot,
+  mobileMenuButton,
   labels,
   onExit,
   onExitNeural,
@@ -125,13 +128,13 @@ export function SessionChromeHeader({
         className={cn(
           "flex items-center justify-between max-w-7xl mx-auto",
           !isMobile && "h-12 min-h-[48px]",
-          isMobile && "flex-wrap gap-2 min-h-[48px]"
+          isMobile && "flex-nowrap gap-1.5 min-h-[44px]"
         )}
       >
         <div
           className={cn(
             "flex items-center gap-2.5 pointer-events-auto min-w-0",
-            isMobile && "flex-wrap max-w-full gap-2"
+            isMobile && "flex-nowrap flex-1 gap-1.5"
           )}
         >
           <button
@@ -142,7 +145,7 @@ export function SessionChromeHeader({
             onPointerDown={() => emitUserInteraction("queue.closed")}
             className={cn(
               "p-2 rounded-lg bg-black/40 backdrop-blur-sm hover:bg-black/60 transition-colors shrink-0",
-              isMobile && "min-h-11 min-w-11"
+              isMobile && "h-9 w-9 p-0 flex items-center justify-center"
             )}
             title={labels?.exit ?? "Exit scroll mode"}
           >
@@ -177,35 +180,43 @@ export function SessionChromeHeader({
               </button>
             </div>
           ) : (
-            <div className="text-white font-medium text-sm bg-black/40 backdrop-blur-sm px-3 py-2 rounded-lg shrink-0 tabular-nums">
+            <div
+              className={cn(
+                "text-white font-medium text-sm bg-black/40 backdrop-blur-sm px-3 py-2 rounded-lg shrink-0 tabular-nums",
+                isMobile && "h-9 px-2 py-0 flex items-center text-xs"
+              )}
+            >
               {currentIndex + 1 + sessionOffset} / {totalItems + sessionOffset}
             </div>
           )}
 
-          {provenanceSlot}
+          {!isMobile && provenanceSlot}
         </div>
 
         <div
           className={cn(
-            "flex items-center gap-2.5 pointer-events-auto",
-            isMobile && "flex-wrap min-w-0 max-w-full gap-2"
+            "flex items-center gap-2.5 pointer-events-auto shrink-0",
+            isMobile && "flex-nowrap gap-1.5"
           )}
         >
-          {priorityControl}
-          {detailsButton}
-          <button
-            type="button"
-            onClick={onShowSettings}
-            className={cn(
-              "flex shrink-0 items-center justify-center gap-2 rounded-lg bg-black/40 px-3 py-2 text-sm text-white backdrop-blur-sm transition-colors hover:bg-black/60",
-              isMobile && "min-h-11 min-w-11",
-            )}
-            title={labels?.settings ?? "Queue settings"}
-            aria-label={labels?.settings ?? "Queue settings"}
-          >
-            <Sliders className="w-4 h-4" aria-hidden="true" />
-            {!isMobile && (labels?.settings ?? "Settings")}
-          </button>
+          {isMobile ? (
+            mobileMenuButton
+          ) : (
+            <>
+              {priorityControl}
+              {detailsButton}
+              <button
+                type="button"
+                onClick={onShowSettings}
+                className="flex shrink-0 items-center justify-center gap-2 rounded-lg bg-black/40 px-3 py-2 text-sm text-white backdrop-blur-sm transition-colors hover:bg-black/60"
+                title={labels?.settings ?? "Queue settings"}
+                aria-label={labels?.settings ?? "Queue settings"}
+              >
+                <Sliders className="w-4 h-4" aria-hidden="true" />
+                {labels?.settings ?? "Settings"}
+              </button>
+            </>
+          )}
           {!isMobile && (
             <>
               <button

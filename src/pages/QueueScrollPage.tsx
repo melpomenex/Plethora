@@ -5930,7 +5930,9 @@ export function QueueScrollPage() {
             </div>
             {renderedReadingDocId && (readingStopHost.session || readingStopHost.failed) && (
               <div data-reading-controls-dock data-edge="bottom" ref={setReadingDock}
-                className="max-h-[45%] shrink-0 overflow-auto overscroll-contain border-t border-border bg-background px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] text-sm">
+                className={isMobile
+                  ? "contents"
+                  : "max-h-[45%] shrink-0 overflow-auto overscroll-contain border-t border-border bg-background px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] text-sm"}>
                 {readingStopHost.session
                   ? <ReadingStopActions key={renderedReadingDocId} {...readingStopHost.session}
                     compact={isMobile}
@@ -6493,7 +6495,7 @@ export function QueueScrollPage() {
       <ScrollOverlayControls
         readingDockLift={readingDockLift}
         showControls={showControls}
-        showRatingControls={allowsNumericReadingRating && (!isMobile || showRatingControls)}
+        showRatingControls={allowsNumericReadingRating && (!isMobile || (showRatingControls && currentItem?.type !== "extract"))}
         isMobile={isMobile}
         mobileRatingFooter={isMobile ? mobileExtractRatingFooter : null}
         ratingOrbsPosition={settings.scrollQueue.ratingOrbsPosition}

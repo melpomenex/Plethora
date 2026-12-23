@@ -15,6 +15,8 @@ import {
   X,
   DotsSixVertical,
   DotsSix,
+  DotsThree,
+  Sliders,
   ArrowsOutCardinal,
   ArrowLeft,
   ArrowRight,
@@ -30,7 +32,8 @@ import { useRatingDockBounds } from "./useRatingDockBounds";
 import { emitInteractionFeedback } from "../../lib/feedback/orchestrator";
 import { usePriorityCommitState } from "../../services/priority/priorityCommit";
 import { SessionChromeHeader } from "./SessionChromeHeader";
-import { QueueProvenancePill, type QueueProvenanceInfo } from "./QueueProvenancePill";
+import { QueueProvenancePill, resolveProvenanceSummary, type QueueProvenanceInfo } from "./QueueProvenancePill";
+import { MobileContextMenuSheet } from "../common/MobileContextMenuSheet";
 import { useUIStore } from "../../stores/uiStore";
 import type { QueueOrderingMode } from "../../types/queue";
 
@@ -381,6 +384,7 @@ export const ScrollOverlayControls = React.memo(function ScrollOverlayControls({
           ? "bg-emerald-500/30"
         : "bg-yellow-500/30";
 
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const densityMode = useUIStore((s) => s.densityMode);
   const priorityControl = showControls && densityMode === "architect" && onPriorityChange && typeof prioritySlider === "number" ? (
     <div data-architect-telemetry="true">
@@ -436,6 +440,19 @@ export const ScrollOverlayControls = React.memo(function ScrollOverlayControls({
         detailsButton={detailsButton}
         provenanceSlot={resolvedProvenanceSlot}
         timeboxRingSlot={timeboxRingSlot}
+        mobileMenuButton={
+          isMobile ? (
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label={labels?.settings ?? "Session controls"}
+              aria-expanded={mobileMenuOpen}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm transition-colors hover:bg-black/70"
+            >
+              <DotsThree className="h-5 w-5" weight="bold" aria-hidden="true" />
+            </button>
+          ) : undefined
+        }
         labels={labels}
         onExit={onExit}
         onExitNeural={onExitNeural}
@@ -446,8 +463,9 @@ export const ScrollOverlayControls = React.memo(function ScrollOverlayControls({
         onToggleAssistant={onToggleAssistant}
       />
 
-      {/* Scroll Mode Toolbar sits cleanly below the fixed header coordinate without mutating [data-queue-header] height. */}
-      {isDocOrRss && (
+      {/* Scroll Mode Toolbar sits cleanly below the fixed header coordinate on desktop.
+          On mobile, these actions live inside the unified Session Controls sheet. */}
+      {isDocOrRss && !isMobile && (
         <div
           data-queue-modes
           className={cn(
@@ -478,6 +496,144 @@ export const ScrollOverlayControls = React.memo(function ScrollOverlayControls({
         </div>
       )}
 
+      {isMobile && (
+        <MobileContextMenuSheet
+          open={mobileMenuOpen}
+          onClose={() => setMobileMenuOpen(false)}
+          variant="content"
+          title={itemTitle || "Session controls"}
+        >
+          <div className="space-y-4 p-4">
+            {provenanceInfo && (() => {
+              const summary = resolveProvenanceSummary(provenanceInfo);
+              return (
+                <div className="rounded-xl border border-border bg-muted/40 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs font-semibold text-foreground">
+                    <span>{summary.scheduleReason}</span>
+                    <span className="rounded-full bg-primary/15 px-2 py-0.5 text-primary tabular-nums">
+                      {summary.priorityLabel}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    {summary.lineageLabel}
+                  </div>
+                  {onSnooze && (
+                    <div className="flex items-center gap-2 pt-1">
+                      {[1, 3, 7].map((days) => (
+                        <button
+                          key={days}
+                          type="button"
+                          onClick={() => {
+                            setMobileMenuOpen(false);
+                            void onSnooze(days);
+                          }}
+                          className="flex-1 rounded-lg border border-border bg-background px-2 py-1.5 text-xs font-medium text-foreground"
+                        >
+                          Snooze {days}d
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {isDocOrRss && itemDocumentId && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  View
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-muted/30 p-1">
+                  <button
+                    type="button"
+                    aria-pressed={scrollViewMode === "document"}
+                    onClick={() => {
+                      onSetScrollViewMode("document");
+                      setMobileMenuOpen(false);
+                    }}
+                    className={cn(
+                      "flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition-colors",
+                      scrollViewMode === "document"
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground"
+                    )}
+                  >
+                    <TextT className="h-4 w-4" aria-hidden="true" />
+                    Doc
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={scrollViewMode === "extracts"}
+                    onClick={() => {
+                      onSetScrollViewMode("extracts");
+                      setMobileMenuOpen(false);
+                    }}
+                    className={cn(
+                      "flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition-colors",
+                      scrollViewMode === "extracts"
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground"
+                    )}
+                  >
+                    <List className="h-4 w-4" aria-hidden="true" />
+                    Extracts
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={scrollViewMode === "cards"}
+                    onClick={() => {
+                      onSetScrollViewMode("cards");
+                      setMobileMenuOpen(false);
+                    }}
+                    className={cn(
+                      "flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition-colors",
+                      scrollViewMode === "cards"
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground"
+                    )}
+                  >
+                    <Brain className="h-4 w-4" aria-hidden="true" />
+                    Cards
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2">
+              {scrollViewMode === "document" && itemType === "document" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenExtractDialog();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl border border-border bg-background px-3 py-2.5 text-sm font-medium text-foreground"
+                >
+                  <Lightbulb className="h-4 w-4 text-primary" aria-hidden="true" />
+                  <span>{labels?.createExtract ?? "Create extract"}</span>
+                </button>
+              )}
+              {detailsButton && (
+                <div className="flex items-center justify-between rounded-xl border border-border bg-background px-3 py-2">
+                  <span className="text-sm font-medium text-foreground">Item details</span>
+                  {detailsButton}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onShowSettings();
+                }}
+                className="flex w-full items-center gap-2.5 rounded-xl border border-border bg-background px-3 py-2.5 text-sm font-medium text-foreground"
+              >
+                <Sliders className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                <span>{labels?.settings ?? "Queue settings"}</span>
+              </button>
+            </div>
+          </div>
+        </MobileContextMenuSheet>
+      )}
       {/* Shared presentation retains this reader's grading and docking handlers. */}
       {showRatingControls && (showRatingButtons || itemType === "flashcard" || itemType === "extract") && (() => {
         const isHorizontal = ratingOrbsPosition === "top" || ratingOrbsPosition === "bottom";
