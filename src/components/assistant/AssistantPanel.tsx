@@ -1447,6 +1447,14 @@ export function AssistantPanel({
       gradient: "from-blue-500/15 to-sky-500/5 hover:from-blue-500/20",
       breathingDot: "bg-blue-500 shadow-[0_0_8px_#3b82f6]",
     },
+    {
+      id: "custom" as const,
+      name: configuredProvidersList.find((p) => p.provider === "custom" && p.enabled)?.name || "Custom",
+      icon: Gear,
+      color: "text-teal-500",
+      gradient: "from-teal-500/15 to-emerald-500/5 hover:from-teal-500/20",
+      breathingDot: "bg-teal-500 shadow-[0_0_8px_#14b8a6]",
+    },
     ];
 
     for (const config of configuredProvidersList) {

@@ -1749,7 +1749,7 @@ export function RSSScrollMode({
 
         const summary = (await Promise.race([
           chatWithLLM({
-            provider: providerType as "openai" | "anthropic" | "gemini" | "deepseek" | "ollama" | "openrouter",
+            provider: providerType as "openai" | "anthropic" | "gemini" | "deepseek" | "ollama" | "openrouter" | "custom",
             model: model as string | undefined,
             messages,
             maxTokens: Math.max(tokenLimit * 4, 2048),

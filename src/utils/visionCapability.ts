@@ -5,7 +5,7 @@
  * across all providers, we use model ID pattern matching.
  */
 
-export type LLMProvider = "openai" | "anthropic" | "gemini" | "deepseek" | "ollama" | "openrouter";
+export type LLMProvider = "openai" | "anthropic" | "gemini" | "deepseek" | "ollama" | "openrouter" | "custom";
 
 // OpenRouter model cards declare image input for these exact slugs, even
 // though their names do not advertise vision. Keep this offline and narrow:
@@ -55,15 +55,17 @@ export function supportsVision(provider: string, model: string): boolean {
     return false;
   }
 
-  // Ollama: vision models typically have -vision, -vl suffix, or are known vision models
-  if (provider === "ollama") {
+  // Ollama / Custom OpenAI-compatible: vision models typically have -vision, -vl suffix, or known vision model names
+  if (provider === "ollama" || provider === "custom") {
     const lower = model.toLowerCase();
     return (
       lower.includes("-vision") ||
       lower.includes("-vl") ||
       lower.includes("llava") ||
       lower.includes("bakllava") ||
-      lower.includes("minicpm-v")
+      lower.includes("minicpm-v") ||
+      lower.includes("pixtral") ||
+      lower.includes("gpt-4o")
     );
   }
 

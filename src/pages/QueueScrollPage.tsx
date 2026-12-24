@@ -961,6 +961,7 @@ export function QueueScrollPage() {
     { id: "deepseek", name: "DeepSeek", icon: Waves, color: "text-blue-500" },
     { id: "ollama", name: "Ollama", icon: Code, color: "text-blue-500" },
     { id: "openrouter", name: "OpenRouter", icon: Sliders, color: "text-purple-500" },
+    { id: "custom", name: "Custom", icon: Sliders, color: "text-teal-500" },
   ] as const;
 
   // Popup state
@@ -4009,7 +4010,7 @@ export function QueueScrollPage() {
         const summary = (
           await Promise.race([
             chatWithLLM({
-              provider: providerType as "openai" | "anthropic" | "gemini" | "deepseek" | "ollama" | "openrouter",
+              provider: providerType as "openai" | "anthropic" | "gemini" | "deepseek" | "ollama" | "openrouter" | "custom",
               model: model as string | undefined,
               messages,
               maxTokens: Math.max(tokenLimit * 4, 2048),

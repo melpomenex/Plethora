@@ -36,4 +36,40 @@ describe("browser backend model discovery", () => {
       },
     ]);
   });
+
+  it("discovers models for a custom OpenAI-compatible provider (e.g. oMLX) by falling back to /v1/models on 404", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        text: async () => JSON.stringify({ detail: "Not Found" }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: [
+            { id: "mlx-community/Qwen2.5-7B-Instruct-4bit", max_model_len: 32768 },
+          ],
+        }),
+      });
+    global.fetch = fetchMock as typeof fetch;
+
+    const models = await browserInvoke<Array<{ id: string; name: string; context_length?: number }>>("llm_get_models", {
+      provider: "custom",
+      baseUrl: "http://localhost:8000",
+      apiKey: "",
+    });
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "http://localhost:8000/models", { headers: {} });
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "http://localhost:8000/v1/models", { headers: {} });
+    expect(models).toEqual([
+      {
+        id: "mlx-community/Qwen2.5-7B-Instruct-4bit",
+        name: "mlx-community/Qwen2.5-7B-Instruct-4bit",
+        context_length: 32768,
+      },
+    ]);
+  });
 });

@@ -101,11 +101,21 @@ impl AIProvider {
     ) -> Result<Self, String> {
         match provider_type {
             LLMProviderType::OpenAI => {
-                let api_key = api_keys
+                let is_custom_endpoint = local_settings
+                    .openai_base_url
+                    .trim()
+                    .trim_end_matches('/')
+                    != default_openai_base_url();
+                let api_key = match api_keys
                     .openai
                     .as_ref()
-                    .ok_or("OpenAI API key not set")?
-                    .clone();
+                    .map(|k| k.trim())
+                    .filter(|k| !k.is_empty())
+                {
+                    Some(key) => key.to_string(),
+                    None if is_custom_endpoint => String::new(),
+                    None => return Err("OpenAI API key not set".to_string()),
+                };
                 Ok(AIProvider::OpenAI(OpenAIProvider::with_base_url(
                     api_key,
                     models.openai_model.clone(),

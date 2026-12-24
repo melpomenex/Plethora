@@ -20,7 +20,7 @@ import {
 } from "../../../api/llm";
 import { useLLMProvidersStore, type LLMProviderConfig } from "../../../stores/llmProvidersStore";
 import { resolveRequestPolicy } from "../../../api/llm/policy";
-import { isSubscriptionProvider, providerAllowsKeylessAccess } from "../../../utils/llmProviderUtils";
+import { isLocalBaseUrl, isSubscriptionProvider, providerAllowsKeylessAccess } from "../../../utils/llmProviderUtils";
 import { AIError, aiErrorFromCloud } from "../errors";
 import type {
   AIModelCapabilities,
@@ -38,6 +38,7 @@ const VISION_CAPABLE_PROVIDERS = new Set<CloudLLMProviderName>([
   "anthropic",
   "gemini",
   "openrouter",
+  "custom",
 ]);
 
 /** Heuristic: does the configured model name advertise reasoning output? */
@@ -132,7 +133,9 @@ export function capabilitiesFromCloudConfig(
     };
   }
   const vision = VISION_CAPABLE_PROVIDERS.has(config.provider);
-  const isLocal = providerAllowsKeylessAccess(config.provider, config.baseUrl);
+  const isLocal = config.provider === "custom"
+    ? isLocalBaseUrl(config.baseUrl)
+    : providerAllowsKeylessAccess(config.provider, config.baseUrl);
   return {
     textGeneration: true,
     // Design D5: cloud providers use the strict-JSON prompt fallback, not a
@@ -207,7 +210,11 @@ export class CloudProvider implements AIProvider {
 
   sendsTextOffDevice(): boolean {
     const config = this.activeConfig();
-    return !config || !providerAllowsKeylessAccess(config.provider, config.baseUrl);
+    if (!config) return true;
+    const isLocal = config.provider === "custom"
+      ? isLocalBaseUrl(config.baseUrl)
+      : providerAllowsKeylessAccess(config.provider, config.baseUrl);
+    return !isLocal;
   }
 
   async generateStream(req: AIRequest, opts: AIStreamOptions = {}): Promise<AIResponse> {

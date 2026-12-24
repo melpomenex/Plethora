@@ -36,7 +36,7 @@ export interface DestinationClassification {
 }
 
 export interface CloudDestinationInput {
-  readonly provider: "openai" | "anthropic" | "gemini" | "deepseek" | "ollama" | "openrouter" | string;
+  readonly provider: "openai" | "anthropic" | "gemini" | "deepseek" | "ollama" | "openrouter" | "custom" | string;
   readonly baseUrl?: string | null;
   readonly hasApiKey?: boolean;
 }
@@ -113,8 +113,11 @@ export function classifyCloudDestination(
 
   // Authentication: mirrors `providerAllowsKeylessAccess` without importing a
   // mutating store. Keyless does not imply local.
-  const keyless = isOllama || (input.provider === "openai" && locality !== "remote" && locality !== "unknown");
-  const billable = !keyless;
+  const keyless =
+    isOllama ||
+    input.provider === "custom" ||
+    (input.provider === "openai" && locality !== "remote" && locality !== "unknown");
+  const billable = input.provider === "custom" ? locality === "remote" && Boolean(input.hasApiKey) : !keyless;
 
   // Privacy: an Ollama server WITHOUT a URL is assumed local by convention
   // (the backend default is 127.0.0.1), but anything with an explicit

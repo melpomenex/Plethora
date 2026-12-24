@@ -157,8 +157,6 @@ impl LLMProvider for OpenAIProvider {
         &self,
         request: &ChatCompletionRequest,
     ) -> Result<ChatCompletionResponse, String> {
-        let url = format!("{}/chat/completions", self.base_url);
-
         let body = json!({
             "model": self.model,
             "messages": request.messages.iter().map(|m| json!({
@@ -173,15 +171,38 @@ impl LLMProvider for OpenAIProvider {
             "max_tokens": request.max_tokens,
         });
 
-        let response = self
-            .client
-            .post(url)
-            .header("Authorization", format!("Bearer {}", self.api_key))
-            .header("Content-Type", "application/json")
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| format!("Request failed: {}", e))?;
+        let mut candidate_urls = vec![format!("{}/chat/completions", self.base_url)];
+        let lower_base = self.base_url.to_ascii_lowercase();
+        if !lower_base.ends_with("/v1")
+            && !lower_base.ends_with("/v1beta")
+            && !lower_base.ends_with("/v1beta/openai")
+        {
+            candidate_urls.push(format!("{}/v1/chat/completions", self.base_url));
+        }
+
+        let mut response = None;
+        for (idx, url) in candidate_urls.iter().enumerate() {
+            let mut req = self
+                .client
+                .post(url)
+                .header("Content-Type", "application/json")
+                .json(&body);
+            if !self.api_key.trim().is_empty() {
+                req = req.header("Authorization", format!("Bearer {}", self.api_key));
+            }
+            let res = req
+                .send()
+                .await
+                .map_err(|e| format!("Request failed: {}", e))?;
+            let has_next = idx + 1 < candidate_urls.len();
+            if has_next && matches!(res.status().as_u16(), 404 | 405) {
+                response = Some(res);
+                continue;
+            }
+            response = Some(res);
+            break;
+        }
+        let response = response.expect("at least one candidate URL");
 
         if !response.status().is_success() {
             let status = response.status();
@@ -215,7 +236,7 @@ impl LLMProvider for OpenAIProvider {
     }
 
     fn is_available(&self) -> bool {
-        !self.api_key.is_empty()
+        !self.api_key.is_empty() || self.base_url != "https://api.openai.com/v1"
     }
 }
 
