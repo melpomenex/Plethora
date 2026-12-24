@@ -22,6 +22,7 @@ const DEFAULT_CONTEXT_BY_PROVIDER: Record<string, number> = {
   inception: 128_000,
   mercury: 128_000,
   ollama: 8_192,
+  custom: 128_000,
   "local-model": 8_192,
   ondevice: 4_096,
 };
@@ -169,7 +170,8 @@ function detectNativeToolCalling(
     provider === "minimax" ||
     provider === "qwen" ||
     provider === "inception" ||
-    provider === "mercury"
+    provider === "mercury" ||
+    provider === "custom"
   ) {
     return true;
   }
@@ -198,6 +200,7 @@ function detectStructuredOutput(
     provider === "inception" ||
     provider === "mercury" ||
     provider === "ollama" ||
+    provider === "custom" ||
     provider === "local-model"
   );
 }

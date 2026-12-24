@@ -105,7 +105,7 @@ import {
     isYouTubeApiEnabled,
     extractPlaylistId,
 } from './youtubeDataApi';
-import { providerRequiresApiKey } from '../utils/llmProviderUtils';
+import { normalizeOpenAICompatibleBaseUrl, providerAllowsKeylessAccess, providerRequiresApiKey } from '../utils/llmProviderUtils';
 import type { ModelPricing } from '../api/llm';
 import {
     fetchAndParsePodcastFeed,
@@ -5040,25 +5040,90 @@ const commandHandlers: Record<string, CommandHandler> = {
             ],
         };
 
+        if (provider === 'custom') {
+            const url = normalizeOpenAICompatibleBaseUrl(baseUrl);
+            if (!url) {
+                throw new Error('Base URL is required for custom providers');
+            }
+            const headers: Record<string, string> = {};
+            if (apiKey?.trim()) {
+                headers['Authorization'] = `Bearer ${apiKey.trim()}`;
+            }
+            const candidates = [`${url}/models`];
+            const lower = url.toLowerCase();
+            if (!lower.endsWith('/v1') && !lower.endsWith('/v1beta') && !lower.endsWith('/v1beta/openai')) {
+                candidates.push(`${url}/v1/models`);
+            }
+            let lastError = 'Failed to fetch models from OpenAI-compatible endpoint';
+            for (let i = 0; i < candidates.length; i++) {
+                const response = await fetch(candidates[i], { headers });
+                if ((response.status === 404 || response.status === 405) && i + 1 < candidates.length) {
+                    lastError = `OpenAI-compatible models API error (${response.status})`;
+                    continue;
+                }
+                if (!response.ok) {
+                    const text = await response.text().catch(() => '');
+                    throw new Error(`OpenAI-compatible models API error (${response.status}): ${text}`);
+                }
+                const data = await response.json();
+                const list = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : null;
+                if (!list) {
+                    throw new Error('Failed to parse OpenAI-compatible models response: missing `data` array');
+                }
+                const models = list
+                    .map((m: { id?: string; name?: string; display_name?: string; context_length?: number; max_model_len?: number; max_context_length?: number; context_window?: number }) => {
+                        const id = (m.id ?? m.name ?? '').trim();
+                        if (!id) return null;
+                        const name = (m.display_name ?? m.name ?? id).trim() || id;
+                        const contextLength = m.context_length ?? m.max_model_len ?? m.max_context_length ?? m.context_window;
+                        return createModelInfo(id, name, contextLength);
+                    })
+                    .filter((m: ReturnType<typeof createModelInfo> | null): m is ReturnType<typeof createModelInfo> => m !== null)
+                    .sort((a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id));
+                if (models.length === 0) {
+                    throw new Error('OpenAI-compatible endpoint did not return any usable models');
+                }
+                return models;
+            }
+            throw new Error(lastError);
+        }
+
         if ((provider === 'openai' || provider === 'gemini' || provider === 'deepseek') && (apiKey?.trim() || !providerRequiresApiKey(provider, baseUrl))) {
             try {
-                const url = baseUrl || (provider === 'gemini'
+                const rawUrl = baseUrl || (provider === 'gemini'
                     ? 'https://generativelanguage.googleapis.com/v1beta/openai'
                     : provider === 'deepseek'
                         ? 'https://api.deepseek.com/v1'
                         : 'https://api.openai.com/v1');
+                const url = normalizeOpenAICompatibleBaseUrl(rawUrl);
                 const headers: Record<string, string> = {};
                 if (apiKey?.trim()) {
                     headers['Authorization'] = `Bearer ${apiKey}`;
                 }
-                const response = await fetch(`${url}/models`, { headers });
-                if (response.ok) {
-                    const data = await response.json();
-                    if (data && Array.isArray(data.data)) {
-                        return data.data
-                            .map((m: { id: string }) => createModelInfo(m.id, m.id))
-                            .sort((a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id));
+                const candidates = [`${url}/models`];
+                const lower = url.toLowerCase();
+                if (!lower.endsWith('/v1') && !lower.endsWith('/v1beta') && !lower.endsWith('/v1beta/openai')) {
+                    candidates.push(`${url}/v1/models`);
+                }
+                for (let i = 0; i < candidates.length; i++) {
+                    const response = await fetch(candidates[i], { headers });
+                    if ((response.status === 404 || response.status === 405) && i + 1 < candidates.length) {
+                        continue;
                     }
+                    if (response.ok) {
+                        const data = await response.json();
+                        const list = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : null;
+                        if (list) {
+                            return list
+                                .map((m: { id?: string; name?: string }) => {
+                                    const id = (m.id ?? m.name ?? '').trim();
+                                    return id ? createModelInfo(id, id) : null;
+                                })
+                                .filter((m: ReturnType<typeof createModelInfo> | null): m is ReturnType<typeof createModelInfo> => m !== null)
+                                .sort((a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id));
+                        }
+                    }
+                    break;
                 }
             } catch (error) {
                 console.warn('[Browser] Failed to fetch OpenAI models, using defaults:', error);
@@ -5704,7 +5769,13 @@ async function readImageDimensions(
  */
 function resolveActiveLlmProvider() {
     const state = useLLMProvidersStore.getState();
-    const enabled = state.providers.filter((p) => p.enabled && p.apiKey);
+    const isUsable = (p: (typeof state.providers)[number]) =>
+        p.enabled && (Boolean(p.apiKey?.trim()) || providerAllowsKeylessAccess(p.provider, p.baseUrl));
+    if (state.defaultProviderId) {
+        const preferred = state.providers.find((p) => p.id === state.defaultProviderId);
+        if (preferred && isUsable(preferred)) return preferred;
+    }
+    const enabled = state.providers.filter(isUsable);
     if (enabled.length === 0) return null;
     return enabled[0];
 }

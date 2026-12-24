@@ -64,7 +64,6 @@ const PENDING_MIGRATION = [
   "src/components/settings/AIProviderSettings.tsx",
   "src/components/settings/AISettings.tsx",
   "src/components/settings/ImportExportSettings.tsx",
-  "src/components/settings/LLMProviderSettings.tsx",
   "src/components/settings/MCPServersSettings.tsx",
   "src/components/settings/SyncSettings.tsx",
   "src/components/settings/ThemePicker.tsx",

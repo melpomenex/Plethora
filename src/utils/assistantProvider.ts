@@ -17,6 +17,7 @@ export type AssistantProviderId =
   | "deepseek"
   | "ollama"
   | "openrouter"
+  | "custom"
   | "chatgpt-plan"
   | "copilot-plan"
   | "minimax-plan"
@@ -31,6 +32,7 @@ const VALID_PROVIDERS: readonly string[] = [
   "deepseek",
   "ollama",
   "openrouter",
+  "custom",
   "chatgpt-plan",
   "copilot-plan",
   "minimax-plan",

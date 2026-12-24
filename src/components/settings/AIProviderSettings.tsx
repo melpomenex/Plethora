@@ -216,7 +216,7 @@ export function AISettings({ onChange }: { onChange: () => void }) {
     return true;
   };
 
-  const handleAddProvider = async (provider: Omit<{ id: string; provider: "openai" | "anthropic" | "gemini" | "deepseek" | "ollama" | "openrouter"; name: string; apiKey: string; baseUrl?: string; model: string; enabled: boolean; temperature: number; maxTokens: number; systemPrompt?: string }, "id">) => {
+  const handleAddProvider = async (provider: Omit<ApiKeyProviderConfig, "id">) => {
     // Toast only after persistence completes: the store persists synchronously
     // (zustand persist) and awaits the native key-store / set_ai_config sync.
     // A rejected native write surfaces an error toast instead of a false success.
@@ -229,7 +229,7 @@ export function AISettings({ onChange }: { onChange: () => void }) {
     onChange();
   };
 
-  const handleUpdateProvider = async (id: string, updates: Partial<{ id: string; provider: "openai" | "anthropic" | "gemini" | "deepseek" | "ollama" | "openrouter"; name: string; apiKey: string; baseUrl?: string; model: string; enabled: boolean; temperature: number; maxTokens: number; systemPrompt?: string }>) => {
+  const handleUpdateProvider = async (id: string, updates: Partial<ApiKeyProviderConfig>) => {
     const saved = await updateProvider(id, updates);
     if (saved) {
       toast.success(t("llmProvider.savedToast"));

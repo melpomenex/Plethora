@@ -88,6 +88,10 @@ export function modelSupportsImageInput(provider: string, model?: string, baseUr
     return /llava|bakllava|vision|vl|qwen.*vl|minicpm-v|gemma-?3|llama-3\.2-vision/.test(normalizedModel);
   }
 
+  if (provider === "custom") {
+    return /gpt-4o|gpt-4\.1|gpt-5|gpt-4-turbo|\bo1\b|\bo3\b|claude|gemini|llava|bakllava|vision|vl|pixtral|glm-4v|qwen.*vl|minicpm-v|gemma-?3|llama-3\.2-vision/.test(normalizedModel);
+  }
+
   if (provider === "gemini") {
     return /gemini/.test(normalizedModel);
   }

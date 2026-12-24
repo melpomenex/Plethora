@@ -177,9 +177,21 @@ export function AssistantModelPicker({
             : "max-h-[min(55vh,22rem)] overflow-y-auto",
         )}
       >
-        {providers.map((provider) => {
-          const provConfig = configuredProviders.find((candidate) => candidate.provider === provider.id);
-          const status = getStatus(provider.id);
+        {[...providers]
+          .map((provider, index) => ({
+            provider,
+            index,
+            status: getStatus(provider.id),
+          }))
+          .sort((a, b) => {
+            const rank = (status: AssistantProviderStatus) =>
+              status === "active" ? 0 : status === "key-missing" ? 1 : status === "disabled" ? 2 : 3;
+            return rank(a.status) - rank(b.status) || a.index - b.index;
+          })
+          .map(({ provider, status }) => {
+          const provConfig =
+            configuredProviders.find((candidate) => candidate.provider === provider.id && candidate.enabled) ??
+            configuredProviders.find((candidate) => candidate.provider === provider.id);
           const isActive = activeProvider === provider.id;
           const statusLabel = t(STATUS_KEYS[status]);
           const hasVision = provConfig ? supportsVision(provider.id, provConfig.model) : false;

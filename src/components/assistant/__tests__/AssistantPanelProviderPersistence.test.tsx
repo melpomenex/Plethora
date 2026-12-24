@@ -220,4 +220,40 @@ describe("assistant provider choice persistence (regression)", () => {
     expect(localStorage.getItem(ASSISTANT_PROVIDER_STORAGE_KEY)).toBe("ondevice-apple-foundation");
     expect(getStoredAssistantProvider()).toBe("ondevice-apple-foundation");
   });
+
+  it("auto-selects a configured custom provider when the stored provider is unconfigured and sorts it to the top of the picker", () => {
+    persistAssistantProvider("ollama");
+    useLLMProvidersStore.setState({
+      defaultProviderId: undefined,
+      defaultSubscription: undefined,
+      providers: [
+        {
+          id: "omlx-1",
+          provider: "custom",
+          name: "oMLX",
+          apiKey: "",
+          baseUrl: "http://localhost:8000/v1",
+          model: "mlx-community/Qwen2.5-7B-Instruct-4bit",
+          enabled: true,
+          temperature: 0.7,
+          maxTokens: 4096,
+        },
+      ],
+    });
+
+    render(<AssistantPanel />);
+
+    // The pill should reflect the active custom model, NOT unconfigured "Llama 3.2".
+    const trigger = screen.getByTitle("Change Active AI Model");
+    expect(trigger.textContent).not.toContain("Llama 3.2");
+    expect(trigger.textContent).toContain("Qwen2.5");
+
+    // Opening AI Engine Center puts the configured custom provider ("oMLX") first.
+    fireEvent.click(trigger);
+    const options = Array.from(
+      document.querySelectorAll<HTMLButtonElement>("[data-assistant-provider-option]"),
+    );
+    expect(options[0]?.dataset.providerId).toBe("custom");
+    expect(options[0]?.textContent).toContain("oMLX");
+  });
 });

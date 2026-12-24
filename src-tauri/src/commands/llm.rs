@@ -736,8 +736,14 @@ pub async fn llm_chat(
         llm_client()?
     };
     let base_url = normalize_base_url(base_url, &provider);
+    if provider == "custom" && base_url.is_empty() {
+        return Err("Base URL is required for custom providers".to_string());
+    }
     consume_dispatch(&provider, &base_url, model.clone(), dispatch_ticket)?;
     let model = normalize_model(model, &provider);
+    if provider == "custom" && model.is_empty() {
+        return Err("Model is required for custom providers".to_string());
+    }
     let policy = policy_or_default(&provider, max_tokens, policy);
     let max_tokens = policy.max_output_tokens;
     let api_key = normalize_api_key(api_key);
@@ -753,7 +759,7 @@ pub async fn llm_chat(
     }
 
     let result = match provider.as_str() {
-        "openai" | "gemini" | "deepseek" => {
+        "openai" | "gemini" | "deepseek" | "custom" => {
             call_openai_with_key(
                 &client,
                 &model,
@@ -999,8 +1005,30 @@ pub async fn llm_stream_chat(
         llm_client()?
     };
     let base_url = normalize_base_url(base_url, &provider);
+    if provider == "custom" && base_url.is_empty() {
+        emit_stream_event(
+            &app,
+            LLM_STREAM_ERROR,
+            serde_json::json!({
+                "error": "Base URL is required for custom providers"
+            }),
+            request_id.as_deref(),
+        );
+        return Err("Base URL is required for custom providers".to_string());
+    }
     consume_dispatch(&provider, &base_url, model.clone(), dispatch_ticket)?;
     let model = normalize_model(model, &provider);
+    if provider == "custom" && model.is_empty() {
+        emit_stream_event(
+            &app,
+            LLM_STREAM_ERROR,
+            serde_json::json!({
+                "error": "Model is required for custom providers"
+            }),
+            request_id.as_deref(),
+        );
+        return Err("Model is required for custom providers".to_string());
+    }
     let policy = policy_or_default(&provider, max_tokens, policy);
     let max_tokens = policy.max_output_tokens;
     let api_key = normalize_api_key(api_key);
@@ -1041,7 +1069,7 @@ pub async fn llm_stream_chat(
 
     let stream_fut = async {
         match provider.as_str() {
-            "openai" | "gemini" | "deepseek" => {
+            "openai" | "gemini" | "deepseek" | "custom" => {
                 stream_openai(
                     &app,
                     request_id.as_deref(),
@@ -1179,22 +1207,19 @@ async fn stream_openai(
         stream: Some(true),
     };
 
-    let mut request_builder = client.post(format!("{}/chat/completions", base_url));
-    if let Some(api_key) = api_key {
-        request_builder = request_builder.header("Authorization", format!("Bearer {}", api_key));
-    }
-
-    let response = request_builder.json(&request).send().await.map_err(|e| {
-        emit_stream_event(
-            app,
-            LLM_STREAM_ERROR,
-            serde_json::json!({
-                "error": format!("OpenAI API request failed: {}", e)
-            }),
-            request_id,
-        );
-        format!("OpenAI API request failed: {}", e)
-    })?;
+    let response = send_openai_compatible_post(client, base_url, "/chat/completions", api_key, &request)
+        .await
+        .map_err(|e| {
+            emit_stream_event(
+                app,
+                LLM_STREAM_ERROR,
+                serde_json::json!({
+                    "error": format!("OpenAI API request failed: {}", e)
+                }),
+                request_id,
+            );
+            format!("OpenAI API request failed: {}", e)
+        })?;
 
     if !response.status().is_success() {
         let status = response.status();
@@ -1715,6 +1740,17 @@ pub async fn llm_get_models(
                 None => fallback_models(),
             }
         }
+        "custom" => {
+            let url = normalize_base_url(base_url, "custom");
+            if url.is_empty() {
+                return Err("Base URL is required for custom providers".to_string());
+            }
+            validate_base_url_not_private(&url)
+                .map_err(|e| format!("Base URL not allowed: {}", e))?;
+            let normalized_api_key = normalize_api_key(api_key);
+            let client = llm_client()?;
+            fetch_openai_compatible_models(&client, &url, normalized_api_key.as_deref()).await
+        }
         "openai" => {
             let normalized_api_key = normalize_api_key(api_key.clone());
             if normalized_api_key.is_some()
@@ -1725,74 +1761,7 @@ pub async fn llm_get_models(
             {
                 let client = llm_client()?;
                 let url = normalize_base_url(base_url, "openai");
-                match fetch_openai_compatible_models(&client, &url, normalized_api_key.as_deref())
-                    .await
-                {
-                    Ok(models) => Ok(models),
-                    Err(_) if normalized_api_key.is_none() => Ok(vec![
-                        ModelInfo {
-                            reasoning: None,
-                            id: "gpt-4o".to_string(),
-                            name: "GPT-4o".to_string(),
-                            context_length: Some(128000),
-                            pricing: Some(ModelPricing {
-                                prompt: Some(0.0025),
-                                completion: Some(0.01),
-                                request: None,
-                                image: None,
-                                web_search: None,
-                                cache_read: None,
-                                cache_write: None,
-                            }),
-                        },
-                        ModelInfo {
-                            reasoning: None,
-                            id: "gpt-4o-mini".to_string(),
-                            name: "GPT-4o Mini".to_string(),
-                            context_length: Some(128000),
-                            pricing: Some(ModelPricing {
-                                prompt: Some(0.00015),
-                                completion: Some(0.0006),
-                                request: None,
-                                image: None,
-                                web_search: None,
-                                cache_read: None,
-                                cache_write: None,
-                            }),
-                        },
-                        ModelInfo {
-                            reasoning: None,
-                            id: "gpt-4-turbo".to_string(),
-                            name: "GPT-4 Turbo".to_string(),
-                            context_length: Some(128000),
-                            pricing: Some(ModelPricing {
-                                prompt: Some(0.01),
-                                completion: Some(0.03),
-                                request: None,
-                                image: None,
-                                web_search: None,
-                                cache_read: None,
-                                cache_write: None,
-                            }),
-                        },
-                        ModelInfo {
-                            reasoning: None,
-                            id: "gpt-3.5-turbo".to_string(),
-                            name: "GPT-3.5 Turbo".to_string(),
-                            context_length: Some(16385),
-                            pricing: Some(ModelPricing {
-                                prompt: Some(0.0005),
-                                completion: Some(0.0015),
-                                request: None,
-                                image: None,
-                                web_search: None,
-                                cache_read: None,
-                                cache_write: None,
-                            }),
-                        },
-                    ]),
-                    Err(error) => Err(error),
-                }
+                fetch_openai_compatible_models(&client, &url, normalized_api_key.as_deref()).await
             } else {
                 Ok(vec![
                     ModelInfo {
@@ -2141,6 +2110,13 @@ pub async fn llm_test_connection(
 ) -> Result<bool, String> {
     let client = llm_client()?;
     let base_url = normalize_base_url(base_url, &provider);
+    if provider == "custom" && base_url.is_empty() {
+        return Err("Base URL is required for custom providers".to_string());
+    }
+    if provider != "ollama" {
+        validate_base_url_not_private(&base_url)
+            .map_err(|e| format!("Base URL not allowed: {}", e))?;
+    }
     let api_key = normalize_api_key(Some(api_key)).unwrap_or_default();
 
     if provider_requires_api_key(&provider, &base_url) && api_key.is_empty() {
@@ -2148,7 +2124,7 @@ pub async fn llm_test_connection(
     }
 
     let result = match provider.as_str() {
-        "openai" | "gemini" | "deepseek" => {
+        "openai" | "gemini" | "deepseek" | "custom" => {
             test_openai_connection(
                 &client,
                 &base_url,
@@ -2196,17 +2172,15 @@ async fn call_openai_with_key(
             stream: None,
         };
 
-        let mut request_builder = client.post(format!("{}/chat/completions", base_url));
-        if let Some(api_key) = api_key {
-            request_builder =
-                request_builder.header("Authorization", format!("Bearer {}", api_key));
-        }
-
-        let response = request_builder
-            .json(&request)
-            .send()
-            .await
-            .map_err(|e| format!("OpenAI API request failed: {}", e))?;
+        let response = send_openai_compatible_post(
+            client,
+            base_url,
+            "/chat/completions",
+            api_key,
+            &request,
+        )
+        .await
+        .map_err(|e| format!("OpenAI API request failed: {}", e))?;
 
         if !response.status().is_success() {
             let status = response.status();
@@ -2468,17 +2442,7 @@ async fn test_openai_connection(
     base_url: &str,
     api_key: Option<&str>,
 ) -> Result<bool, String> {
-    if api_key.is_none() && !is_local_base_url(base_url) {
-        return Err("API key is required".to_string());
-    }
-
-    let mut request_builder = client.get(format!("{}/models", base_url));
-    if let Some(api_key) = api_key {
-        request_builder = request_builder.header("Authorization", format!("Bearer {}", api_key));
-    }
-
-    let response = request_builder
-        .send()
+    let response = send_openai_compatible_get(client, base_url, "/models", api_key)
         .await
         .map_err(|e| format!("Connection failed: {}", e))?;
 
@@ -2722,22 +2686,85 @@ async fn fetch_openrouter_models(
     Ok(models)
 }
 
+fn openai_compatible_candidate_urls(base_url: &str, suffix: &str) -> Vec<String> {
+    let trimmed = normalize_openai_compatible_base_url(base_url);
+    let mut urls = vec![format!("{}{}", trimmed, suffix)];
+    let lower = trimmed.to_ascii_lowercase();
+    if !lower.ends_with("/v1")
+        && !lower.ends_with("/v1beta")
+        && !lower.ends_with("/v1beta/openai")
+    {
+        urls.push(format!("{}/v1{}", trimmed, suffix));
+    }
+    urls
+}
+
+async fn send_openai_compatible_get(
+    client: &Client,
+    base_url: &str,
+    suffix: &str,
+    api_key: Option<&str>,
+) -> Result<reqwest::Response, reqwest::Error> {
+    let candidates = openai_compatible_candidate_urls(base_url, suffix);
+    let mut last_response = None;
+    for (idx, url) in candidates.iter().enumerate() {
+        let mut request_builder = client.get(url);
+        if let Some(api_key) = api_key {
+            request_builder =
+                request_builder.header("Authorization", format!("Bearer {}", api_key));
+        }
+        let response = request_builder.send().await?;
+        let status = response.status();
+        let has_next = idx + 1 < candidates.len();
+        if has_next && matches!(status.as_u16(), 404 | 405) {
+            last_response = Some(response);
+            continue;
+        }
+        return Ok(response);
+    }
+    Ok(last_response.expect("at least one candidate URL"))
+}
+
+async fn send_openai_compatible_post<T: Serialize>(
+    client: &Client,
+    base_url: &str,
+    suffix: &str,
+    api_key: Option<&str>,
+    body: &T,
+) -> Result<reqwest::Response, reqwest::Error> {
+    let candidates = openai_compatible_candidate_urls(base_url, suffix);
+    let mut last_response = None;
+    for (idx, url) in candidates.iter().enumerate() {
+        let mut request_builder = client.post(url);
+        if let Some(api_key) = api_key {
+            request_builder =
+                request_builder.header("Authorization", format!("Bearer {}", api_key));
+        }
+        let response = request_builder.json(body).send().await?;
+        let status = response.status();
+        let has_next = idx + 1 < candidates.len();
+        if has_next && matches!(status.as_u16(), 404 | 405) {
+            last_response = Some(response);
+            continue;
+        }
+        return Ok(response);
+    }
+    Ok(last_response.expect("at least one candidate URL"))
+}
+
 async fn fetch_openai_compatible_models(
     client: &Client,
     base_url: &str,
     api_key: Option<&str>,
 ) -> Result<Vec<ModelInfo>, String> {
-    let mut request_builder = client.get(format!("{}/models", base_url));
-    if let Some(api_key) = api_key {
-        request_builder = request_builder.header("Authorization", format!("Bearer {}", api_key));
-    }
-
-    let response = request_builder.send().await.map_err(|e| {
-        format!(
-            "Failed to fetch models from OpenAI-compatible endpoint: {}",
-            e
-        )
-    })?;
+    let response = send_openai_compatible_get(client, base_url, "/models", api_key)
+        .await
+        .map_err(|e| {
+            format!(
+                "Failed to fetch models from OpenAI-compatible endpoint: {}",
+                e
+            )
+        })?;
 
     if !response.status().is_success() {
         let status = response.status();
@@ -2756,6 +2783,7 @@ async fn fetch_openai_compatible_models(
     let data = payload
         .get("data")
         .and_then(|v| v.as_array())
+        .or_else(|| payload.get("models").and_then(|v| v.as_array()))
         .ok_or_else(|| {
             "Failed to parse OpenAI-compatible models response: missing `data` array".to_string()
         })?;
@@ -2764,16 +2792,34 @@ async fn fetch_openai_compatible_models(
         .iter()
         .filter_map(|entry| {
             let obj = entry.as_object()?;
-            let id = obj.get("id")?.as_str()?.trim().to_string();
+            let id = obj
+                .get("id")
+                .or_else(|| obj.get("name"))
+                .and_then(|v| v.as_str())?
+                .trim()
+                .to_string();
             if id.is_empty() {
                 return None;
             }
 
+            let name = obj
+                .get("display_name")
+                .or_else(|| obj.get("name"))
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| id.clone());
+
+            let context_length = ["context_length", "max_model_len", "max_context_length", "context_window"]
+                .iter()
+                .find_map(|key| obj.get(*key).and_then(|v| v.as_u64()))
+                .map(|v| v as usize);
+
             Some(ModelInfo {
                 reasoning: None,
-                name: id.clone(),
+                name,
                 id,
-                context_length: None,
+                context_length,
                 pricing: None,
             })
         })
@@ -2886,6 +2932,12 @@ async fn fetch_ollama_models(client: &Client, base_url: &str) -> Result<Vec<Mode
     if !response.status().is_success() {
         let status = response.status();
         let error_text = response.text().await.unwrap_or_default();
+        if status.as_u16() == 404 {
+            return Err(format!(
+                "Ollama API error ({}): {} — If this is an OpenAI-compatible server (such as oMLX, vLLM, or llama.cpp), use the Custom (OpenAI-Compatible) provider instead.",
+                status, error_text
+            ));
+        }
         return Err(format!("Ollama API error ({}): {}", status, error_text));
     }
 
@@ -2980,6 +3032,7 @@ fn get_default_model(provider: &str) -> String {
         "ollama" => "llama3.2".to_string(),
         // Use a free model that's actually available on OpenRouter
         "openrouter" => "google/gemma-2-9b-it:free".to_string(),
+        "custom" => String::new(),
         _ => "default".to_string(),
     }
 }
@@ -2998,7 +3051,9 @@ fn normalize_model(model: Option<String>, provider: &str) -> String {
 }
 
 fn provider_allows_keyless_access(provider: &str, base_url: &str) -> bool {
-    provider == "ollama" || (provider == "openai" && is_local_base_url(base_url))
+    provider == "ollama"
+        || provider == "custom"
+        || (provider == "openai" && is_local_base_url(base_url))
 }
 
 fn provider_requires_api_key(provider: &str, base_url: &str) -> bool {
@@ -3060,15 +3115,31 @@ fn validate_base_url_not_private(base_url: &str) -> Result<(), String> {
     crate::security::validate_url_not_private(base_url)
 }
 
+fn normalize_openai_compatible_base_url(url: &str) -> String {
+    let mut trimmed = url.trim().trim_end_matches('/').to_string();
+    for suffix in ["/chat/completions", "/models"] {
+        if trimmed.to_ascii_lowercase().ends_with(suffix) {
+            trimmed.truncate(trimmed.len() - suffix.len());
+            trimmed = trimmed.trim_end_matches('/').to_string();
+        }
+    }
+    trimmed
+}
+
 fn normalize_base_url(base_url: Option<String>, provider: &str) -> String {
     let fallback = get_default_base_url(provider);
-    let url = base_url.unwrap_or(fallback.clone());
+    let url = base_url.unwrap_or_else(|| fallback.clone());
     if url.trim().is_empty() {
         return fallback;
     }
-    let trimmed = url.trim_end_matches('/').to_string();
+    let trimmed = url.trim().trim_end_matches('/').to_string();
     if provider == "ollama" {
         normalize_ollama_base_url(&trimmed)
+    } else if matches!(
+        provider,
+        "openai" | "gemini" | "deepseek" | "openrouter" | "custom"
+    ) {
+        normalize_openai_compatible_base_url(&trimmed)
     } else {
         trimmed
     }
@@ -3632,5 +3703,119 @@ mod tests {
     fn ollama_chat_url_is_native_api() {
         assert!(ollama_chat_url("http://localhost:11434/v1").ends_with("/api/chat"));
         assert!(!ollama_chat_url("http://localhost:11434/v1").contains("/v1"));
+    }
+
+    #[test]
+    fn openai_compatible_base_url_normalization_and_candidates() {
+        assert_eq!(
+            normalize_base_url(
+                Some("http://localhost:8000/v1/chat/completions".into()),
+                "custom"
+            ),
+            "http://localhost:8000/v1"
+        );
+        assert_eq!(
+            openai_compatible_candidate_urls("http://localhost:8000", "/models"),
+            vec![
+                "http://localhost:8000/models".to_string(),
+                "http://localhost:8000/v1/models".to_string(),
+            ]
+        );
+        assert_eq!(
+            openai_compatible_candidate_urls("http://localhost:8000/v1", "/models"),
+            vec!["http://localhost:8000/v1/models".to_string()]
+        );
+    }
+
+    #[tokio::test]
+    async fn custom_provider_discovers_models_and_chats_with_v1_fallback() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+
+        let server = std::thread::spawn(move || {
+            let mut seen_paths = Vec::new();
+            // Expect 4 requests:
+            // 1. GET /models -> 404 {"detail":"Not Found"} (oMLX / FastAPI)
+            // 2. GET /v1/models -> 200 model list
+            // 3. POST /chat/completions -> 404 {"detail":"Not Found"}
+            // 4. POST /v1/chat/completions -> 200 completion
+            for _ in 0..4 {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                    .unwrap();
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or("");
+                let path = first_line.split_whitespace().nth(1).unwrap_or("").to_string();
+                seen_paths.push(path.clone());
+
+                let (status, body) = match path.as_str() {
+                    "/v1/models" => (
+                        "200 OK",
+                        r#"{"data":[{"id":"mlx-community/Qwen2.5-7B-Instruct-4bit","max_model_len":32768}]}"#,
+                    ),
+                    "/v1/chat/completions" => (
+                        "200 OK",
+                        r#"{"choices":[{"message":{"content":"hello from omlx"},"finish_reason":"stop"}]}"#,
+                    ),
+                    _ => ("404 Not Found", r#"{"detail":"Not Found"}"#),
+                };
+
+                write!(
+                    stream,
+                    "HTTP/1.1 {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    status,
+                    body.len(),
+                    body
+                )
+                .unwrap();
+            }
+            seen_paths
+        });
+
+        let models = llm_get_models("custom".into(), None, Some(url.clone()))
+            .await
+            .expect("custom model discovery should fall back to /v1/models");
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "mlx-community/Qwen2.5-7B-Instruct-4bit");
+        assert_eq!(models[0].context_length, Some(32768));
+
+        let client = Client::builder()
+            .timeout(std::time::Duration::from_secs(5))
+            .build()
+            .unwrap();
+        let response = call_openai_with_key(
+            &client,
+            "mlx-community/Qwen2.5-7B-Instruct-4bit",
+            vec![LLMMessage {
+                role: "user".into(),
+                content: LLMMessageContent::Text("hi".into()),
+            }],
+            0.2,
+            256,
+            None,
+            &url,
+            false,
+        )
+        .await
+        .expect("custom chat should fall back to /v1/chat/completions");
+        assert_eq!(response.content, "hello from omlx");
+
+        assert_eq!(
+            server.join().unwrap(),
+            vec![
+                "/models".to_string(),
+                "/v1/models".to_string(),
+                "/chat/completions".to_string(),
+                "/v1/chat/completions".to_string(),
+            ]
+        );
+
+        assert!(llm_get_models("custom".into(), None, None).await.is_err());
     }
 }

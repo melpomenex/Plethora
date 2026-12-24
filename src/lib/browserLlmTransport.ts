@@ -1,5 +1,5 @@
 import { authorizeChat } from "./privacy/aiEgress";
-import { providerRequiresApiKey } from "../utils/llmProviderUtils";
+import { normalizeOpenAICompatibleBaseUrl, providerRequiresApiKey } from "../utils/llmProviderUtils";
 import {
   normalizeLLMResponse,
   parseAnthropicCompletion,
@@ -29,6 +29,7 @@ interface BrowserContextArgs extends BrowserLLMArgs {
 
 interface BrowserRequestShape {
   url: string;
+  fallbackUrls?: string[];
   headers: Record<string, string>;
   body: Record<string, unknown>;
   provider: string;
@@ -40,7 +41,18 @@ const DEFAULTS: Record<string, { url: string; model: string }> = {
   gemini: { url: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-3.5-flash" },
   deepseek: { url: "https://api.deepseek.com/v1", model: "deepseek-chat" },
   anthropic: { url: "https://api.anthropic.com/v1", model: "claude-3-5-sonnet-20241022" },
+  custom: { url: "", model: "" },
 };
+
+function openAICompatibleChatCandidates(baseUrl: string): [string, string[]] {
+  const normalized = normalizeOpenAICompatibleBaseUrl(baseUrl);
+  const primary = `${normalized}/chat/completions`;
+  const lower = normalized.toLowerCase();
+  if (!lower.endsWith("/v1") && !lower.endsWith("/v1beta") && !lower.endsWith("/v1beta/openai")) {
+    return [primary, [`${normalized}/v1/chat/completions`]];
+  }
+  return [primary, []];
+}
 
 function embeddedImage(imageUrl: string) {
   const image = /^data:(image\/(?:png|jpe?g|webp));base64,([a-z0-9+/]+={0,2})$/i.exec(imageUrl);
@@ -66,14 +78,20 @@ function makeBrowserRequest(request: BrowserLLMArgs, streaming: boolean): Browse
   const config = DEFAULTS[request.provider];
   if (!config) {
     throw new Error(
-      `Provider '${request.provider}' is not supported in browser mode. Supported: openrouter, openai, gemini, deepseek, anthropic`,
+      `Provider '${request.provider}' is not supported in browser mode. Supported: openrouter, openai, gemini, deepseek, anthropic, custom`,
     );
   }
-  const baseUrl = (request.baseUrl || config.url).replace(/\/+$/, "");
+  const baseUrl = normalizeOpenAICompatibleBaseUrl(request.baseUrl || config.url);
+  if (request.provider === "custom" && !baseUrl) {
+    throw new Error("Base URL is required for custom providers");
+  }
   if (providerRequiresApiKey(request.provider, baseUrl) && !request.apiKey) {
     throw new Error("API key is required");
   }
-  const model = request.model || config.model;
+  const model = (request.model || config.model).trim();
+  if (request.provider === "custom" && !model) {
+    throw new Error("Model is required for custom providers");
+  }
   const temperature = request.temperature ?? 0.7;
   const maxTokens = request.maxTokens ?? request.policy?.maxOutputTokens ?? 2000;
 
@@ -113,8 +131,10 @@ function makeBrowserRequest(request: BrowserLLMArgs, streaming: boolean): Browse
     headers["HTTP-Referer"] = "https://plethora.app";
     headers["X-Title"] = "Plethora";
   }
+  const [url, fallbackUrls] = openAICompatibleChatCandidates(baseUrl);
   return {
-    url: `${baseUrl}/chat/completions`,
+    url,
+    fallbackUrls,
     headers,
     provider: request.provider,
     body: {
@@ -131,13 +151,32 @@ function makeBrowserRequest(request: BrowserLLMArgs, streaming: boolean): Browse
   };
 }
 
+async function fetchWithOpenAIFallback(
+  built: BrowserRequestShape,
+  init: Omit<RequestInit, "method" | "headers" | "body">,
+): Promise<Response> {
+  const candidates = [built.url, ...(built.fallbackUrls ?? [])];
+  let lastResponse: Response | undefined;
+  for (let i = 0; i < candidates.length; i++) {
+    const response = await fetch(candidates[i], {
+      ...init,
+      method: "POST",
+      headers: built.headers,
+      body: JSON.stringify(built.body),
+    });
+    if ((response.status === 404 || response.status === 405) && i + 1 < candidates.length) {
+      lastResponse = response;
+      continue;
+    }
+    return response;
+  }
+  return lastResponse!;
+}
+
 export async function browserChatCompletion(request: BrowserLLMArgs): Promise<LLMResponse> {
   const built = makeBrowserRequest(request, false);
   await authorizeChat({ ...request, baseUrl: built.url });
-  const response = await fetch(built.url, {
-    method: "POST",
-    headers: built.headers,
-    body: JSON.stringify(built.body),
+  const response = await fetchWithOpenAIFallback(built, {
     redirect: "error", referrerPolicy: "no-referrer", credentials: "omit",
   });
   if (!response.ok) {
@@ -325,11 +364,8 @@ export async function streamBrowserLLM(request: LLMRequest, options: StreamOptio
 
   try {
     await authorizeChat({ ...request, baseUrl: built.url }, controller.signal);
-    const response = await fetch(built.url, {
+    const response = await fetchWithOpenAIFallback(built, {
       redirect: "error", credentials: "omit", referrerPolicy: "no-referrer",
-      method: "POST",
-      headers: built.headers,
-      body: JSON.stringify(built.body),
       signal: controller.signal,
     });
     if (!response.ok) {

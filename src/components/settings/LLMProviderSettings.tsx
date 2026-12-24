@@ -2,7 +2,7 @@
  * LLM Provider Settings
  * Configure API keys and model preferences
  */
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "../../lib/i18n";
 import { NumericInput } from "../common";
 import {
@@ -27,11 +27,16 @@ import {
   type ContextWindowPreset,
 } from "../../api/llm/policy";
 import { useSettingsStore } from "../../stores/settingsStore";
-import { providerRequiresApiKey } from "../../utils/llmProviderUtils";
+import {
+  isValidHttpBaseUrl,
+  normalizeOpenAICompatibleBaseUrl,
+  providerRequiresApiKey,
+  type ApiKeyLLMProvider,
+} from "../../utils/llmProviderUtils";
 
 export interface LLMProviderConfig {
   id: string;
-  provider: "openai" | "anthropic" | "gemini" | "deepseek" | "ollama" | "openrouter";
+  provider: ApiKeyLLMProvider;
   name: string;
   apiKey: string;
   baseUrl?: string;
@@ -56,7 +61,27 @@ interface LLMProviderSettingsProps {
   onRefreshModels?: (providerId: string, models: ModelInfo[]) => void;
 }
 
-const PROVIDER_INFO = {
+const PROVIDER_TYPES: readonly ApiKeyLLMProvider[] = [
+  "openai",
+  "anthropic",
+  "gemini",
+  "deepseek",
+  "ollama",
+  "openrouter",
+  "custom",
+];
+
+interface ProviderMeta {
+  name: string;
+  description: string;
+  baseUrl: string;
+  placeholderUrl?: string;
+  defaultModel: string;
+  icon: string;
+  models: string[];
+}
+
+const PROVIDER_INFO: Record<ApiKeyLLMProvider, ProviderMeta> = {
   openai: {
     name: "OpenAI",
     description: "GPT-4o, GPT-4o-mini, GPT-4-turbo",
@@ -120,7 +145,37 @@ const PROVIDER_INFO = {
       "deepseek/deepseek-chat",
     ],
   },
+  custom: {
+    name: "Custom (OpenAI-Compatible)",
+    description: "Any OpenAI-compatible API (oMLX, llama.cpp, vLLM, LM Studio, proxies)",
+    baseUrl: "",
+    placeholderUrl: "http://localhost:8000/v1",
+    defaultModel: "",
+    icon: "🔌",
+    models: [],
+  },
 };
+
+const AUTO_FETCH_DEBOUNCE_MS = 400;
+
+function getEffectiveBaseUrl(providerType: ApiKeyLLMProvider, baseUrl: string): string {
+  const raw = baseUrl.trim() || PROVIDER_INFO[providerType].baseUrl;
+  if (!raw) return "";
+  if (
+    providerType === "custom" ||
+    providerType === "openai" ||
+    providerType === "gemini" ||
+    providerType === "deepseek" ||
+    providerType === "openrouter"
+  ) {
+    return normalizeOpenAICompatibleBaseUrl(raw);
+  }
+  return raw.replace(/\/+$/, "");
+}
+
+function getModelCacheKey(providerType: ApiKeyLLMProvider, baseUrl: string): string {
+  return `${providerType}::${getEffectiveBaseUrl(providerType, baseUrl)}`;
+}
 
 export function LLMProviderSettings({
   providers,
@@ -133,7 +188,7 @@ export function LLMProviderSettings({
   const globalContextTokens = useSettingsStore((s) => s.settings.ai.maxTokens);
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingProvider, setEditingProvider] = useState<LLMProviderConfig | null>(null);
-  const [newProviderType, setNewProviderType] = useState<"openai" | "anthropic" | "gemini" | "deepseek" | "ollama" | "openrouter">("openai");
+  const [newProviderType, setNewProviderType] = useState<ApiKeyLLMProvider>("openai");
   const [newProviderName, setNewProviderName] = useState("");
   const [newProviderApiKey, setNewProviderApiKey] = useState("");
   const [newProviderBaseUrl, setNewProviderBaseUrl] = useState("");
@@ -149,15 +204,22 @@ export function LLMProviderSettings({
   const [visibleKeys, setVisibleKeys] = useState<Record<string, boolean>>({});
   const [dynamicModels, setDynamicModels] = useState<Record<string, ModelInfo[]>>({});
   const [refreshingModels, setRefreshingModels] = useState(false);
-  const [ollamaStatus, setOllamaStatus] = useState<string | null>(null);
+  const [modelFetchError, setModelFetchError] = useState<string | null>(null);
+  const userEditedModelRef = useRef(false);
+  const fetchSeqRef = useRef(0);
+  const lastAutoFetchKeyRef = useRef<string | null>(null);
+  const skipInitialEditAutoFetchRef = useRef(false);
 
   const isEditing = editingProvider !== null;
-  const resolvedBaseUrl = (providerType: "openai" | "anthropic" | "gemini" | "deepseek" | "ollama" | "openrouter", baseUrl: string) =>
-    baseUrl || PROVIDER_INFO[providerType].baseUrl;
+  const effectiveBaseUrl = getEffectiveBaseUrl(newProviderType, newProviderBaseUrl);
+  const currentModelCacheKey = getModelCacheKey(newProviderType, newProviderBaseUrl);
+  const currentDynamicModels = dynamicModels[currentModelCacheKey];
   const newProviderNeedsApiKey = providerRequiresApiKey(
     newProviderType,
-    resolvedBaseUrl(newProviderType, newProviderBaseUrl)
+    effectiveBaseUrl
   );
+  const isCustomProvider = newProviderType === "custom";
+  const hasValidEndpoint = isValidHttpBaseUrl(effectiveBaseUrl);
 
   const startEditing = (provider: LLMProviderConfig) => {
     setEditingProvider(provider);
@@ -171,18 +233,29 @@ export function LLMProviderSettings({
     setNewProviderContextTokens(provider.contextWindowTokens ?? 8192);
     setNewProviderContextPreset(provider.contextWindowPreset ?? (provider.contextWindowTokens ? "custom" : "8k"));
     setContextValidationError(null);
+    setModelFetchError(null);
     setNewProviderSystemPrompt(provider.systemPrompt ?? "");
+    userEditedModelRef.current = Boolean(provider.model?.trim());
+    lastAutoFetchKeyRef.current = null;
     setShowAddForm(true);
 
     // Seed the model dropdown and pricing panel from the saved provider's stored
     // pricing so prices are visible without clicking "Refresh Models" first.
     const storedModels = provider.modelPricing ? Object.values(provider.modelPricing) : [];
+    const cacheKey = getModelCacheKey(provider.provider, provider.baseUrl || "");
     if (storedModels.length > 0) {
-      setDynamicModels((prev) => ({ ...prev, [provider.provider]: storedModels }));
+      skipInitialEditAutoFetchRef.current = true;
+      setDynamicModels((prev) => ({ ...prev, [cacheKey]: storedModels }));
+    } else {
+      skipInitialEditAutoFetchRef.current = false;
     }
   };
 
   const cancelEditing = () => {
+    fetchSeqRef.current += 1;
+    lastAutoFetchKeyRef.current = null;
+    skipInitialEditAutoFetchRef.current = false;
+    userEditedModelRef.current = false;
     setEditingProvider(null);
     setShowAddForm(false);
     setNewProviderName("");
@@ -194,10 +267,11 @@ export function LLMProviderSettings({
     setNewProviderContextTokens(8192);
     setNewProviderContextPreset("8k");
     setContextValidationError(null);
+    setModelFetchError(null);
     setNewProviderSystemPrompt("");
   };
 
-  const selectedModelInfo = (dynamicModels[newProviderType] || []).find((m) => m.id === newProviderModel);
+  const selectedModelInfo = (currentDynamicModels || []).find((m) => m.id === newProviderModel);
   const resolvedContext = resolveConfiguredContextForProvider(
     {
       provider: newProviderType,
@@ -233,15 +307,19 @@ export function LLMProviderSettings({
     return true;
   };
 
+  const canSubmitProvider =
+    Boolean(newProviderName.trim()) &&
+    (!newProviderNeedsApiKey || Boolean(newProviderApiKey.trim())) &&
+    (!isCustomProvider || (hasValidEndpoint && Boolean(newProviderModel.trim())));
+
   const handleAddProvider = () => {
-    if (!newProviderName.trim() || (newProviderNeedsApiKey && !newProviderApiKey.trim())) {
+    if (!canSubmitProvider) {
       return;
     }
 
     const info = PROVIDER_INFO[newProviderType];
-    
     const modelPricing: Record<string, ModelInfo> = {};
-    const models = dynamicModels[newProviderType];
+    const models = currentDynamicModels;
     if (models) {
       models.forEach((model) => {
         modelPricing[model.id] = model;
@@ -251,10 +329,10 @@ export function LLMProviderSettings({
     if (!validateOllamaContext()) return;
     onAddProvider({
       provider: newProviderType,
-      name: newProviderName || info.name,
-      apiKey: newProviderApiKey,
-      baseUrl: newProviderBaseUrl || info.baseUrl,
-      model: newProviderModel || info.defaultModel,
+      name: newProviderName.trim() || info.name,
+      apiKey: newProviderApiKey.trim(),
+      baseUrl: effectiveBaseUrl || undefined,
+      model: newProviderModel.trim() || info.defaultModel,
       enabled: true,
       modelPricing: Object.keys(modelPricing).length > 0 ? modelPricing : undefined,
       temperature: newProviderTemperature,
@@ -265,10 +343,10 @@ export function LLMProviderSettings({
   };
 
   const handleSaveProvider = () => {
-    if (!editingProvider || !newProviderName.trim()) return;
+    if (!editingProvider || !canSubmitProvider) return;
 
     const modelPricing: Record<string, ModelInfo> = {};
-    const models = dynamicModels[newProviderType];
+    const models = currentDynamicModels;
     if (models) {
       models.forEach((model) => {
         modelPricing[model.id] = model;
@@ -277,10 +355,10 @@ export function LLMProviderSettings({
 
     if (!validateOllamaContext()) return;
     onUpdateProvider(editingProvider.id, {
-      name: newProviderName,
-      apiKey: newProviderApiKey,
-      baseUrl: newProviderBaseUrl || PROVIDER_INFO[newProviderType].baseUrl,
-      model: newProviderModel,
+      name: newProviderName.trim(),
+      apiKey: newProviderApiKey.trim(),
+      baseUrl: effectiveBaseUrl || undefined,
+      model: newProviderModel.trim(),
       modelPricing: Object.keys(modelPricing).length > 0 ? modelPricing : undefined,
       temperature: newProviderTemperature,
       maxTokens: newProviderMaxTokens,
@@ -290,7 +368,7 @@ export function LLMProviderSettings({
   };
 
   const handleSubmit = () => {
-    if (!validateOllamaContext()) return;
+    if (!canSubmitProvider || !validateOllamaContext()) return;
     if (isEditing) {
       handleSaveProvider();
     } else {
@@ -298,6 +376,10 @@ export function LLMProviderSettings({
     }
 
     // Reset form
+    fetchSeqRef.current += 1;
+    lastAutoFetchKeyRef.current = null;
+    skipInitialEditAutoFetchRef.current = false;
+    userEditedModelRef.current = false;
     setNewProviderName("");
     setNewProviderApiKey("");
     setNewProviderBaseUrl("");
@@ -307,25 +389,9 @@ export function LLMProviderSettings({
     setNewProviderContextTokens(8192);
     setNewProviderContextPreset("8k");
     setContextValidationError(null);
+    setModelFetchError(null);
     setNewProviderSystemPrompt("");
     setDynamicModels({});
-    setShowAddForm(false);
-    setEditingProvider(null);
-  };
-
-  const resetForm = () => {
-    setNewProviderName("");
-    setNewProviderApiKey("");
-    setNewProviderBaseUrl("");
-    setNewProviderModel("");
-    setNewProviderTemperature(0.7);
-    setNewProviderMaxTokens(4096);
-    setNewProviderContextTokens(8192);
-    setNewProviderContextPreset("8k");
-    setContextValidationError(null);
-    setNewProviderSystemPrompt("");
-    setDynamicModels({});
-    setOllamaStatus(null);
     setShowAddForm(false);
     setEditingProvider(null);
   };
@@ -349,50 +415,124 @@ export function LLMProviderSettings({
     setVisibleKeys({ ...visibleKeys, [providerId]: !visibleKeys[providerId] });
   };
 
-  const handleRefreshModels = async () => {
-    if (newProviderNeedsApiKey && !newProviderApiKey.trim()) {
-      alert("Please enter an API key first to fetch models");
+  const fetchModels = useCallback(async (opts: { isAuto: boolean }) => {
+    if (!hasValidEndpoint) {
+      if (!opts.isAuto) {
+        setModelFetchError("Please enter a valid Base URL first (e.g. http://localhost:8000/v1)");
+      }
       return;
     }
 
+    if (newProviderNeedsApiKey && !newProviderApiKey.trim()) {
+      if (!opts.isAuto) {
+        setModelFetchError(t("llmProvider.enterApiKeyFirst"));
+      }
+      return;
+    }
+
+    const seq = ++fetchSeqRef.current;
+    const cacheKey = getModelCacheKey(newProviderType, newProviderBaseUrl);
+    const defaultModelForType = PROVIDER_INFO[newProviderType].defaultModel;
+
     setRefreshingModels(true);
+    setModelFetchError(null);
     try {
       const models = await getAvailableModels(
         newProviderType,
-        newProviderType === "ollama" ? undefined : newProviderApiKey,
-        newProviderBaseUrl || PROVIDER_INFO[newProviderType].baseUrl
+        newProviderType === "ollama" ? undefined : (newProviderApiKey.trim() || undefined),
+        effectiveBaseUrl
       );
+      if (seq !== fetchSeqRef.current) return;
       if (!models || !Array.isArray(models)) {
         throw new Error("Failed to fetch models - invalid response");
       }
-      setDynamicModels({ ...dynamicModels, [newProviderType]: models });
+      setDynamicModels((prev) => ({ ...prev, [cacheKey]: models }));
 
-      // Set the first model as default if current model is not in the list
-      if (models.length > 0 && !models.find(m => m.id === newProviderModel)) {
-        setNewProviderModel(models[0].id);
+      // Automatically pick the first discovered model when:
+      // - no model is selected yet (always true for fresh Custom providers)
+      // - manual refresh and the current model isn't in the returned list
+      // - auto-fetch and the user hasn't typed a custom model ID (or it is still the preset default)
+      if (models.length > 0) {
+        setNewProviderModel((current) => {
+          const trimmed = current.trim();
+          const alreadyListed = models.some((m) => m.id === trimmed);
+          if (alreadyListed) return current;
+          if (!trimmed || !opts.isAuto || !userEditedModelRef.current || trimmed === defaultModelForType) {
+            return models[0].id;
+          }
+          return current;
+        });
       }
-
-      if (newProviderType === "ollama") {
-        setOllamaStatus(null);
-      }
+      setModelFetchError(null);
     } catch (error) {
+      if (seq !== fetchSeqRef.current) return;
       console.error("Failed to fetch models:", error);
       const msg = error instanceof Error ? error.message : String(error);
-      if (newProviderType === "ollama") {
-        setOllamaStatus(msg);
-        setDynamicModels((prev) => {
-          const next = { ...prev };
-          delete next["ollama"];
-          return next;
-        });
-      } else {
-        alert(`Failed to fetch models: ${msg}`);
-      }
-      return undefined;
+      setModelFetchError(msg);
+      setDynamicModels((prev) => {
+        const next = { ...prev };
+        delete next[cacheKey];
+        return next;
+      });
     } finally {
-      setRefreshingModels(false);
+      if (seq === fetchSeqRef.current) {
+        setRefreshingModels(false);
+      }
     }
+  }, [
+    effectiveBaseUrl,
+    hasValidEndpoint,
+    newProviderApiKey,
+    newProviderBaseUrl,
+    newProviderNeedsApiKey,
+    newProviderType,
+    t,
+  ]);
+
+  const handleRefreshModels = () => {
+    void fetchModels({ isAuto: false });
   };
+
+  // Automatically discover models whenever the user provides a valid endpoint
+  // (and API key when required) inside the Add/Edit Provider form.
+  useEffect(() => {
+    if (!showAddForm) return;
+    if (!hasValidEndpoint) {
+      if (!newProviderBaseUrl.trim()) {
+        setModelFetchError(null);
+      }
+      return;
+    }
+    if (newProviderNeedsApiKey && !newProviderApiKey.trim()) {
+      return;
+    }
+
+    const fetchKey = `${newProviderType}::${effectiveBaseUrl}::${newProviderApiKey.trim()}`;
+    if (skipInitialEditAutoFetchRef.current) {
+      skipInitialEditAutoFetchRef.current = false;
+      lastAutoFetchKeyRef.current = fetchKey;
+      return;
+    }
+    if (lastAutoFetchKeyRef.current === fetchKey) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      lastAutoFetchKeyRef.current = fetchKey;
+      void fetchModels({ isAuto: true });
+    }, AUTO_FETCH_DEBOUNCE_MS);
+
+    return () => clearTimeout(timer);
+  }, [
+    effectiveBaseUrl,
+    fetchModels,
+    hasValidEndpoint,
+    newProviderApiKey,
+    newProviderBaseUrl,
+    newProviderNeedsApiKey,
+    newProviderType,
+    showAddForm,
+  ]);
 
   // Format pricing for display
   const formatPrice = (price?: number) => {
@@ -407,11 +547,21 @@ export function LLMProviderSettings({
   // not `$0.00`), dropping trailing zeros.
   const formatSubCentPrice = (per1m: number) => String(parseFloat(per1m.toPrecision(3)));
 
-  const getModelPricing = (providerType: string, modelId: string): ModelInfo | undefined => {
-    const models = dynamicModels[providerType];
-    if (!models) return undefined;
-    return models.find(m => m.id === modelId);
+  const getModelPricing = (modelId: string): ModelInfo | undefined => {
+    if (!currentDynamicModels) return undefined;
+    return currentDynamicModels.find((m) => m.id === modelId);
   };
+
+  const presetModels: ModelInfo[] = PROVIDER_INFO[newProviderType].models.map((id) => ({
+    id,
+    name: id,
+    context_length: undefined,
+    pricing: undefined,
+  }));
+  const selectableModels: ModelInfo[] = currentDynamicModels ?? presetModels;
+  const hasCustomTypedModel =
+    Boolean(newProviderModel.trim()) &&
+    !selectableModels.some((m) => m.id === newProviderModel);
 
   return (
     <div className="space-y-6">
@@ -433,13 +583,13 @@ export function LLMProviderSettings({
             <Key className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
             <p className="text-muted-foreground">{t("llmProvider.noApiKeysConfigured")}</p>
             <p className="text-sm text-muted-foreground mt-2">
-              Add your OpenAI, Anthropic, Gemini, Ollama, or OpenRouter API keys to get started
+              Add your OpenAI, Anthropic, Gemini, Ollama, OpenRouter, or custom OpenAI-compatible API endpoints to get started
             </p>
           </div>
         ) : (
           <div className="space-y-3">
             {providers.map((provider) => {
-              const info = PROVIDER_INFO[provider.provider];
+              const info = PROVIDER_INFO[provider.provider] ?? PROVIDER_INFO.custom;
               const isVisible = visibleKeys[provider.id];
               const testResult = testResults[provider.id];
 
@@ -527,18 +677,22 @@ export function LLMProviderSettings({
                   {/* API Key */}
                   <div className="mt-4 flex items-center gap-2">
                     <code className="flex-1 px-3 py-2 bg-muted rounded text-xs font-mono">
-                      {isVisible ? provider.apiKey : "••••••••••••••••••••••••••••••••"}
+                      {provider.apiKey
+                        ? (isVisible ? provider.apiKey : "••••••••••••••••••••••••••••••••")
+                        : "No API key (keyless endpoint)"}
                     </code>
-                    <button
-                      onClick={() => toggleKeyVisibility(provider.id)}
-                      className="p-2 hover:bg-muted rounded transition-colors"
-                    >
-                      {isVisible ? <EyeSlash className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
+                    {provider.apiKey && (
+                      <button
+                        onClick={() => toggleKeyVisibility(provider.id)}
+                        className="p-2 hover:bg-muted rounded transition-colors"
+                      >
+                        {isVisible ? <EyeSlash className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    )}
                   </div>
 
                   {/* Base URL (if custom) */}
-                  {provider.baseUrl && provider.baseUrl !== PROVIDER_INFO[provider.provider].baseUrl && (
+                  {provider.baseUrl && provider.baseUrl !== info.baseUrl && (
                     <div className="mt-2 text-xs text-muted-foreground">
                       Base URL: {provider.baseUrl}
                     </div>
@@ -561,19 +715,22 @@ export function LLMProviderSettings({
               Provider Type
             </label>
             <div className="grid grid-cols-2 gap-3">
-              {(["openai", "anthropic", "gemini", "deepseek", "ollama", "openrouter"] as const).map((type) => {
+              {PROVIDER_TYPES.map((type) => {
                 const info = PROVIDER_INFO[type];
                 return (
                   <button
                     key={type}
                     onClick={() => {
                       if (isEditing) return;
+                      fetchSeqRef.current += 1;
+                      lastAutoFetchKeyRef.current = null;
+                      userEditedModelRef.current = false;
                       setNewProviderType(type);
-                      setNewProviderName(info.name);
+                      setNewProviderName(type === "custom" ? "Custom" : info.name);
                       setNewProviderBaseUrl(info.baseUrl);
                       setNewProviderModel(info.defaultModel);
                       setNewProviderApiKey("");
-                      setOllamaStatus(null);
+                      setModelFetchError(null);
                     }}
                     disabled={isEditing}
                     className={`p-4 border-2 rounded-lg transition-all text-left ${
@@ -604,7 +761,7 @@ export function LLMProviderSettings({
               type="text"
               value={newProviderName}
               onChange={(e) => setNewProviderName(e.target.value)}
-              placeholder="Custom name for this provider"
+              placeholder={isCustomProvider ? "e.g. oMLX, vLLM, LM Studio" : "Custom name for this provider"}
               className="w-full px-3 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-foreground"
             />
           </div>
@@ -612,20 +769,22 @@ export function LLMProviderSettings({
           {/* API Key */}
           <div>
             <label className="block text-sm font-medium text-foreground mb-2">
-              API Key
+              {newProviderNeedsApiKey ? "API Key" : "API Key (Optional)"}
             </label>
             <div className="flex gap-2">
               <input
                 type={visibleKeys[newProviderType] ? "text" : "password"}
                 value={newProviderApiKey}
                 onChange={(e) => setNewProviderApiKey(e.target.value)}
-                placeholder={newProviderNeedsApiKey ? "sk-..." : "Optional for local endpoint"}
+                placeholder={newProviderNeedsApiKey ? "sk-..." : "Optional for local or keyless endpoint"}
                 className="flex-1 px-3 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-foreground font-mono text-sm"
               />
             </div>
             {!newProviderNeedsApiKey && (
               <p className="text-xs text-muted-foreground mt-1">
-                API key is optional for local Ollama or local OpenAI-compatible endpoints such as `llama.cpp`.
+                {isCustomProvider
+                  ? "Optional — leave empty for local OpenAI-compatible servers such as oMLX, llama.cpp, vLLM, or LM Studio."
+                  : "API key is optional for local Ollama or local OpenAI-compatible endpoints such as `llama.cpp`."}
               </p>
             )}
           </div>
@@ -633,17 +792,19 @@ export function LLMProviderSettings({
           {/* Base URL */}
           <div>
             <label className="block text-sm font-medium text-foreground mb-2">
-              Base URL (Optional)
+              {isCustomProvider ? "Base URL" : "Base URL (Optional)"}
             </label>
             <input
               type="url"
               value={newProviderBaseUrl}
               onChange={(e) => setNewProviderBaseUrl(e.target.value)}
-              placeholder={PROVIDER_INFO[newProviderType].baseUrl}
+              placeholder={PROVIDER_INFO[newProviderType].placeholderUrl ?? PROVIDER_INFO[newProviderType].baseUrl}
               className="w-full px-3 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-foreground text-sm"
             />
             <p className="text-xs text-muted-foreground mt-1">
-              Default: {PROVIDER_INFO[newProviderType].baseUrl}
+              {isCustomProvider
+                ? "Enter an OpenAI-compatible endpoint (e.g. http://localhost:8000/v1 or http://localhost:8000). Models will be fetched automatically."
+                : `Default: ${PROVIDER_INFO[newProviderType].baseUrl}`}
             </p>
           </div>
 
@@ -654,47 +815,58 @@ export function LLMProviderSettings({
                 Model
               </label>
               <button
+                type="button"
                 onClick={handleRefreshModels}
-                disabled={refreshingModels || (newProviderNeedsApiKey && !newProviderApiKey.trim())}
+                disabled={refreshingModels || !hasValidEndpoint || (newProviderNeedsApiKey && !newProviderApiKey.trim())}
                 className="flex items-center gap-1 text-xs text-primary hover:text-primary/80 disabled:opacity-50 disabled:cursor-not-allowed"
-                title={`Fetch latest models and pricing from ${PROVIDER_INFO[newProviderType].name}`}
+                title={`Fetch latest models from ${PROVIDER_INFO[newProviderType].name}`}
               >
                 <ArrowsClockwise className={`w-3 h-3 ${refreshingModels ? "animate-spin" : ""}`} />
-                Refresh Models
+                {refreshingModels ? "Fetching Models..." : "Refresh Models"}
               </button>
             </div>
-            <select
-              value={newProviderModel}
-              onChange={(e) => setNewProviderModel(e.target.value)}
-              disabled={refreshingModels}
-              className="w-full px-3 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-foreground disabled:opacity-50"
-            >
-              {(dynamicModels[newProviderType] || 
-                PROVIDER_INFO[newProviderType].models.map(id => ({ 
-                  id, 
-                  name: id,
-                  context_length: undefined,
-                  pricing: undefined 
-                } as ModelInfo))
-              ).map((model) => (
-                <option key={model.id} value={model.id}>
-                  {model.name} {model.pricing?.prompt !== undefined && 
-                    `(in: ${formatPrice(model.pricing.prompt)}, out: ${formatPrice(model.pricing.completion)})`
-                  }
-                </option>
-              ))}
-            </select>
+            {selectableModels.length > 0 && (
+              <select
+                value={newProviderModel}
+                onChange={(e) => {
+                  userEditedModelRef.current = true;
+                  setNewProviderModel(e.target.value);
+                }}
+                disabled={refreshingModels}
+                className="w-full px-3 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-foreground disabled:opacity-50"
+              >
+                {hasCustomTypedModel && (
+                  <option value={newProviderModel}>{newProviderModel}</option>
+                )}
+                {selectableModels.map((model) => (
+                  <option key={model.id} value={model.id}>
+                    {model.name} {model.pricing?.prompt !== undefined &&
+                      `(in: ${formatPrice(model.pricing.prompt)}, out: ${formatPrice(model.pricing.completion)})`
+                    }
+                  </option>
+                ))}
+              </select>
+            )}
             <input
               type="text"
               value={newProviderModel}
-              onChange={(e) => setNewProviderModel(e.target.value)}
-              placeholder="Enter a custom model ID"
-              className="w-full mt-2 px-3 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-foreground font-mono text-sm"
+              onChange={(e) => {
+                userEditedModelRef.current = true;
+                setNewProviderModel(e.target.value);
+              }}
+              placeholder={
+                isCustomProvider
+                  ? (refreshingModels
+                    ? "Fetching models from endpoint..."
+                    : "Auto-filled after entering Base URL, or enter a model ID manually")
+                  : "Enter a custom model ID"
+              }
+              className={`w-full ${selectableModels.length > 0 ? "mt-2" : ""} px-3 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-foreground font-mono text-sm`}
             />
             
             {/* Pricing Display for Selected Model */}
             {(() => {
-              const selectedModel = getModelPricing(newProviderType, newProviderModel);
+              const selectedModel = getModelPricing(newProviderModel);
               if (!selectedModel?.pricing) return null;
               return (
                 <div className="mt-2 p-2 bg-muted/50 rounded-lg text-xs">
@@ -737,15 +909,15 @@ export function LLMProviderSettings({
               );
             })()}
             
-            {dynamicModels[newProviderType] && (
+            {currentDynamicModels && (
               <p className="text-xs text-muted-foreground mt-1">
-                {dynamicModels[newProviderType]!.length} models available from {PROVIDER_INFO[newProviderType].name}
+                {currentDynamicModels.length} models available from {PROVIDER_INFO[newProviderType].name}
               </p>
             )}
 
-            {newProviderType === "ollama" && ollamaStatus && (
-              <p className="text-xs text-destructive mt-1">
-                {ollamaStatus}
+            {modelFetchError && (
+              <p className="text-xs text-destructive mt-1" role="alert">
+                {modelFetchError}
               </p>
             )}
           </div>
@@ -867,7 +1039,7 @@ export function LLMProviderSettings({
             </button>
             <button
               onClick={handleSubmit}
-              disabled={!newProviderName || (newProviderNeedsApiKey && !newProviderApiKey.trim())}
+              disabled={!canSubmitProvider}
               data-testid="provider-form-submit"
               className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >

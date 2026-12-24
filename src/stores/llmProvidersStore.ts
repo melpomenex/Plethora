@@ -3,7 +3,13 @@ import { persist } from 'zustand/middleware';
 import { generateId } from '../utils/id';
 import type { ModelInfo } from '../api/llm';
 import type { ContextWindowPreset } from '../api/llm/policy';
-import { isSubscriptionProvider, providerAllowsKeylessAccess, type ConfiguredLLMProvider, type SubscriptionProvider } from '../utils/llmProviderUtils';
+import {
+  isSubscriptionProvider,
+  normalizeOpenAICompatibleBaseUrl,
+  providerAllowsKeylessAccess,
+  type ConfiguredLLMProvider,
+  type SubscriptionProvider,
+} from '../utils/llmProviderUtils';
 import { invokeCommand, isNativeMobile, isTauri } from '../lib/tauri';
 import { vaultGetSecret, vaultSetSecret } from '../lib/secureVault';
 
@@ -120,12 +126,14 @@ export async function syncPrimaryProviderToNativeAI(
   // syncs into the native enum through its own provider variant and base URL.
   if (!provider || provider.provider === 'gemini' || isSubscriptionProvider(provider.provider)) return true;
 
+  const nativeProviderKey = provider.provider === 'custom' ? 'openai' : provider.provider;
+
   let succeeded = true;
   try {
     if (provider.provider !== 'ollama' && provider.apiKey.trim()) {
       try {
         await invokeCommand('set_api_key', {
-          provider: provider.provider,
+          provider: nativeProviderKey,
           apiKey: provider.apiKey,
         });
       } catch (error) {
@@ -145,13 +153,18 @@ export async function syncPrimaryProviderToNativeAI(
       ollama_model: 'llama3.2',
       deepseek_model: 'deepseek-chat',
     };
-    const modelKey = `${provider.provider}_model` as keyof typeof models;
+    const modelKey = `${nativeProviderKey}_model` as keyof typeof models;
     models[modelKey] = provider.model;
 
     const apiKeys: Record<string, string> = {};
     if (provider.provider !== 'ollama' && provider.apiKey.trim()) {
-      apiKeys[provider.provider] = provider.apiKey;
+      apiKeys[nativeProviderKey] = provider.apiKey;
     }
+
+    const normalizedOpenAiBaseUrl =
+      (provider.provider === 'openai' || provider.provider === 'custom') && provider.baseUrl?.trim()
+        ? normalizeOpenAICompatibleBaseUrl(provider.baseUrl)
+        : 'https://api.openai.com/v1';
 
     try {
       await invokeCommand('set_ai_config', {
@@ -162,6 +175,7 @@ export async function syncPrimaryProviderToNativeAI(
             openrouter: 'OpenRouter',
             ollama: 'Ollama',
             deepseek: 'DeepSeek',
+            custom: 'OpenAI',
           }[provider.provider],
           api_keys: apiKeys,
           models,
@@ -169,13 +183,11 @@ export async function syncPrimaryProviderToNativeAI(
             ollama_base_url: provider.provider === 'ollama'
               ? (provider.baseUrl || 'http://localhost:11434').replace(/\/v1\/?$/, '')
               : 'http://localhost:11434',
-            // OpenAI-compatible custom endpoints (e.g. Inception Mercury) must
+            // OpenAI-compatible custom endpoints (e.g. oMLX, llama.cpp, Inception Mercury) must
             // reach the native Q&A/summarize/flashcard commands too, not just chat.
-            openai_base_url: provider.provider === 'openai' && provider.baseUrl?.trim()
-              ? provider.baseUrl.trim()
-              : 'https://api.openai.com/v1',
+            openai_base_url: normalizedOpenAiBaseUrl,
             deepseek_base_url: provider.provider === 'deepseek' && provider.baseUrl?.trim()
-              ? provider.baseUrl.trim()
+              ? normalizeOpenAICompatibleBaseUrl(provider.baseUrl)
               : 'https://api.deepseek.com/v1',
             ollama_context_tokens: provider.provider === 'ollama'
               ? (provider.contextWindowTokens ?? 4096)

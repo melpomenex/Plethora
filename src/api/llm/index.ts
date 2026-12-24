@@ -616,4 +616,10 @@ export const PROVIDER_CONFIGS = {
       "deepseek/deepseek-chat",
     ],
   },
+  custom: {
+    name: "Custom (OpenAI-Compatible)",
+    baseUrl: "",
+    defaultModel: "",
+    models: [],
+  },
 };

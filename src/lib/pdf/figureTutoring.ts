@@ -90,13 +90,17 @@ export function figureDestination(config: LLMProviderConfig): { label: string; l
     openrouter: "https://openrouter.ai",
     deepseek: "https://api.deepseek.com",
     ollama: "http://localhost:11434",
+    custom: "",
   }[config.provider];
   try {
     const url = new URL(raw);
     const loopback = ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname);
     // Key and image must not be sent to an insecure off-device endpoint.
     if (url.username || url.password || !(url.protocol === "https:" || (loopback && url.protocol === "http:"))) return null;
-    return { label: url.origin, local: loopback && (config.provider === "ollama" || config.provider === "openai") };
+    return {
+      label: url.origin,
+      local: loopback && (config.provider === "ollama" || config.provider === "openai" || config.provider === "custom"),
+    };
   } catch {
     return null;
   }

@@ -207,6 +207,8 @@ import {
 import { chatWithLLM, type LLMMessage } from "../api/llm";
 import { getAIConfig, type AIConfig } from "../api/ai";
 import { useLLMProvidersStore } from "../stores/llmProvidersStore";
+import { getActiveCloudConfig } from "../lib/ai/providers/cloudProvider";
+import { providerAllowsKeylessAccess, providerRequiresApiKey, type ConfiguredLLMProvider } from "../utils/llmProviderUtils";
 import {
   resolvePdfContextForPrompt,
   type ResolveAssistantPromptOptions,
@@ -961,6 +963,7 @@ export function QueueScrollPage() {
     { id: "deepseek", name: "DeepSeek", icon: Waves, color: "text-blue-500" },
     { id: "ollama", name: "Ollama", icon: Code, color: "text-blue-500" },
     { id: "openrouter", name: "OpenRouter", icon: Sliders, color: "text-purple-500" },
+    { id: "custom", name: "Custom", icon: Sliders, color: "text-teal-500" },
   ] as const;
 
   // Popup state
@@ -3954,13 +3957,17 @@ export function QueueScrollPage() {
         model = String(aiConfig.models?.[`${providerType}_model` as keyof typeof aiConfig.models] ?? "");
         baseUrl = providerType === "ollama"
           ? aiConfig.local_settings?.ollama_base_url || undefined
-          : undefined;
+          : providerType === "openai"
+            ? aiConfig.local_settings?.openai_base_url || undefined
+            : providerType === "deepseek"
+              ? aiConfig.local_settings?.deepseek_base_url || undefined
+              : undefined;
       }
 
-      if (!apiKey) {
-        const providers = useLLMProvidersStore.getState().getEnabledProviders();
-        const withKey = providers.filter((p) => p.apiKey && p.apiKey.trim().length > 0 && p.provider !== "ollama");
-        const chosen = withKey[0] || providers.find((p) => p.provider === "ollama");
+      if (!apiKey && providerRequiresApiKey(providerType as ConfiguredLLMProvider, baseUrl)) {
+        const chosen = getActiveCloudConfig() ?? useLLMProvidersStore.getState().getEnabledProviders().find(
+          (p) => (p.apiKey && p.apiKey.trim().length > 0) || providerAllowsKeylessAccess(p.provider, p.baseUrl),
+        );
         if (chosen) {
           providerType = chosen.provider;
           apiKey = chosen.apiKey || undefined;
@@ -3969,7 +3976,7 @@ export function QueueScrollPage() {
         }
       }
 
-      if (providerType !== "ollama" && !apiKey) {
+      if (providerRequiresApiKey(providerType as ConfiguredLLMProvider, baseUrl) && !apiKey) {
         toast.error(t("queueScroll.noProviderConfigured"));
         return;
       }
@@ -4009,7 +4016,7 @@ export function QueueScrollPage() {
         const summary = (
           await Promise.race([
             chatWithLLM({
-              provider: providerType as "openai" | "anthropic" | "gemini" | "deepseek" | "ollama" | "openrouter",
+              provider: providerType as "openai" | "anthropic" | "gemini" | "deepseek" | "ollama" | "openrouter" | "custom",
               model: model as string | undefined,
               messages,
               maxTokens: Math.max(tokenLimit * 4, 2048),
