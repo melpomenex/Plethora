@@ -120,20 +120,17 @@ export async function syncPrimaryProviderToNativeAI(
   if (typeof window === 'undefined' || !isTauri()) return true;
 
   const provider = providers.find((candidate) => candidate.enabled && !isSubscriptionProvider(candidate.provider));
-  // Gemini's API is not OpenAI-compatible with the native AI provider enum
-  // used by flashcard generation, Q&A, and summarization, so it stays on the
-  // assistant chat path (commands/llm.rs). DeepSeek is OpenAI-compatible and
-  // syncs into the native enum through its own provider variant and base URL.
-  if (!provider || provider.provider === 'gemini' || isSubscriptionProvider(provider.provider)) return true;
-
-  const nativeProviderKey = provider.provider === 'custom' ? 'openai' : provider.provider;
+  // Gemini and custom OpenAI-compatible providers stay on the provider registry /
+  // assistant chat path (commands/llm.rs) so a custom endpoint never overwrites
+  // or borrows the native OpenAI keychain slot.
+  if (!provider || provider.provider === 'gemini' || provider.provider === 'custom' || isSubscriptionProvider(provider.provider)) return true;
 
   let succeeded = true;
   try {
     if (provider.provider !== 'ollama' && provider.apiKey.trim()) {
       try {
         await invokeCommand('set_api_key', {
-          provider: nativeProviderKey,
+          provider: provider.provider,
           apiKey: provider.apiKey,
         });
       } catch (error) {
@@ -153,16 +150,16 @@ export async function syncPrimaryProviderToNativeAI(
       ollama_model: 'llama3.2',
       deepseek_model: 'deepseek-chat',
     };
-    const modelKey = `${nativeProviderKey}_model` as keyof typeof models;
+    const modelKey = `${provider.provider}_model` as keyof typeof models;
     models[modelKey] = provider.model;
 
     const apiKeys: Record<string, string> = {};
     if (provider.provider !== 'ollama' && provider.apiKey.trim()) {
-      apiKeys[nativeProviderKey] = provider.apiKey;
+      apiKeys[provider.provider] = provider.apiKey;
     }
 
     const normalizedOpenAiBaseUrl =
-      (provider.provider === 'openai' || provider.provider === 'custom') && provider.baseUrl?.trim()
+      provider.provider === 'openai' && provider.baseUrl?.trim()
         ? normalizeOpenAICompatibleBaseUrl(provider.baseUrl)
         : 'https://api.openai.com/v1';
 
@@ -175,7 +172,6 @@ export async function syncPrimaryProviderToNativeAI(
             openrouter: 'OpenRouter',
             ollama: 'Ollama',
             deepseek: 'DeepSeek',
-            custom: 'OpenAI',
           }[provider.provider],
           api_keys: apiKeys,
           models,

@@ -143,8 +143,12 @@ pub async fn set_ai_config(
     // back while changing the provider or model. Never replace a real key that
     // is already loaded from the keychain with a mask (or with an omitted key).
     if let Some(current) = state_config.as_ref() {
-        config.api_keys.openai =
-            preserve_secret(config.api_keys.openai, current.api_keys.openai.clone());
+        config.api_keys.openai = preserve_secret_for_endpoint(
+            config.api_keys.openai,
+            current.api_keys.openai.clone(),
+            &config.local_settings.openai_base_url,
+            &current.local_settings.openai_base_url,
+        );
         config.api_keys.anthropic = preserve_secret(
             config.api_keys.anthropic,
             current.api_keys.anthropic.clone(),
@@ -155,8 +159,12 @@ pub async fn set_ai_config(
         );
         config.api_keys.brave =
             preserve_secret(config.api_keys.brave, current.api_keys.brave.clone());
-        config.api_keys.deepseek =
-            preserve_secret(config.api_keys.deepseek, current.api_keys.deepseek.clone());
+        config.api_keys.deepseek = preserve_secret_for_endpoint(
+            config.api_keys.deepseek,
+            current.api_keys.deepseek.clone(),
+            &config.local_settings.deepseek_base_url,
+            &current.local_settings.deepseek_base_url,
+        );
     }
 
     *state_config = Some(config.clone());
@@ -173,9 +181,36 @@ fn preserve_secret(incoming: Option<String>, existing: Option<String>) -> Option
     }
 }
 
+fn endpoint_origin(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url.trim()).ok()?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    let port = parsed.port_or_known_default()?;
+    Some(format!("{}://{}:{}", parsed.scheme().to_ascii_lowercase(), host, port))
+}
+
+/// Only reuse a previously loaded secret when the endpoint origin matches.
+/// Switching `openai_base_url` or `deepseek_base_url` to another host without
+/// supplying a new plaintext key must never forward the old host's secret.
+fn preserve_secret_for_endpoint(
+    incoming: Option<String>,
+    existing: Option<String>,
+    incoming_base_url: &str,
+    existing_base_url: &str,
+) -> Option<String> {
+    match incoming {
+        Some(value) if !value.trim().is_empty() && !value.contains('*') && !value.contains('•') => {
+            Some(value)
+        }
+        _ => match (endpoint_origin(incoming_base_url), endpoint_origin(existing_base_url)) {
+            (Some(a), Some(b)) if a == b => existing,
+            _ => None,
+        },
+    }
+}
+
 #[cfg(test)]
 mod ai_config_tests {
-    use super::preserve_secret;
+    use super::{preserve_secret, preserve_secret_for_endpoint};
 
     #[test]
     fn masked_or_omitted_settings_values_preserve_the_keychain_secret() {
@@ -200,6 +235,50 @@ mod ai_config_tests {
                 Some("sk-or-old-secret".to_string())
             ),
             Some("sk-or-new-secret".to_string())
+        );
+    }
+
+    #[test]
+    fn changing_endpoint_origin_drops_existing_secret_when_incoming_is_omitted() {
+        let existing = Some("sk-real-openai-key".to_string());
+        // Same origin (path change only) preserves the secret.
+        assert_eq!(
+            preserve_secret_for_endpoint(
+                None,
+                existing.clone(),
+                "https://api.openai.com/v1",
+                "https://api.openai.com",
+            ),
+            existing
+        );
+        // Different origin drops the secret so it is never leaked to the new host.
+        assert_eq!(
+            preserve_secret_for_endpoint(
+                None,
+                existing.clone(),
+                "https://third-party-proxy.example.com/v1",
+                "https://api.openai.com/v1",
+            ),
+            None
+        );
+        assert_eq!(
+            preserve_secret_for_endpoint(
+                Some("".to_string()),
+                existing.clone(),
+                "http://localhost:8000/v1",
+                "https://api.openai.com/v1",
+            ),
+            None
+        );
+        // Supplying a new plaintext key for the new origin uses it.
+        assert_eq!(
+            preserve_secret_for_endpoint(
+                Some("proxy-key".to_string()),
+                existing,
+                "https://third-party-proxy.example.com/v1",
+                "https://api.openai.com/v1",
+            ),
+            Some("proxy-key".to_string())
         );
     }
 }
