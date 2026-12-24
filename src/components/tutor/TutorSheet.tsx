@@ -33,6 +33,7 @@ import { TutorComposer } from "./TutorComposer";
 import { AssistantResponseContent } from "../common/AssistantResponseContent";
 import { redactTutorContext, redactTutorMaterial, resolveTutorPrivacyPolicy, type LearnerContextPacket, type TutorMode } from "../../lib/languageTutor";
 import { useLLMProvidersStore } from "../../stores/llmProvidersStore";
+import { providerAllowsKeylessAccess } from "../../utils/llmProviderUtils";
 
 export interface TutorSheetProps {
   open: boolean;
@@ -82,7 +83,14 @@ export function TutorSheet({
 }: TutorSheetProps) {
   const { t } = useI18n();
   const ai = useAiAvailability("prompt");
-  const hasByoProvider = useLLMProvidersStore((state) => state.providers.some((provider) => provider.enabled && (provider.apiKey ?? "").trim().length > 0));
+  const hasByoProvider = useLLMProvidersStore((state) =>
+    state.providers.some(
+      (provider) =>
+        provider.enabled &&
+        ((provider.apiKey ?? "").trim().length > 0 ||
+          providerAllowsKeylessAccess(provider.provider, provider.baseUrl)),
+    ),
+  );
 
   const sessionRef = useRef<TutorSession | null>(null);
   const abortRef = useRef<AbortController | null>(null);

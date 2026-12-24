@@ -105,7 +105,7 @@ import {
     isYouTubeApiEnabled,
     extractPlaylistId,
 } from './youtubeDataApi';
-import { normalizeOpenAICompatibleBaseUrl, providerRequiresApiKey } from '../utils/llmProviderUtils';
+import { normalizeOpenAICompatibleBaseUrl, providerAllowsKeylessAccess, providerRequiresApiKey } from '../utils/llmProviderUtils';
 import type { ModelPricing } from '../api/llm';
 import {
     fetchAndParsePodcastFeed,
@@ -5769,7 +5769,13 @@ async function readImageDimensions(
  */
 function resolveActiveLlmProvider() {
     const state = useLLMProvidersStore.getState();
-    const enabled = state.providers.filter((p) => p.enabled && p.apiKey);
+    const isUsable = (p: (typeof state.providers)[number]) =>
+        p.enabled && (Boolean(p.apiKey?.trim()) || providerAllowsKeylessAccess(p.provider, p.baseUrl));
+    if (state.defaultProviderId) {
+        const preferred = state.providers.find((p) => p.id === state.defaultProviderId);
+        if (preferred && isUsable(preferred)) return preferred;
+    }
+    const enabled = state.providers.filter(isUsable);
     if (enabled.length === 0) return null;
     return enabled[0];
 }

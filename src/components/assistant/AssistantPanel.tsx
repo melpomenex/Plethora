@@ -137,7 +137,7 @@ import {
 } from "../../lib/ai/assistant/panelConversationStorage";
 import { appleFmAvailability } from "../../lib/ai/apple/foundation";
 import { getAppleIntelligenceSnapshot, isAppleOsPlatform } from "../../lib/ai/apple/capabilities";
-import { isSubscriptionProvider, providerRequiresApiKey, type ConfiguredLLMProvider } from "../../utils/llmProviderUtils";
+import { isSubscriptionProvider, providerAllowsKeylessAccess, providerRequiresApiKey, type ConfiguredLLMProvider } from "../../utils/llmProviderUtils";
 import { invokeCommand, isTauri } from "../../lib/tauri";
 import { useDocumentSections } from "../../hooks/useDocumentSections";
 import { SectionMentionPopup } from "../common/SectionMentionPopup";
@@ -808,6 +808,7 @@ export function AssistantPanel({
   const defaultSubscription = useLLMProvidersStore(s => s.defaultSubscription);
   const defaultProviderId = useLLMProvidersStore(s => s.defaultProviderId);
   const defaultRow = useLLMProvidersStore(s => s.providers.find(p => p.id === s.defaultProviderId));
+  const activeConversationFallback = useLLMProvidersStore(getActiveConversationCloudConfig);
   const inferredPlan = useLLMProvidersStore(s => {
     const config = getActiveConversationCloudConfig(s);
     return config && isSubscriptionProvider(config.provider) ? config : undefined;
@@ -815,8 +816,33 @@ export function AssistantPanel({
   const defaultSelection = defaultProviderId ?? defaultSubscription ?? inferredPlan?.id;
   const [providerOverride, setProviderOverride] = useState<{ provider: AssistantProviderId; defaultAtSelection: typeof defaultSelection }>();
   const overrideActive = providerOverride?.defaultAtSelection === defaultSelection && !!providerOverride;
-  const effectiveProvider = (overrideActive ? providerOverride.provider : defaultRow?.provider ?? defaultSubscription ?? inferredPlan?.provider) ?? externalSelectedProvider ?? selectedProvider;
-  const effectiveProviderId = overrideActive ? undefined : defaultProviderId ?? inferredPlan?.id;
+  const configuredProvidersList = useLLMProvidersStore((state) => state.providers);
+  const candidateProvider = (overrideActive ? providerOverride.provider : defaultRow?.provider ?? defaultSubscription ?? inferredPlan?.provider) ?? externalSelectedProvider ?? selectedProvider;
+  const candidateHasUsableConfig =
+    isAppleFmAssistantProvider(candidateProvider)
+      ? assistantUseAppleFoundation && appleFmAvailable
+      : configuredProvidersList.some(
+          (p) =>
+            p.provider === candidateProvider &&
+            p.enabled &&
+            (isSubscriptionProvider(p.provider) ||
+              Boolean(p.apiKey?.trim()) ||
+              providerAllowsKeylessAccess(p.provider, p.baseUrl)),
+        );
+  const shouldAutoSelectConfigured =
+    !overrideActive &&
+    !defaultRow &&
+    !defaultSubscription &&
+    !inferredPlan &&
+    !externalSelectedProvider &&
+    !candidateHasUsableConfig &&
+    Boolean(activeConversationFallback);
+  const effectiveProvider: AssistantProviderId = shouldAutoSelectConfigured
+    ? activeConversationFallback!.provider
+    : candidateProvider;
+  const effectiveProviderId = overrideActive
+    ? undefined
+    : defaultProviderId ?? inferredPlan?.id ?? (shouldAutoSelectConfigured ? activeConversationFallback?.id : undefined);
   const [isInputHovered, setIsInputHovered] = useState(false);
   const contextWindowTokens = useSettingsStore((state) => state.settings.ai.maxTokens);
 
@@ -902,7 +928,6 @@ export function AssistantPanel({
   // chatWithContext path.
   const [scope, setScope] = useState<AssistantScope>("chat");
   const [suggestSwitchToChat, setSuggestSwitchToChat] = useState(false);
-  const configuredProvidersList = useLLMProvidersStore((state) => state.providers);
 
   // ── Learning Agent (explicit secondary mode) ──────────────────────────
   // Ordinary chat keeps its existing path; only this mode invokes the agent
@@ -1145,6 +1170,10 @@ export function AssistantPanel({
       return "Select Model";
     }
 
+    if (providerId === "custom") {
+      return rawModelName.split("/").pop() || rawModelName;
+    }
+
     const modelLower = rawModelName.toLowerCase();
     
     // OpenAI Models
@@ -1206,7 +1235,9 @@ export function AssistantPanel({
     if (isAppleFmAssistantProvider(providerId)) {
       return assistantUseAppleFoundation && appleFmAvailable ? "active" : "not-configured";
     }
-    const config = configuredProvidersList.find(p => p.provider === providerId);
+    const config =
+      configuredProvidersList.find(p => p.provider === providerId && p.enabled) ??
+      configuredProvidersList.find(p => p.provider === providerId);
     if (!config) return "not-configured";
     if (!config.enabled) return "disabled";
     
@@ -1977,7 +2008,12 @@ export function AssistantPanel({
       : undefined;
     const turnProvenance = actionProvenance(action) ?? (isMobileSession ? mergeAssistantProvenance(assistantSourceProvenance(turnContext), messages.map(m => m.provenance)) : undefined);
     const initialProviderSnapshot = useLLMProvidersStore.getState().providers.map(provider => ({ ...provider }));
-    const initialModel = initialProviderSnapshot.find((p) => p.provider === effectiveProvider)?.model;
+    const initialModel = (
+      effectiveProviderId
+        ? initialProviderSnapshot.find((p) => p.id === effectiveProviderId)
+        : initialProviderSnapshot.find((p) => p.provider === effectiveProvider && p.enabled) ??
+          initialProviderSnapshot.find((p) => p.provider === effectiveProvider)
+    )?.model;
     const hasImages = (request.images?.length ?? 0) > 0;
     const userMessage: Message = {
       ...(reusedUserMessage ?? {}),
@@ -2010,7 +2046,12 @@ export function AssistantPanel({
       toolExecutionContextRef.current = Object.freeze({ ...captured, documentId: sourceEnvelope?.documentId,
         sourceEnvelope, acceptanceId: flightId });
       if (action) {
-        action = await resolveActionEnvelope(action, effectiveProvider, useLLMProvidersStore.getState().providers.find(p => p.provider === effectiveProvider), {
+        const allStoreProviders = useLLMProvidersStore.getState().providers;
+        const actionProviderRow = effectiveProviderId
+          ? allStoreProviders.find((p) => p.id === effectiveProviderId)
+          : allStoreProviders.find((p) => p.provider === effectiveProvider && p.enabled) ??
+            allStoreProviders.find((p) => p.provider === effectiveProvider);
+        action = await resolveActionEnvelope(action, effectiveProvider, actionProviderRow, {
           pdfPageSource, signal: controller.signal,
         });
         if (!isCurrentRequest(conversationKeyAtStart)) return;
@@ -2499,7 +2540,8 @@ When you ask me to create flashcards or extracts, I'll use tool calls like:
       const providerRows = useLLMProvidersStore.getState().providers;
       const configRow =
         request.forceKind !== "ondevice"
-          ? providerRows.find((p) => p.provider === effectiveProvider && p.enabled) ??
+          ? (effectiveProviderId ? providerRows.find((p) => p.id === effectiveProviderId) : undefined) ??
+            providerRows.find((p) => p.provider === effectiveProvider && p.enabled) ??
             providerRows.find((p) => p.provider === effectiveProvider)
           : undefined;
       const selection: LearningAgentRouteSelection | undefined = configRow
@@ -4581,12 +4623,14 @@ Do NOT output flashcards as plain JSON arrays, markdown, or anything other than 
                     effectiveProvider === "openai" ? "bg-emerald-400" :
                     effectiveProvider === "anthropic" ? "bg-orange-400" :
                     effectiveProvider === "ollama" ? "bg-cyan-400" :
+                    effectiveProvider === "custom" ? "bg-teal-400" :
                     isAppleFmAssistantProvider(effectiveProvider) ? "bg-slate-400" : "bg-purple-400"
                   }`}></span>
                   <span className={`relative inline-flex rounded-full h-1.5 w-1.5 ${
                     effectiveProvider === "openai" ? "bg-emerald-500" :
                     effectiveProvider === "anthropic" ? "bg-orange-500" :
                     effectiveProvider === "ollama" ? "bg-cyan-500" :
+                    effectiveProvider === "custom" ? "bg-teal-500" :
                     isAppleFmAssistantProvider(effectiveProvider) ? "bg-slate-500" : "bg-purple-500"
                   }`}></span>
                 </span>}

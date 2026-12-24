@@ -74,7 +74,12 @@ export function LanguageTutorHost() {
   const { snapshot } = useLanguageLearningHost();
   const ai = useAiAvailability("prompt");
   const hasByoProvider = useLLMProvidersStore((state) =>
-    state.providers.some((provider) => provider.enabled && (provider.apiKey ?? "").trim().length > 0),
+    state.providers.some(
+      (provider) =>
+        provider.enabled &&
+        ((provider.apiKey ?? "").trim().length > 0 ||
+          providerAllowsKeylessAccess(provider.provider, provider.baseUrl)),
+    ),
   );
   const tutorService = useMemo(() => createProductionLanguageTutorService(), []);
   const tutorSessions = useTutorSessionsStore((state) => state.entries);

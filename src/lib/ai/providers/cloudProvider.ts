@@ -80,12 +80,16 @@ function buildCloudRequestPolicy(
  * configured at all.
  */
 export function getActiveCloudConfig(): LLMProviderConfig | null {
-  const { providers } = useLLMProvidersStore.getState();
-  const found = providers.find(
-      (p) =>
-        p.enabled && !isSubscriptionProvider(p.provider) &&
-        ((p.apiKey ?? "").trim().length > 0 || providerAllowsKeylessAccess(p.provider, p.baseUrl))
-    );
+  const { providers, defaultProviderId } = useLLMProvidersStore.getState();
+  const isUsableApiConfig = (p: LLMProviderConfig) =>
+    p.enabled &&
+    !isSubscriptionProvider(p.provider) &&
+    ((p.apiKey ?? "").trim().length > 0 || providerAllowsKeylessAccess(p.provider, p.baseUrl));
+  if (defaultProviderId) {
+    const explicit = providers.find((p) => p.id === defaultProviderId);
+    if (explicit && isUsableApiConfig(explicit)) return explicit;
+  }
+  const found = providers.find(isUsableApiConfig);
   return found ?? null;
 }
 

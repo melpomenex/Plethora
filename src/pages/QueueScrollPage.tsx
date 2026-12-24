@@ -207,6 +207,8 @@ import {
 import { chatWithLLM, type LLMMessage } from "../api/llm";
 import { getAIConfig, type AIConfig } from "../api/ai";
 import { useLLMProvidersStore } from "../stores/llmProvidersStore";
+import { getActiveCloudConfig } from "../lib/ai/providers/cloudProvider";
+import { providerAllowsKeylessAccess, providerRequiresApiKey, type ConfiguredLLMProvider } from "../utils/llmProviderUtils";
 import {
   resolvePdfContextForPrompt,
   type ResolveAssistantPromptOptions,
@@ -3955,13 +3957,17 @@ export function QueueScrollPage() {
         model = String(aiConfig.models?.[`${providerType}_model` as keyof typeof aiConfig.models] ?? "");
         baseUrl = providerType === "ollama"
           ? aiConfig.local_settings?.ollama_base_url || undefined
-          : undefined;
+          : providerType === "openai"
+            ? aiConfig.local_settings?.openai_base_url || undefined
+            : providerType === "deepseek"
+              ? aiConfig.local_settings?.deepseek_base_url || undefined
+              : undefined;
       }
 
-      if (!apiKey) {
-        const providers = useLLMProvidersStore.getState().getEnabledProviders();
-        const withKey = providers.filter((p) => p.apiKey && p.apiKey.trim().length > 0 && p.provider !== "ollama");
-        const chosen = withKey[0] || providers.find((p) => p.provider === "ollama");
+      if (!apiKey && providerRequiresApiKey(providerType as ConfiguredLLMProvider, baseUrl)) {
+        const chosen = getActiveCloudConfig() ?? useLLMProvidersStore.getState().getEnabledProviders().find(
+          (p) => (p.apiKey && p.apiKey.trim().length > 0) || providerAllowsKeylessAccess(p.provider, p.baseUrl),
+        );
         if (chosen) {
           providerType = chosen.provider;
           apiKey = chosen.apiKey || undefined;
@@ -3970,7 +3976,7 @@ export function QueueScrollPage() {
         }
       }
 
-      if (providerType !== "ollama" && !apiKey) {
+      if (providerRequiresApiKey(providerType as ConfiguredLLMProvider, baseUrl) && !apiKey) {
         toast.error(t("queueScroll.noProviderConfigured"));
         return;
       }
