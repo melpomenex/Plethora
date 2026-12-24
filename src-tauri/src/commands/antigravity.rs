@@ -165,12 +165,13 @@ fn check_config(home: &Path) -> Result<(), &'static str> {
 
 // The CLI can start user-configured hooks or eager MCPs before model tool
 // permissions apply, and global rules can otherwise be injected in prompts.
-// Mask customizations only in the child mount namespace; do not change
-// Antigravity's on-disk setup or copy its login.
-fn isolated_command(cli: PathBuf, home: &Path, work: &Path) -> Result<Command, &'static str> {
+// Mask customizations only in the child process sandbox/namespace; do not
+// change Antigravity's on-disk setup or copy its login.
+fn extension_paths(home: &Path) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<PathBuf>) {
     let gemini = home.join(".gemini");
     let root = gemini.join("config");
-    let dirs = [
+    let cli_root = gemini.join("antigravity-cli");
+    let dirs = vec![
         root.join("plugins"),
         root.join("rules"),
         root.join("skills"),
@@ -178,36 +179,143 @@ fn isolated_command(cli: PathBuf, home: &Path, work: &Path) -> Result<Command, &
         root.join("workflows"),
         root.join("sidecars"),
         gemini.join("skills"),
-        gemini.join("antigravity-cli/skills"),
+        gemini.join("plugins"),
+        cli_root.join("skills"),
+        cli_root.join("plugins"),
+        cli_root.join("rules"),
+        cli_root.join("agents"),
+        cli_root.join("workflows"),
+        cli_root.join("sidecars"),
     ];
-    let configs = [root.join("hooks.json"), root.join("mcp_config.json")];
+    let configs = vec![
+        root.join("hooks.json"),
+        root.join("mcp_config.json"),
+        root.join("plugins.json"),
+        root.join("skills.json"),
+        root.join("rules.json"),
+        cli_root.join("hooks.json"),
+        cli_root.join("mcp_config.json"),
+    ];
     let rules = ["AGENTS.md", "GEMINI.md"]
         .into_iter()
-        .flat_map(|name| [gemini.join(name), root.join(name)])
-        .collect::<Vec<_>>();
-    let extensions =
-        dirs.iter().any(|p| p.is_dir()) || configs.iter().chain(&rules).any(|p| p.is_file());
+        .flat_map(|name| [gemini.join(name), root.join(name), cli_root.join(name)])
+        .collect();
+    (dirs, configs, rules)
+}
+
+fn sbpl_escape(path: &Path) -> Result<String, &'static str> {
+    let text = path.to_str().ok_or("startup_extensions")?;
+    if text.chars().any(char::is_control) {
+        return Err("startup_extensions");
+    }
+    let mut escaped = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if matches!(ch, '\\' | '"') {
+            escaped.push('\\');
+        }
+        escaped.push(ch);
+    }
+    Ok(escaped)
+}
+
+fn macos_sandbox_profile(home: &Path, paths: &[PathBuf]) -> Result<String, &'static str> {
+    let canonical_home = std::fs::canonicalize(home).ok();
+    let mut denied = Vec::new();
+    let mut push_unique = |path: PathBuf| -> Result<(), &'static str> {
+        let escaped = sbpl_escape(&path)?;
+        if !denied.contains(&escaped) {
+            denied.push(escaped);
+        }
+        Ok(())
+    };
+    for path in paths {
+        push_unique(path.clone())?;
+        if let Some(canon_home) = &canonical_home {
+            if let Ok(rel) = path.strip_prefix(home) {
+                let resolved = canon_home.join(rel);
+                if resolved != *path {
+                    push_unique(resolved)?;
+                }
+            }
+        }
+        if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+            if let Ok(canon_parent) = std::fs::canonicalize(parent) {
+                let resolved = canon_parent.join(name);
+                if resolved != *path {
+                    push_unique(resolved)?;
+                }
+            }
+        }
+    }
+    let mut profile = String::from("(version 1)\n(allow default)\n(deny file-read* (with no-report)\n");
+    for path in denied {
+        profile.push_str("  (subpath \"");
+        profile.push_str(&path);
+        profile.push_str("\")\n");
+    }
+    profile.push_str(")\n");
+    Ok(profile)
+}
+
+fn isolated_command(cli: PathBuf, home: &Path, work: &Path) -> Result<Command, &'static str> {
+    let (dirs, configs, rules) = extension_paths(home);
+    let extensions = dirs
+        .iter()
+        .chain(&configs)
+        .chain(&rules)
+        .any(|p| std::fs::symlink_metadata(p).is_ok());
     if !extensions {
         return Ok(Command::new(cli));
+    }
+    if cfg!(target_os = "macos") {
+        let sandbox_exec = Path::new("/usr/bin/sandbox-exec");
+        if !sandbox_exec.is_file() {
+            return Err("startup_extensions");
+        }
+        let all_paths: Vec<PathBuf> = dirs
+            .into_iter()
+            .chain(configs)
+            .chain(rules)
+            .collect();
+        let profile = macos_sandbox_profile(home, &all_paths)?;
+        let profile_path = work.join("isolate.sb");
+        std::fs::write(&profile_path, profile).map_err(|_| "cli_error")?;
+        let mut cmd = Command::new(sandbox_exec);
+        cmd.arg("-f").arg(&profile_path).arg(cli);
+        return Ok(cmd);
     }
     let bwrap = Path::new("/usr/bin/bwrap");
     if !cfg!(target_os = "linux") || !bwrap.is_file() {
         return Err("startup_extensions");
     }
+    let is_regular = |path: &Path, directory: bool| -> Result<bool, &'static str> {
+        match std::fs::symlink_metadata(path) {
+            Ok(meta) if (directory && meta.is_dir()) || (!directory && meta.is_file()) => Ok(true),
+            Ok(_) => Err("startup_extensions"),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(_) => Err("startup_extensions"),
+        }
+    };
     let empty = work.join("empty-settings.json");
     std::fs::write(&empty, "{}").map_err(|_| "cli_error")?;
     let blank = work.join("empty-rules.md");
     std::fs::write(&blank, "").map_err(|_| "cli_error")?;
     let mut cmd = Command::new(bwrap);
     cmd.args(["--bind", "/", "/", "--unshare-pid", "--die-with-parent"]);
-    for dir in dirs.into_iter().filter(|p| p.is_dir()) {
-        cmd.arg("--tmpfs").arg(dir);
+    for dir in dirs {
+        if is_regular(&dir, true)? {
+            cmd.arg("--tmpfs").arg(dir);
+        }
     }
-    for file in configs.into_iter().filter(|p| p.is_file()) {
-        cmd.arg("--ro-bind").arg(&empty).arg(file);
+    for file in configs {
+        if is_regular(&file, false)? {
+            cmd.arg("--ro-bind").arg(&empty).arg(file);
+        }
     }
-    for file in rules.into_iter().filter(|p| p.is_file()) {
-        cmd.arg("--ro-bind").arg(&blank).arg(file);
+    for file in rules {
+        if is_regular(&file, false)? {
+            cmd.arg("--ro-bind").arg(&blank).arg(file);
+        }
     }
     cmd.arg("--").arg(cli);
     Ok(cmd)
@@ -259,6 +367,7 @@ async fn run_cli(
     let cli = find_cli(home)?;
     check_config(home)?;
     let work = tempfile::tempdir().map_err(|_| "cli_error")?;
+    let log_file = work.path().join("agy.log");
     let mut command = isolated_command(cli, home, work.path())?;
     command
         .current_dir(work.path())
@@ -266,7 +375,9 @@ async fn run_cli(
         .env("HOME", home)
         .env("PATH", "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin")
         .env("LANG", "C.UTF-8")
-        .args(["--mode", "plan", "--sandbox"])
+        .args(["--no-server", "--mode", "plan", "--sandbox"])
+        .arg("--log-file")
+        .arg(&log_file)
         .arg("--settings")
         .arg(session_settings())
         .args(args)
@@ -551,5 +662,48 @@ mod tests {
         assert_eq!(check_config(dir.path()), Err("billing_mode"));
         std::fs::write(&settings, "{}").unwrap();
         assert_eq!(check_config(dir.path()), Ok(()));
+    }
+    #[test]
+    fn sbpl_escape_escapes_quotes_and_rejects_control_chars() {
+        assert_eq!(
+            sbpl_escape(Path::new(r#"/tmp/a "b"\c"#)).unwrap(),
+            r#"/tmp/a \"b\"\\c"#
+        );
+        assert_eq!(
+            sbpl_escape(Path::new("/tmp/bad\npath")).unwrap_err(),
+            "startup_extensions"
+        );
+    }
+    #[test]
+    fn macos_profile_denies_extension_paths_and_canonical_aliases() {
+        let dir = tempfile::tempdir().unwrap();
+        let (dirs, configs, rules) = extension_paths(dir.path());
+        let all: Vec<PathBuf> = dirs.into_iter().chain(configs).chain(rules).collect();
+        let profile = macos_sandbox_profile(dir.path(), &all).unwrap();
+        assert!(profile.starts_with("(version 1)\n(allow default)\n(deny file-read* (with no-report)\n"));
+        assert!(profile.contains(".gemini/config/plugins"));
+        assert!(profile.contains(".gemini/config/mcp_config.json"));
+        assert!(profile.contains(".gemini/config/hooks.json"));
+        assert!(profile.contains(".gemini/skills"));
+        assert!(profile.contains(".gemini/GEMINI.md"));
+        if let Ok(canon) = std::fs::canonicalize(dir.path()) {
+            assert!(profile.contains(&canon.join(".gemini/config/plugins").to_string_lossy().into_owned()));
+        }
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_isolated_command_uses_sandbox_exec_when_extensions_exist() {
+        let home = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let cli = PathBuf::from("/usr/bin/true");
+        // Without extensions, runs CLI directly without writing a profile.
+        assert!(isolated_command(cli.clone(), home.path(), work.path()).is_ok());
+        assert!(!work.path().join("isolate.sb").exists());
+        // With extensions present, wraps CLI with sandbox-exec and writes isolate.sb.
+        let plugins = home.path().join(".gemini/config/plugins");
+        std::fs::create_dir_all(&plugins).unwrap();
+        assert!(isolated_command(cli, home.path(), work.path()).is_ok());
+        let profile = std::fs::read_to_string(work.path().join("isolate.sb")).unwrap();
+        assert!(profile.contains(".gemini/config/plugins"));
     }
 }
