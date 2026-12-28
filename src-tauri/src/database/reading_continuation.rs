@@ -475,8 +475,10 @@ pub struct ReaderContext {
 }
 
 /// Only an already activated, writable generation can offer decisions.
-/// This query is not a migration, and does not create owners or rows.
+/// This is not a migration and never creates an owner. A document imported
+/// after the upgrade is admitted here the first time it is opened.
 pub async fn reader_context(pool: &SqlitePool, document: &str) -> Result<Option<ReaderContext>> {
+    super::reading_admission::admit_if_missing(pool, document).await?;
     let rows = sqlx::query(
         "SELECT p.owner,p.generation,p.state,p.heads,o.writable,d.content_hash,d.content_updated_at,c.request,c.revision,c.position
          FROM reading_projection p JOIN reading_owners o ON o.owner=p.owner
@@ -540,6 +542,7 @@ pub async fn submit_flag_if_managed(
     flag: Flag,
     value: bool,
 ) -> Result<Option<Committed>> {
+    super::reading_admission::admit_if_missing(pool, document).await?;
     let rows = sqlx::query(
         "SELECT p.owner,p.generation,p.heads,o.writable
          FROM reading_projection p JOIN reading_owners o ON o.owner=p.owner
