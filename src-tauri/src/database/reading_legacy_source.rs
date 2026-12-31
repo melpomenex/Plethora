@@ -10,7 +10,7 @@ use crate::algorithms::reading_continuation::{
 use crate::error::{PlethoraError, Result};
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
-use sqlx::{Connection, Row, SqliteConnection, SqlitePool};
+use sqlx::{sqlite::SqliteRow, Connection, Row, SqliteConnection, SqlitePool};
 
 pub struct LegacyPreview {
     pub manifest: String,
@@ -58,12 +58,16 @@ impl LegacyPreview {
     }
 }
 
-const SCAN: &str = r#"
-SELECT id, next_reading_date, is_archived, COALESCE(is_dismissed, 0) AS is_dismissed,
+// Read by `legacy_document`.
+pub(super) const SCHEDULE_COLUMNS: &str = r#"
+  id, next_reading_date, is_archived, COALESCE(is_dismissed, 0) AS is_dismissed,
   priority_explicitly_set,
   CASE WHEN typeof(priority_slider) IN ('integer','real') THEN CAST(priority_slider AS REAL) END AS priority_slider,
   CASE WHEN typeof(priority_rating) IN ('integer','real') THEN CAST(priority_rating AS REAL) END AS priority_rating,
-  reading_count, reps, first_reviewed_at, date_last_reviewed,
+  reading_count, reps, first_reviewed_at, date_last_reviewed
+"#;
+
+const SCAN_COLUMNS: &str = r#"
   is_archived = 0 AND COALESCE(is_dismissed, 0) = 0 AND
     (next_reading_date IS NULL OR next_reading_date <= ?) AS eligible_before,
   json_object(
@@ -77,8 +81,6 @@ SELECT id, next_reading_date, is_archived, COALESCE(is_dismissed, 0) AS is_dismi
     'contentHash', content_hash, 'contentUpdatedAt', content_updated_at,
     'localOnly', is_local_only, 'aiExcluded', is_ai_excluded, 'privacyVersion', privacy_version
   ) AS raw_snapshot
-FROM documents
-ORDER BY id COLLATE BINARY
 "#;
 
 fn invalid(message: &str) -> PlethoraError {
@@ -88,6 +90,36 @@ fn invalid(message: &str) -> PlethoraError {
 fn hash_part(hash: &mut Sha256, part: &[u8]) {
     hash.update((part.len() as u64).to_be_bytes());
     hash.update(part);
+}
+
+/// Decode one row selected with `SCHEDULE_COLUMNS`.
+pub(super) fn legacy_document(row: &SqliteRow) -> Result<LegacyDocument> {
+    let archived: i64 = row.try_get("is_archived")?;
+    let dismissed: i64 = row.try_get("is_dismissed")?;
+    Ok(LegacyDocument {
+        id: row.try_get("id")?,
+        date: row.try_get("next_reading_date")?,
+        previously_scheduled: row.try_get::<i64, _>("reading_count")? > 0
+            || row.try_get::<Option<i64>, _>("reps")?.unwrap_or(0) > 0
+            || row
+                .try_get::<Option<String>, _>("date_last_reviewed")?
+                .is_some()
+            || row
+                .try_get::<Option<String>, _>("first_reviewed_at")?
+                .is_some(),
+        explicit_priority: row.try_get("priority_explicitly_set")?,
+        priority_slider: row.try_get("priority_slider")?,
+        priority_rating: row.try_get("priority_rating")?,
+        archived: archived != 0,
+        dismissed: dismissed != 0,
+        lifecycle_known: matches!(archived, 0 | 1) && matches!(dismissed, 0 | 1),
+        // The v1 documents table carries no separate Done or Suspend.
+        // Legacy suspend-as-dismissal stays a single dismissal.
+        done: false,
+        suspended: false,
+        removed: false,
+        allowed: true,
+    })
 }
 
 pub async fn preview_legacy_schedule(
@@ -113,10 +145,12 @@ async fn scan_legacy_schedule(
     // One SQL statement supplies both views of the source under the same
     // read snapshot. The lexical v1 predicate is intentionally not normalized:
     // its differences from the precise v2 instant are exposed for review.
-    let rows = sqlx::query(SCAN)
-        .bind(legacy_before)
-        .fetch_all(connection)
-        .await?;
+    let rows = sqlx::query(&format!(
+        "SELECT {SCHEDULE_COLUMNS}, {SCAN_COLUMNS} FROM documents ORDER BY id COLLATE BINARY"
+    ))
+    .bind(legacy_before)
+    .fetch_all(connection)
+    .await?;
     let mut inputs = Vec::with_capacity(rows.len());
     let mut snapshots = Vec::with_capacity(rows.len());
     let mut before_eligible_ids = Vec::new();
@@ -128,37 +162,12 @@ async fn scan_legacy_schedule(
     for row in rows {
         let id: String = row.try_get("id")?;
         let raw_snapshot: String = row.try_get("raw_snapshot")?;
-        let archived: i64 = row.try_get("is_archived")?;
-        let dismissed: i64 = row.try_get("is_dismissed")?;
         if row.try_get::<bool, _>("eligible_before")? {
             before_eligible_ids.push(id.clone());
         }
         hash_part(&mut hash, raw_snapshot.as_bytes());
         snapshots.push(raw_snapshot);
-        inputs.push(LegacyDocument {
-            id,
-            date: row.try_get("next_reading_date")?,
-            previously_scheduled: row.try_get::<i64, _>("reading_count")? > 0
-                || row.try_get::<Option<i64>, _>("reps")?.unwrap_or(0) > 0
-                || row
-                    .try_get::<Option<String>, _>("date_last_reviewed")?
-                    .is_some()
-                || row
-                    .try_get::<Option<String>, _>("first_reviewed_at")?
-                    .is_some(),
-            explicit_priority: row.try_get("priority_explicitly_set")?,
-            priority_slider: row.try_get("priority_slider")?,
-            priority_rating: row.try_get("priority_rating")?,
-            archived: archived != 0,
-            dismissed: dismissed != 0,
-            lifecycle_known: matches!(archived, 0 | 1) && matches!(dismissed, 0 | 1),
-            // The v1 documents table carries no separate Done or Suspend.
-            // Legacy suspend-as-dismissal stays a single dismissal.
-            done: false,
-            suspended: false,
-            removed: false,
-            allowed: true,
-        });
+        inputs.push(legacy_document(&row)?);
     }
     let seeds = stage(&inputs, &calendar, seed_actor).map_err(invalid)?;
     let unexplained_release_ids = seeds

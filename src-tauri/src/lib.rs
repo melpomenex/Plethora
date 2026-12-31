@@ -1527,6 +1527,14 @@ pub fn run() {
                     .await
                     .context("Failed to run migrations")?;
 
+                // Reading stays usable without this: a document that is still
+                // missing is admitted when it is first opened.
+                match crate::database::reading_admission::admit_all_missing(&pool).await {
+                    Ok(0) => {}
+                    Ok(count) => log::info!("Admitted {count} document(s) to the reading schedule"),
+                    Err(error) => log::warn!("Reading admission did not complete: {error}"),
+                }
+
                 log_startup(&app_handle, "startup: migrations complete");
                 startup_trace::mark("migrations-complete");
 

@@ -35,6 +35,7 @@ pub mod neural_queue_repository;
 pub mod podcast_ad_repository;
 pub mod podcast_transcript_repository;
 pub mod priority_rank;
+pub mod reading_admission;
 pub mod reading_continuation;
 pub mod reading_legacy_source;
 pub mod reading_offer_preview;

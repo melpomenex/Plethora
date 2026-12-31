@@ -1,6 +1,7 @@
 //! Segmentation commands
 
-use crate::database::Repository;
+use crate::algorithms::reading_continuation::Flag;
+use crate::database::{reading_continuation::submit_flag_if_managed, Repository};
 use crate::error::Result;
 use crate::models::{Document, DocumentMetadata};
 use crate::segmentation::{
@@ -364,7 +365,12 @@ pub async fn split_document(
     }
 
     if archive_parent {
-        repo.update_document_dismiss(&parent.id, true).await?;
+        // Once the reading scheduler owns the parent, a direct write is fenced.
+        let managed =
+            submit_flag_if_managed(repo.pool(), &parent.id, Flag::Dismissed, true).await?;
+        if managed.is_none() {
+            repo.update_document_dismiss(&parent.id, true).await?;
+        }
     }
 
     Ok(child_ids)

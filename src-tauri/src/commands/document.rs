@@ -1347,6 +1347,22 @@ pub async fn archive_document(
     archived: bool,
     repo: State<'_, Repository>,
 ) -> Result<Document> {
+    if crate::database::reading_continuation::submit_flag_if_managed(
+        repo.pool(),
+        &id,
+        crate::algorithms::reading_continuation::Flag::Archived,
+        archived,
+    )
+    .await?
+    .is_some()
+    {
+        let mut doc = repo
+            .get_document(&id)
+            .await?
+            .ok_or_else(|| PlethoraError::NotFound(format!("Document {}", id)))?;
+        doc.is_archived = archived;
+        return Ok(doc);
+    }
     let updated = repo.update_document_archive(&id, archived).await?;
     Ok(updated)
 }
